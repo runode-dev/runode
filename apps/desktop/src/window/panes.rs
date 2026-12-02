@@ -55,7 +55,7 @@ use crate::{
 /// 没有焦点的分屏蒙上一层背景色，这是蒙层的不透明度。
 const UNFOCUSED_DIM: f32 = 0.3;
 /// 卡片样式下分屏比这窄时标题条上不放按钮，标题留着位置；分屏、放大和关闭照样能用快捷键和菜单。
-const PANE_BUTTONS_MIN_WIDTH: f32 = 240.;
+const PANE_BUTTONS_MIN_WIDTH: f32 = 280.;
 /// 终端区底部每个折叠的分屏最宽这么宽，靠左排；多了平分。
 const FOLDED_MAX_WIDTH: f32 = 320.;
 /// 驱动标记从最近一次操作起显示这么久，之后自己消失。
@@ -457,11 +457,14 @@ impl WindowView {
             .map(|mark| mark.kind)
             .filter(|kind| kind.is_known() && kind.display_name() != &*name)
             .map(|kind| kind.display_name());
-        let agent_name = agent_text.map(|text| div().flex_none().text_color(theme.subtle_foreground).child(text));
+        let agent_name =
+            agent_text.map(|text| div().min_w_0().truncate().text_color(theme.subtle_foreground).child(text));
         let dir_text = dir.clone();
         let dir = dir.map(|dir| {
             div()
                 .min_w_0()
+                // 放不下时依次截短目录、名字（留下几个字），最后是 agent 名和状态胶囊，右边的按钮不让。
+                .flex_shrink(1e5)
                 .truncate()
                 .text_color(theme.muted_foreground)
                 .when_some(font::mono(cx), |dir, family| dir.font_family(family))
@@ -478,6 +481,7 @@ impl WindowView {
             Some(
                 Badge::new(mark.status.label())
                     .variant(variant)
+                    .flex_shrink_1()
                     .h(scaled(20.))
                     .px(px(9.))
                     .text_size(FontSize::Body)
@@ -647,7 +651,8 @@ impl WindowView {
             .children(spinner)
             .child(
                 div()
-                    .flex_shrink_0()
+                    .min_w(scaled(40.))
+                    .flex_shrink(100.)
                     .max_w(relative(0.6))
                     .truncate()
                     .text_size(FontSize::Medium)
