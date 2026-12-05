@@ -238,6 +238,7 @@ fn main() {
         }
         assets::install_fonts(cx);
         gpui_component::init(cx);
+        preview_panel::register_languages();
         startup::mark("fonts_install");
         config::install(cx);
         startup::mark("config_install");

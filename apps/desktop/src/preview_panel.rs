@@ -76,7 +76,7 @@ use runode_types::pane::{Axis, Direction};
 
 pub use diff::DiffTarget;
 pub(crate) use diff::{ask_discard_hunk, hunk_name, hunk_quote, hunk_title};
-pub use edit::{GoToLine, SelectNextOccurrence};
+pub use edit::{GoToLine, SelectNextOccurrence, register_languages};
 
 use marks::{Mark, line_marks};
 pub use tabs::{Dock, FileTab};

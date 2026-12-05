@@ -20,7 +20,10 @@ use gpui::{
     App, Context, Entity, FocusHandle, Focusable as _, KeyDownEvent, Modifiers, PromptButton, PromptLevel, Role,
     SharedString, Subscription, Task, Window, div, point, prelude::*, px,
 };
-use gpui_component::input::{Editor as CodeEditor, EditorState, InputEvent, Rope, RopeExt as _};
+use gpui_component::{
+    highlighter::{LanguageConfig, LanguageRegistry},
+    input::{Editor as CodeEditor, EditorState, InputEvent, Rope, RopeExt as _},
+};
 use runode_files::Stamp;
 use runode_preview::MAX_TEXT_BYTES;
 
@@ -129,6 +132,19 @@ fn next_occurrence(text: &str, selected: &Range<usize>, from: usize, whole_word:
     let after = text.get(from..).into_iter().flat_map(|rest| rest.match_indices(needle)).map(|(at, _)| from + at);
     let start = after.chain(text.match_indices(needle).map(|(at, _)| at)).find(whole)?;
     (start != selected.start).then(|| start..start + needle.len())
+}
+
+/// 把 gpui-component 没带的语法包注册进编辑器的语言表，名字是 `language_of` 给的扩展名。
+pub fn register_languages() {
+    let dart = LanguageConfig::new(
+        "dart",
+        tree_sitter_dart::LANGUAGE.into(),
+        vec![],
+        tree_sitter_dart::HIGHLIGHTS_QUERY,
+        "",
+        tree_sitter_dart::LOCALS_QUERY,
+    );
+    LanguageRegistry::singleton().register("dart", &dart);
 }
 
 /// 编辑器按什么语言高亮 `path`：扩展名，Makefile 按文件名认。
@@ -665,6 +681,16 @@ mod tests {
         }
         assert_eq!(language_of(Path::new("/p/a.RS")), "rs");
         assert_eq!(language_of(Path::new("/p/LICENSE")), "");
+    }
+
+    #[test]
+    fn dart_parses_with_its_highlight_query() {
+        register_languages();
+        let mut highlighter =
+            gpui_component::highlighter::SyntaxHighlighter::new(&language_of(Path::new("/p/main.dart")));
+        highlighter.update(None, &Rope::from("class A { void f() {} }"), None);
+        // 查询编译不过时编辑器退回不解析的纯文本，没有语法树。
+        assert!(highlighter.tree().is_some());
     }
 
     #[test]

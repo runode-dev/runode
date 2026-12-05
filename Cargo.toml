@@ -65,6 +65,8 @@ gpui-component = { version = "=0.10.0", features = [
     "tree-sitter-typescript",
     "tree-sitter-yaml",
 ] }
+# 编辑器的 Dart 语法包（MIT），gpui-component 没带，由桌面注册进它的语言表。
+tree-sitter-dart = "0.3"
 anyhow = "1"
 portable-pty = "0.9"
 # socket 选项的跨平台写法：keepalive、IPV6_V6ONLY，以及绑定前设选项。
