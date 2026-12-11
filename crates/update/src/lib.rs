@@ -9,7 +9,7 @@
 //! 只有用 Developer ID 签过名的 .app 才自己更新：新包也要是 Developer ID Application 证书签的，
 //! 和在跑的这份出自同一个 Team ID、是同一个 bundle id（`codesign --verify -R`），这就认定了是同一个
 //! 发布者的构建，不另做签名。下好时核对一次，退出时装上前再核对一次。
-//! 自己打包的（ad-hoc 签名）、没打包成 .app 的和放在写不了的位置（dmg 里、被系统隔离转移到只读
+//! 自己打包的（ad-hoc 或 Apple Development 证书签名）、没打包成 .app 的和放在写不了的位置（dmg 里、被系统隔离转移到只读
 //! 目录）的都不更新。
 //!
 //! 下载经 NSURLSession，跟着系统的代理设置和证书。app 自己下载的文件不带隔离属性，换上去以后

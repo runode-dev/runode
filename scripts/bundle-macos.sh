@@ -9,10 +9,11 @@
 #   BUILD_PROFILE  cargo 的 profile，默认 release；产物在 target/<profile>/bundle/ 下。`make app`
 #                  和 `make install` 用编得快的 local，只给本机用。
 #   SIGN_IDENTITY  codesign 签名身份，比如 "Developer ID Application: 名字 (TEAMID)"。没给时用钥匙串里
-#                  第一个有效的 Developer ID Application 证书，没有这种证书时退回 -（ad-hoc）。
-#                  ad-hoc 签名的系统按 cdhash 认，每次重新打包都是另一个 app，隐私与安全里给过的
-#                  权限就不算了；app 也只在新包和自己出自同一个 Team ID 时才自己更新，ad-hoc 签名的
-#                  不更新。要强制 ad-hoc 就给 -。
+#                  第一个有效的 Developer ID Application 证书，没有时用 RELEASE_TEAM 的 Apple Development
+#                  证书，都没有时退回 -（ad-hoc）。ad-hoc 签名的系统按 cdhash 认，每次重新打包都是另一个
+#                  app，隐私与安全里给过的权限（屏幕录制、辅助功能）就不算了；Developer ID 签的按 Team
+#                  认，Apple Development 签的按证书名（CN）认，CN 不变重新打包后权限还在。
+#                  只有 Developer ID 签的 app 自己更新。要强制 ad-hoc 就给 -。
 #   NOTARY_PROFILE 公证用的 notarytool 钥匙串配置名（xcrun notarytool store-credentials 存的），或者
 #   NOTARY_KEY、NOTARY_KEY_ID、NOTARY_ISSUER
 #                  App Store Connect API 密钥（.p8 文件的路径、密钥 ID、Issuer ID），CI 里用这个。
@@ -22,10 +23,28 @@ set -euo pipefail
 target=${1:-dmg}
 CARGO=${CARGO:-cargo}
 BUILD_PROFILE=${BUILD_PROFILE:-release}
+# 发布包的 Team ID。
+RELEASE_TEAM=5VRL2M2A3V
+# 带安全时间戳要连 Apple 的时间戳服务器。公证要它；自动挑中的 Apple Development 证书签的包不公证，
+# 不带，离线也能打包；ad-hoc 签名没有时间戳可带。
+timestamp=true
 if [[ -z "${SIGN_IDENTITY:-}" ]]; then
   # 用证书的 SHA-1 指纹而不是名字：续签后新旧两张证书同名时，按名字签 codesign 会说有歧义。
-  SIGN_IDENTITY=$(security find-identity -v -p codesigning |
-    awk '/"Developer ID Application: / { print $2; exit }')
+  identities=$(security find-identity -v -p codesigning)
+  SIGN_IDENTITY=$(awk '/"Developer ID Application: / { print $2; exit }' <<<"$identities")
+  if [[ -z "$SIGN_IDENTITY" ]]; then
+    # Apple Development 证书名字里括号中的不是 Team ID，Team ID 在证书主题的 OU 里。主题按 RFC 2253
+    # 输出，系统的 LibreSSL 和 OpenSSL 默认的写法不一样。
+    certs=$(security find-certificate -a -Z -p -c "Apple Development")
+    for hash in $(awk '/"Apple Development: / { print $2 }' <<<"$identities"); do
+      if awk -v hash="$hash" '/^SHA-1 hash:/ { mine = ($3 == hash) } mine' <<<"$certs" |
+        openssl x509 -noout -subject -nameopt RFC2253 | grep -Eq "[=,]OU=$RELEASE_TEAM(,|$)"; then
+        SIGN_IDENTITY=$hash
+        timestamp=false
+        break
+      fi
+    done
+  fi
   SIGN_IDENTITY=${SIGN_IDENTITY:--}
 fi
 
@@ -82,9 +101,8 @@ cp apps/desktop/assets/fonts/HackNerdFontMono/LICENSE.md "$app/Contents/Resource
 cp crates/agent/LICENSE-rules "$app/Contents/Resources/agent-rules-LICENSE.txt"
 cp crates/preview/LICENSE-syntaxes "$app/Contents/Resources/syntaxes-LICENSE.txt"
 
-# 公证要带安全时间戳；ad-hoc 签名没有时间戳可带。
 sign_options=(--force --sign "$SIGN_IDENTITY")
-if [[ "$SIGN_IDENTITY" != - ]]; then
+if [[ "$SIGN_IDENTITY" != - ]] && $timestamp; then
     sign_options+=(--timestamp)
 fi
 codesign "${sign_options[@]}" --options runtime --entitlements apps/desktop/runode.entitlements "$app"
