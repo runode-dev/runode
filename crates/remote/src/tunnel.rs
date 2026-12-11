@@ -564,7 +564,8 @@ mod tests {
             connect: none.clone(),
             connect_screen: none.clone(),
             connect_speech: none.clone(),
-            connect_media: none,
+            connect_media: none.clone(),
+            connect_files: none,
             connect_project: None,
         })
         .unwrap();

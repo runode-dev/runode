@@ -61,7 +61,7 @@ fn not_regular() -> io::Error {
 /// 别的（指向设备的符号链接、命名管道），所以打开以后对着打开的这个再看一次，读的才一定是普通文件。
 /// 不阻塞地打开：换成了没有写端的命名管道时阻塞式的打开一直等，走不到这次检查；对普通文件这个标志
 /// 不起作用。
-fn open_regular(path: &Path) -> io::Result<File> {
+pub fn open_regular(path: &Path) -> io::Result<File> {
     let mut options = OpenOptions::new();
     options.read(true);
     #[cfg(unix)]

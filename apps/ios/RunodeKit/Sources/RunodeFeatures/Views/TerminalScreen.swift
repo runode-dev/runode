@@ -16,6 +16,8 @@
         let preferences: AppPreferences
         /// 打开这个会话所在仓库的 Git 页。
         var onOpenGit: () -> Void = {}
+        /// 从这个会话当前的目录打开电脑上的文件页；为空时没有这个入口。
+        var onOpenFiles: (() -> Void)? = nil
         /// 切到同一个标签里的另一个分屏。
         var onSelectPane: (SessionId) -> Void = { _ in }
         /// 显示的分屏结束了，带着它所在标签里的分屏：切回别的分屏。
@@ -363,6 +365,9 @@
                 // 会话结束了宿主那边就没有它了，Git 请求只会回「no session」。
                 if !model.isEnded {
                     Button("Git", systemImage: "arrow.triangle.branch") { onOpenGit() }
+                }
+                if let onOpenFiles {
+                    Button("文件", systemImage: "folder") { onOpenFiles() }
                 }
                 if let sessions, let session, !model.isEnded {
                     TasksSection(model: sessions, session: session) { model.scrollToBottom() }

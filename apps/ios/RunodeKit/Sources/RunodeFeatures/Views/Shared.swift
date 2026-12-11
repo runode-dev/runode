@@ -398,16 +398,18 @@
         /// 标题放在导航栏左边（下面可以再带一行小字，前面可以带应用的标志），不随内容滚动变大变小，
         /// 也不居中。`navigationTitle` 照样设上，下一页的返回按钮用得到，只是不显示在导航栏中间。
         /// 副标题放不下时按 `subtitleTruncation` 截：默认截掉开头，副标题多是目录，末尾那段最要紧。
+        /// `trailingButtons` 是导航栏右边的按钮数，标题按它限宽。
         func leadingNavigationTitle(
             _ title: String, subtitle: String? = nil, subtitleTruncation: Text.TruncationMode = .head,
-            showsMark: Bool = false
+            showsMark: Bool = false, trailingButtons: Int = 2
         ) -> some View {
             navigationTitle(title)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar(removing: .title)
                 .toolbar {
                     LeadingTitleItem(
-                        title: title, subtitle: subtitle, subtitleTruncation: subtitleTruncation, showsMark: showsMark)
+                        title: title, subtitle: subtitle, subtitleTruncation: subtitleTruncation, showsMark: showsMark,
+                        maxWidth: trailingButtons > 2 ? 100 : 180)
                 }
         }
     }
@@ -446,9 +448,9 @@
         let subtitle: String?
         let subtitleTruncation: Text.TruncationMode
         let showsMark: Bool
-
-        /// 375 点宽的手机上，返回按钮和右边两个按钮之外剩下的宽度。
-        private static let maxWidth: CGFloat = 180
+        /// 375 点宽的手机上，返回按钮和右边的按钮之外剩下的宽度：右边两个按钮时 180，三个时 100。宽过导航栏的项会
+        /// 被系统整个藏掉，连带把右边的按钮挤进「更多」，所以限宽，长了截断。
+        let maxWidth: CGFloat
 
         var body: some ToolbarContent {
             // iOS 26 起导航栏上的按钮都有一块玻璃底，标题不要。
@@ -479,8 +481,7 @@
                     }
                 }
                 .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-                // 宽过导航栏的项会被系统整个藏掉，连带挤走右边的按钮，所以限宽，长了截断。
-                .frame(idealWidth: Self.maxWidth, maxWidth: Self.maxWidth, alignment: .leading)
+                .frame(idealWidth: maxWidth, maxWidth: maxWidth, alignment: .leading)
                 // 不固定尺寸时导航栏按占位的宽度排它，字会被截掉。
                 .fixedSize()
                 .accessibilityElement(children: .combine)

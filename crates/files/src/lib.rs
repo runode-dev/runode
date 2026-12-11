@@ -8,5 +8,5 @@ mod read;
 mod watch;
 
 pub use listing::{DirEntry, Listings, MAX_COMPACT, list_dirs, read_dir, single_dir, walk_files};
-pub use read::{Limited, Stamp, read_limited, stamp};
+pub use read::{Limited, Stamp, open_regular, read_limited, stamp};
 pub use watch::{Changes, Watch, watch};

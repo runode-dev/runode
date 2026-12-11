@@ -26,6 +26,7 @@ import dev.runode.mobile.features.model.AppModel
 import dev.runode.mobile.features.model.Route
 import dev.runode.mobile.features.ui.EmptyState
 import dev.runode.mobile.features.ui.TopBar
+import dev.runode.mobile.features.ui.files.FilesScreen
 import dev.runode.mobile.features.ui.git.GitScreen
 import dev.runode.mobile.features.ui.home.HomeView
 import dev.runode.mobile.features.ui.pairing.PairingView
@@ -110,6 +111,7 @@ private fun Destination(app: AppModel, route: Route) {
                     onOpen = { app.openTerminal(route.machine, it) },
                     onOpenGit = { app.openGit(route.machine, it) },
                     onOpenScreen = if (app.canOpenScreen) ({ app.openScreen(route.machine) }) else null,
+                    onOpenFiles = if (app.canOpenFiles) ({ dir -> app.openFiles(route.machine, dir) }) else null,
                     fontSize = app.settings.preferences.fontSize,
                 )
             }
@@ -130,6 +132,11 @@ private fun Destination(app: AppModel, route: Route) {
                     machine = app.machineList.machine(route.machine),
                     onBack = back,
                     onOpenGit = { app.openGit(route.machine, session) },
+                    onOpenFiles = if (app.canOpenFiles) {
+                        { app.openFiles(route.machine, app.sessionList(route.machine)?.session(session)?.meta?.cwd) }
+                    } else {
+                        null
+                    },
                     onSelectPane = { app.switchTerminal(route.machine, it) },
                     onPaneEnded = { mates -> app.leaveEndedPane(route.machine, session, mates) },
                     onOpenSettings = { app.showingSettings = true },
@@ -145,6 +152,11 @@ private fun Destination(app: AppModel, route: Route) {
             SystemBars(dark = true)
             val model = app.screen(route.machine)
             if (model == null) MissingPage(stringResource(R.string.machine_not_found), back) else RemoteDesktopScreen(model, back)
+        }
+        is Route.Files -> {
+            SystemBars(themeColors.isDark)
+            val model = app.fileBrowser(route.machine, route.dir)
+            if (model == null) MissingPage(stringResource(R.string.machine_not_found), back) else FilesScreen(model, back)
         }
     }
 }

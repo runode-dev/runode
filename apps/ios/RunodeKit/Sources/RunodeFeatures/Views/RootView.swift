@@ -58,6 +58,7 @@
                         onOpen: { session in app.openTerminal(machine: id, session: session) },
                         onOpenGit: { session in app.openGit(machine: id, session: session) },
                         onOpenScreen: app.canOpenScreen ? { app.openScreen(machine: id) } : nil,
+                        onOpenFiles: app.canOpenFiles ? { dir in app.openFiles(machine: id, dir: dir) } : nil,
                         fontSize: app.settings.preferences.fontSize)
                 } else {
                     ContentUnavailableView("找不到这台电脑", systemImage: "desktopcomputer.trianglebadge.exclamationmark")
@@ -68,6 +69,11 @@
                     TerminalScreen(
                         model: model, preferences: app.settings.preferences,
                         onOpenGit: { app.openGit(machine: machine, session: session) },
+                        onOpenFiles: app.canOpenFiles
+                            ? {
+                                let dir = app.sessionList(for: machine)?.session(session)?.meta.cwd
+                                app.openFiles(machine: machine, dir: dir)
+                            } : nil,
                         onSelectPane: { id in
                             // 同一个标签里的分屏是平级的，原地换掉，底栏这些不跟着播动画。
                             var transaction = Transaction()
@@ -96,6 +102,12 @@
             case .screen(let machine):
                 if let model = app.screen(machine: machine) {
                     RemoteDesktopScreen(model: model)
+                } else {
+                    ContentUnavailableView("找不到这台电脑", systemImage: "desktopcomputer.trianglebadge.exclamationmark")
+                }
+            case .files(let machine, let dir):
+                if let model = app.fileBrowser(machine: machine, dir: dir) {
+                    FilesScreen(model: model)
                 } else {
                     ContentUnavailableView("找不到这台电脑", systemImage: "desktopcomputer.trianglebadge.exclamationmark")
                 }

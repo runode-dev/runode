@@ -275,6 +275,28 @@ fn a_media_hello_goes_to_the_media_store() {
     );
 }
 
+/// 第一帧是 `FilesHello` 的连接接到文件服务，两个方向的帧原样转。
+#[test]
+fn a_files_hello_goes_to_the_file_service() {
+    let harness = Harness::start("files");
+    let key = Key::generate();
+    let device_id = harness.pair(&key);
+    let mut phone = harness.phone();
+    let auth = phone.auth_message(device_id, &key);
+    assert_eq!(phone.ask(&auth), Some(GateHostMsg::RemoteAccepted { device_id }));
+    let hello = br#"{"type":"files_hello","version":1}"#;
+    phone.send_control(hello);
+    let files = harness.files.recv_timeout(PATIENCE).expect("no connection to the file service");
+    files.set_read_timeout(Some(PATIENCE)).unwrap();
+    let frame = runode_protocol::read_frame(&mut &files).unwrap().unwrap();
+    assert_eq!((frame.kind, frame.payload.as_slice()), (FrameKind::Control, &hello[..]));
+    let content = vec![0x42; 40 << 10];
+    runode_protocol::write_frame(&mut &files, FrameKind::Media, 0, &content).unwrap();
+    let frame = runode_protocol::read_frame(&mut phone.tls).unwrap().unwrap();
+    assert_eq!((frame.kind, frame.payload.len()), (FrameKind::Media, content.len()));
+    assert!(harness.hosts.try_recv().is_err() && harness.media.try_recv().is_err());
+}
+
 #[test]
 fn revoking_a_device_disconnects_it() {
     let harness = Harness::start("revoke");

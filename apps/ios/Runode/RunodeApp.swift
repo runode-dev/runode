@@ -83,6 +83,10 @@ enum AppComposition {
             let latest = await store.all().first { $0.id == machine.id } ?? machine
             return try await MediaConnection.open(machine: latest, keyStore: keyStore, discovery: discovery)
         }
+        dependencies.openFiles = { machine in
+            let latest = await store.all().first { $0.id == machine.id } ?? machine
+            return try await FilesConnection.open(machine: latest, keyStore: keyStore, discovery: discovery)
+        }
         dependencies.beginBackgroundTask = { name in
             let task = BackgroundTask(name: name)
             return { task.end() }

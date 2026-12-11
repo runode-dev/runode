@@ -80,6 +80,10 @@ internal object AppIcons {
     val checkbox = stroke("checkbox", rect(4f, 4f, 16f, 16f, 3f))
     val checkboxChecked = stroke("checkboxChecked", rect(4f, 4f, 16f, 16f, 3f) + "M8 12l3 3 5-6", width = 2.2f)
     val document = stroke("document", "M14 3H6a1 1 0 0 0 -1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1 -1V8zM14 3v5h5")
+    val trash = stroke("trash", "M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3")
+    val pencil = stroke("pencil", "M4 20h4L19 9l-4-4L4 16zM13 7l4 4")
+    val upload = stroke("upload", "M12 21V9M7 14l5-5 5 5M5 3h14")
+    val image = stroke("image", rect(3f, 5f, 18f, 14f, 2f) + circle(8.5f, 10f, 1.5f) + "M21 16l-5-5-8 8")
 
     private fun rect(x: Float, y: Float, w: Float, h: Float, r: Float): String =
         "M${x + r} ${y}h${w - 2 * r}a$r $r 0 0 1 $r ${r}v${h - 2 * r}a$r $r 0 0 1 -$r ${r}h-${w - 2 * r}" +

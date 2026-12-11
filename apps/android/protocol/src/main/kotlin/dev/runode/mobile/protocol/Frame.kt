@@ -91,6 +91,8 @@ class Frame(
 
         fun control(message: MediaClientMsg): Frame = control(MediaClientMsg.serializer(), message)
 
+        fun control(message: FilesClientMsg): Frame = control(FilesClientMsg.serializer(), message)
+
         private fun writeU32(out: ByteArray, at: Int, value: UInt) {
             for (i in 0 until 4) out[at + i] = (value shr (8 * i)).toByte()
         }

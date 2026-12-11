@@ -99,7 +99,7 @@ extension DeviceKeyStore {
                 temporary[machine] = nil
             } catch {
                 temporary[machine] = secret
-                tunnelLog.error("iroh 端点私钥存不进去，先用临时的：\(String(describing: error), privacy: .public)")
+                tunnelLog.error("cannot store the iroh endpoint key, using an ephemeral one: \(String(describing: error), privacy: .public)")
             }
             return secret
         }

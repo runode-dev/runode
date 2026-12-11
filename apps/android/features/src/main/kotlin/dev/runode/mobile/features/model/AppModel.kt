@@ -48,6 +48,9 @@ sealed class Route {
 
     /** 一台电脑的远程桌面。 */
     data class Screen(override val machine: UUID) : Route()
+
+    /** 一台电脑上的文件，从 [dir] 开始浏览，为空时从家目录开始。 */
+    data class Files(override val machine: UUID, val dir: String?) : Route()
 }
 
 /**
@@ -98,6 +101,9 @@ class AppDependencies(
 
     /** 连上一台电脑收图片和视频的地方；和 [imagePreparer]、[videoPreparer] 有一个为空时发不了（测试、演示模式）。 */
     var openMedia: MediaOpener? = null
+
+    /** 连上一台电脑的文件服务；为空时没有文件页的入口（测试、演示模式）。 */
+    var openFiles: FilesOpener? = null
 
     /** 发图片之前处理图片的。 */
     var imagePreparer: ImagePreparer? = null
@@ -177,6 +183,7 @@ class AppModel(private val dependencies: AppDependencies) {
     private val terminals = mutableMapOf<Route, TerminalModel>()
     private val gits = mutableMapOf<Route, GitModel>()
     private val screens = mutableMapOf<Route, ScreenModel>()
+    private val fileBrowsers = mutableMapOf<Route, FileBrowserModel>()
 
     /** 终端页上切过去的分屏：键是栈里的终端页，值是它现在显示的会话。切分屏不改导航栈。 */
     private var panes by mutableStateOf<Map<Route, SessionId>>(emptyMap())
@@ -283,6 +290,24 @@ class AppModel(private val dependencies: AppDependencies) {
         model.authenticate = { cipher, reason -> dependencies.authenticate?.invoke(cipher, reason) }
         screens[route] = model
         return model
+    }
+
+    /** 有没有文件页可开。 */
+    val canOpenFiles: Boolean get() = dependencies.openFiles != null
+
+    /** 打开一台电脑上的文件页，从 [dir] 开始浏览，为空时从家目录开始；压在当前页上面，别的电脑上的页面先换成这台电脑的会话列表。 */
+    fun openFiles(machine: UUID, dir: String?) {
+        val route = Route.Files(machine, dir)
+        if (path.lastOrNull() == route) return
+        push(route, machine, ontoStack = path.firstOrNull() == Route.Machine(machine))
+    }
+
+    fun fileBrowser(machine: UUID, dir: String?): FileBrowserModel? {
+        val route = Route.Files(machine, dir)
+        fileBrowsers[route]?.let { return it }
+        val open = dependencies.openFiles ?: return null
+        val record = machineList.machine(machine) ?: return null
+        return FileBrowserModel(record, dir, open).also { fileBrowsers[route] = it }
     }
 
     /**
@@ -492,6 +517,7 @@ class AppModel(private val dependencies: AppDependencies) {
         closeAbsent(terminals, live) { it.close() }
         closeAbsent(gits, live) { it.close() }
         closeAbsent(screens, live) { it.close() }
+        closeAbsent(fileBrowsers, live) { it.close() }
         val top = path.lastOrNull()?.let(::shown)
         if (top is Route.Terminal) {
             remember(top.machine, top.session)

@@ -4,9 +4,12 @@ import android.app.Application
 import android.content.Context
 import android.os.Build
 import android.provider.Settings
+import androidx.core.content.edit
 import dev.runode.mobile.connection.AndroidKeyStoreDeviceKeys
 import dev.runode.mobile.connection.ClientIdentity
 import dev.runode.mobile.connection.FileMachineStore
+import dev.runode.mobile.connection.FilesConnection
+import dev.runode.mobile.connection.FilesProgress
 import dev.runode.mobile.connection.HostConnection
 import dev.runode.mobile.connection.IrohDialer
 import dev.runode.mobile.connection.KeystoreUnlockPasswords
@@ -22,11 +25,14 @@ import dev.runode.mobile.features.model.AppLanguage
 import dev.runode.mobile.features.model.AppModel
 import dev.runode.mobile.features.model.AppPreferences
 import dev.runode.mobile.features.model.DefaultsStore
+import dev.runode.mobile.features.model.FileService
 import dev.runode.mobile.features.model.MediaUploader
 import dev.runode.mobile.features.model.SharedPreferencesDefaults
 import dev.runode.mobile.features.model.SystemImagePreparer
 import dev.runode.mobile.features.model.SystemVideoPreparer
+import dev.runode.mobile.protocol.WriteMode
 import java.io.File
+import java.io.OutputStream
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 
@@ -48,7 +54,7 @@ class RunodeApplication : Application() {
     /** 头一次对齐设置和系统的界面语言做过没有（[AppLocales.sync]）。 */
     var languageSynced: Boolean
         get() = getSharedPreferences(DEFAULTS, MODE_PRIVATE).getBoolean(LANGUAGE_SYNCED, false)
-        set(value) = getSharedPreferences(DEFAULTS, MODE_PRIVATE).edit().putBoolean(LANGUAGE_SYNCED, value).apply()
+        set(value) = getSharedPreferences(DEFAULTS, MODE_PRIVATE).edit { putBoolean(LANGUAGE_SYNCED, value) }
 
     override fun onCreate() {
         super.onCreate()
@@ -110,6 +116,31 @@ class RunodeApplication : Application() {
 
                 override suspend fun send(file: File, progress: (sent: Long, total: Long) -> Unit): String =
                     connection.send(file, progress)
+
+                override fun close() = connection.close()
+            }
+        }
+        dependencies.openFiles = { machine ->
+            val connection = FilesConnection.open(store.all().firstOrNull { it.id == machine.id } ?: machine, keyStore, discovery)
+            object : FileService {
+                override suspend fun list(path: String?) = connection.list(path)
+
+                override suspend fun read(path: String, max: Long) = connection.read(path, max)
+
+                override suspend fun download(path: String, output: OutputStream, progress: FilesProgress?) =
+                    connection.download(path, output, progress)
+
+                override suspend fun write(data: ByteArray, dir: String, name: String, mode: WriteMode) =
+                    connection.write(data, dir, name, mode)
+
+                override suspend fun upload(file: File, dir: String, name: String, mode: WriteMode, progress: FilesProgress?) =
+                    connection.upload(file, dir, name, mode, progress)
+
+                override suspend fun create(dir: String, name: String, isDir: Boolean) = connection.create(dir, name, isDir)
+
+                override suspend fun rename(path: String, name: String) = connection.rename(path, name)
+
+                override suspend fun trash(path: String) = connection.trash(path)
 
                 override fun close() = connection.close()
             }

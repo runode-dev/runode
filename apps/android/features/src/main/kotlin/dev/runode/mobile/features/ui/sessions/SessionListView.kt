@@ -123,6 +123,7 @@ import dev.runode.mobile.terminal.TerminalView
  * 一行，其余只有标题和状态；点开终端，长按有更多操作。右上角新开终端，打开远程桌面。
  *
  * @param onOpenScreen 打开这台电脑的远程桌面；为空时没有这个入口
+ * @param onOpenFiles 打开这台电脑上的文件页，从给的目录开始，为空时从家目录开始；为空时没有这个入口
  * @param fontSize 设置里的手动字号，为空时跟随系统字体大小；后台新开会话时按它算网格
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -133,6 +134,7 @@ fun SessionListView(
     onOpen: (SessionId) -> Unit,
     onOpenGit: (SessionId) -> Unit,
     onOpenScreen: (() -> Unit)?,
+    onOpenFiles: ((String?) -> Unit)?,
     fontSize: Double?,
 ) {
     val colors = themeColors
@@ -159,6 +161,9 @@ fun SessionListView(
                 actions = {
                     if (onOpenScreen != null) {
                         CircleIconButton(AppIcons.display, stringResource(R.string.remote_desktop), onOpenScreen, enabled = connected)
+                    }
+                    if (onOpenFiles != null) {
+                        CircleIconButton(AppIcons.folder, stringResource(R.string.files), { onOpenFiles(null) }, enabled = connected)
                     }
                     NewMenu(model, enabled = connected && !model.isSpawning)
                 },
@@ -206,7 +211,7 @@ fun SessionListView(
                             )
                         }
                         items(section.sessions, key = { "session-${section.id}-${it.id}" }) { session ->
-                            SessionCard(model, session, section, onOpen, onOpenGit, context)
+                            SessionCard(model, session, section, onOpen, onOpenGit, onOpenFiles, context)
                         }
                     }
                     if (empty.isNotEmpty()) {
@@ -695,6 +700,7 @@ private fun SessionCard(
     section: SessionSection,
     onOpen: (SessionId) -> Unit,
     onOpenGit: (SessionId) -> Unit,
+    onOpenFiles: ((String?) -> Unit)?,
     context: android.content.Context,
 ) {
     val colors = themeColors
@@ -761,6 +767,9 @@ private fun SessionCard(
             DropdownMenuItem(text = { Text(stringResource(R.string.action_open)) }, onClick = { menu = false; open() })
             session.meta.cwd?.let { cwd ->
                 DropdownMenuItem(text = { Text(stringResource(R.string.git)) }, onClick = { menu = false; onOpenGit(session.id) })
+                if (onOpenFiles != null) {
+                    DropdownMenuItem(text = { Text(stringResource(R.string.files)) }, onClick = { menu = false; onOpenFiles(cwd) })
+                }
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.sessions_copy_folder)) },
                     onClick = {

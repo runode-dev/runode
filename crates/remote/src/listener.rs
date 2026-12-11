@@ -97,6 +97,8 @@ pub struct Options {
     /// 门禁过了、手机要把图片、视频交给电脑（第一帧是 `MediaClientMsg::MediaHello`）时要一条到收文件的
     /// 新连接。
     pub connect_media: Connect,
+    /// 门禁过了、手机要管理电脑上的文件（第一帧是 `FilesClientMsg::FilesHello`）时要一条到文件服务的新连接。
+    pub connect_files: Connect,
     /// 桌面设备要读写项目时用；为 `None` 时回 `ChannelRefusal::Unavailable`。
     pub connect_project: Option<ConnectProject>,
 }
@@ -127,6 +129,7 @@ pub(crate) struct Shared {
     pub(crate) connect_screen: Connect,
     pub(crate) connect_speech: Connect,
     pub(crate) connect_media: Connect,
+    pub(crate) connect_files: Connect,
     pub(crate) connect_project: Option<ConnectProject>,
     /// 要停了：门禁阶段的连接回 `RejectReason::Disabled`。
     pub(crate) stopping: AtomicBool,
@@ -281,6 +284,7 @@ impl Listener {
             connect_screen,
             connect_speech,
             connect_media,
+            connect_files,
             connect_project,
         } = options;
         let lock = lock_listener(&dirs)?.ok_or_else(|| {
@@ -333,6 +337,7 @@ impl Listener {
             connect_screen,
             connect_speech,
             connect_media,
+            connect_files,
             connect_project,
             stopping: AtomicBool::new(false),
             connections: Mutex::default(),

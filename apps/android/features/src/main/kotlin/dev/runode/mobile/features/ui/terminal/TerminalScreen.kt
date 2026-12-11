@@ -161,6 +161,7 @@ fun TerminalScreen(
     machine: MachineRecord?,
     onBack: () -> Unit,
     onOpenGit: () -> Unit,
+    onOpenFiles: (() -> Unit)?,
     onSelectPane: (SessionId) -> Unit,
     onPaneEnded: (List<SessionId>) -> Unit,
     onOpenSettings: () -> Unit,
@@ -242,7 +243,7 @@ fun TerminalScreen(
     val banner = bannerMessage(model, connectingLong)
 
     Column(Modifier.fillMaxSize().background(colors.page)) {
-        TopBar(onBack = onBack, actions = { MoreMenu(model, sessions, onOpenGit) }) {
+        TopBar(onBack = onBack, actions = { MoreMenu(model, sessions, onOpenGit, onOpenFiles) }) {
             TitleView(model, panes, sessions, machine)
         }
         if (panes.isNotEmpty()) {
@@ -415,7 +416,7 @@ private fun androidx.compose.foundation.layout.RowScope.TitleView(
  * 命令在这个会话里跑了时回到最新。
  */
 @Composable
-private fun MoreMenu(model: TerminalModel, sessions: SessionListModel?, onOpenGit: () -> Unit) {
+private fun MoreMenu(model: TerminalModel, sessions: SessionListModel?, onOpenGit: () -> Unit, onOpenFiles: (() -> Unit)?) {
     val colors = themeColors
     var expanded by remember { mutableStateOf(false) }
     var taskSource by remember { mutableStateOf<TaskSource?>(null) }
@@ -477,6 +478,13 @@ private fun MoreMenu(model: TerminalModel, sessions: SessionListModel?, onOpenGi
                     leadingIcon = { Icon(AppIcons.branch, null, Modifier.size(18.dp)) },
                     onClick = { expanded = false; onOpenGit() },
                 )
+                if (onOpenFiles != null) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.files)) },
+                        leadingIcon = { Icon(AppIcons.folder, null, Modifier.size(18.dp)) },
+                        onClick = { expanded = false; onOpenFiles() },
+                    )
+                }
                 if (sessions != null && session != null) TaskSourceItems(sessions, session) { taskSource = it }
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.end_session), color = colors.failure) },

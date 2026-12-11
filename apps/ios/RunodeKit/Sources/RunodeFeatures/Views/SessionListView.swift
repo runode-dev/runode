@@ -17,6 +17,8 @@
         var onOpenGit: (SessionId) -> Void = { _ in }
         /// 打开这台电脑的远程桌面；为空时没有这个入口。
         var onOpenScreen: (() -> Void)? = nil
+        /// 打开这台电脑上的文件页，从给的目录开始，为空时从家目录开始；为空时没有这个入口。
+        var onOpenFiles: ((String?) -> Void)? = nil
         /// 设置里的手动字号，为空时跟随动态字体。
         var fontSize: Double? = nil
         @Environment(\.displayScale) private var displayScale
@@ -144,11 +146,17 @@
                 }
             }
             // 「已连接」在前、地址在后，截开头会把连接状态截掉。
-            .leadingNavigationTitle(model.machine.name, subtitle: linkSubtitle, subtitleTruncation: .middle)
+            .leadingNavigationTitle(
+                model.machine.name, subtitle: linkSubtitle, subtitleTruncation: .middle,
+                trailingButtons: 1 + (onOpenScreen == nil ? 0 : 1) + (onOpenFiles == nil ? 0 : 1))
             .toolbar {
-                if let onOpenScreen {
-                    ToolbarItem(placement: .primaryAction) {
+                ToolbarItemGroup(placement: .primaryAction) {
+                    if let onOpenScreen {
                         Button("远程桌面", systemImage: "display", action: onOpenScreen)
+                            .disabled(!model.linkState.isConnected)
+                    }
+                    if let onOpenFiles {
+                        Button("文件", systemImage: "folder") { onOpenFiles(nil) }
                             .disabled(!model.linkState.isConnected)
                     }
                 }
@@ -286,6 +294,9 @@
                     Button("打开", systemImage: "terminal") { onOpen(session.id) }
                     if let cwd = session.meta.cwd {
                         Button("Git", systemImage: "arrow.triangle.branch") { onOpenGit(session.id) }
+                        if let onOpenFiles {
+                            Button("文件", systemImage: "folder") { onOpenFiles(cwd) }
+                        }
                         Button("复制目录", systemImage: "doc.on.doc") { UIPasteboard.general.string = cwd }
                     }
                     TasksSection(model: model, session: session) { onOpen(session.id) }

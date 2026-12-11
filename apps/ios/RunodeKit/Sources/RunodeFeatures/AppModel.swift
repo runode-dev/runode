@@ -13,11 +13,15 @@ public enum Route: Hashable, Sendable {
     case git(machine: UUID, session: SessionId)
     /// 一台电脑的远程桌面。
     case screen(UUID)
+    /// 一台电脑上的文件，从 `dir` 开始浏览，为空时从家目录开始。
+    case files(machine: UUID, dir: String?)
 
     /// 这一页属于哪台电脑。
     public var machine: UUID {
         switch self {
-        case .machine(let machine), .terminal(let machine, _), .git(let machine, _), .screen(let machine): machine
+        case .machine(let machine), .terminal(let machine, _), .git(let machine, _), .screen(let machine),
+            .files(let machine, _):
+            machine
         }
     }
 }
@@ -55,6 +59,8 @@ public struct AppDependencies {
     public var openMedia: MediaOpener?
     /// 发图片、视频时开后台任务；为空时 App 一退到后台就停下（测试、演示模式）。
     public var beginBackgroundTask: BackgroundTaskStarter?
+    /// 连上一台电脑的文件服务；为空时没有文件页的入口（测试、演示模式）。
+    public var openFiles: FilesOpener?
 
     @MainActor
     public init(
@@ -81,6 +87,7 @@ public struct AppDependencies {
         speechModels = nil
         openMedia = nil
         beginBackgroundTask = nil
+        openFiles = nil
     }
 }
 
@@ -122,6 +129,7 @@ public final class AppModel {
     @ObservationIgnored private var terminals: [Route: TerminalModel] = [:]
     @ObservationIgnored private var gits: [Route: GitModel] = [:]
     @ObservationIgnored private var screens: [Route: ScreenModel] = [:]
+    @ObservationIgnored private var fileBrowsers: [Route: FileBrowserModel] = [:]
     /// 终端页上切过去的分屏：键是栈里的终端页，值是它现在显示的会话。切分屏不改导航栈：栈顶的值一变，
     /// SwiftUI 会把这一页工具栏上的按钮整组重建，右上角闪一下。
     private var panes: [Route: SessionId] = [:]
@@ -238,6 +246,26 @@ public final class AppModel {
         guard let open = dependencies.openScreen, let machine = machineList.machine(machineId) else { return nil }
         let model = ScreenModel(machine: machine, open: open, passwords: dependencies.unlockPasswords)
         screens[route] = model
+        return model
+    }
+
+    /// 有没有文件页可开。
+    public var canOpenFiles: Bool { dependencies.openFiles != nil }
+
+    /// 打开一台电脑上的文件页，从 `dir` 开始浏览，为空时从家目录开始；压在当前页上面，别的电脑上的页面先换成
+    /// 这台电脑的会话列表。
+    public func openFiles(machine: UUID, dir: String?) {
+        let route = Route.files(machine: machine, dir: dir)
+        if path.last == route { return }
+        push(route, machine: machine, ontoStack: path.first == .machine(machine))
+    }
+
+    public func fileBrowser(machine machineId: UUID, dir: String?) -> FileBrowserModel? {
+        let route = Route.files(machine: machineId, dir: dir)
+        if let existing = fileBrowsers[route] { return existing }
+        guard let open = dependencies.openFiles, let machine = machineList.machine(machineId) else { return nil }
+        let model = FileBrowserModel(machine: machine, start: dir, open: open)
+        fileBrowsers[route] = model
         return model
     }
 
@@ -445,6 +473,7 @@ public final class AppModel {
         Self.closeAbsent(&terminals, live: live) { $0.close() }
         Self.closeAbsent(&gits, live: live) { $0.close() }
         Self.closeAbsent(&screens, live: live) { $0.close() }
+        Self.closeAbsent(&fileBrowsers, live: live) { $0.close() }
         if case .terminal(let machine, let session)? = path.last.map(shown) {
             remember(machine: machine, session: session)
             shownHistory.removeAll { $0 == session }
