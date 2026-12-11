@@ -62,8 +62,6 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  # 推送中转的地址（`runode_protocol::push::RELAY_URL`）取自仓库变量 RUNODE_PUSH_RELAY，没设时不带中转。
-  RUNODE_PUSH_RELAY: ${{ vars.RUNODE_PUSH_RELAY }}
 
 jobs:
   prepare:
@@ -299,7 +297,7 @@ jobs:
             docker run --rm --user "$(id -u):$(id -g)" \
               -v "$PWD:$PWD" -w "$PWD" -v "$cargo_home:$cargo_home" -v "$rustup_home:$rustup_home" \
               -v "$zig_dir:$zig_dir:ro" -v "$ZIG_GLOBAL_CACHE_DIR:$ZIG_GLOBAL_CACHE_DIR" \
-              -e HOME=/tmp -e CARGO_HOME="$cargo_home" -e RUSTUP_HOME="$rustup_home" -e ZIG_GLOBAL_CACHE_DIR -e RUNODE_PUSH_RELAY \
+              -e HOME=/tmp -e CARGO_HOME="$cargo_home" -e RUSTUP_HOME="$rustup_home" -e ZIG_GLOBAL_CACHE_DIR \
               -e PREPEND_PATH="$cargo_home/bin:$zig_dir" \
               "$IMAGE" bash -c 'export PATH=$PREPEND_PATH:$PATH; cargo build --release -p runode --locked' && break
             [[ $attempt -lt 3 ]] || exit 1
@@ -377,7 +375,7 @@ jobs:
             docker run --rm --user "$(id -u):$(id -g)" \
               -v "$PWD:$PWD" -w "$PWD" -v "$cargo_home:$cargo_home" -v "$rustup_home:$rustup_home" \
               -v "$zig_dir:$zig_dir:ro" -v "$ZIG_GLOBAL_CACHE_DIR:$ZIG_GLOBAL_CACHE_DIR" \
-              -e HOME=/tmp -e CARGO_HOME="$cargo_home" -e RUSTUP_HOME="$rustup_home" -e ZIG_GLOBAL_CACHE_DIR -e RUNODE_PUSH_RELAY \
+              -e HOME=/tmp -e CARGO_HOME="$cargo_home" -e RUSTUP_HOME="$rustup_home" -e ZIG_GLOBAL_CACHE_DIR \
               -e PREPEND_PATH="$cargo_home/bin:$zig_dir" \
               runode-desktop-build bash -c 'export PATH=$PREPEND_PATH:$PATH; cargo build --release -p runode --features runode/linux-desktop --locked' && break
             [[ $attempt -lt 3 ]] || exit 1

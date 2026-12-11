@@ -16,10 +16,10 @@ fun setting(name: String): String? =
     providers.gradleProperty(name).orElse(providers.environmentVariable(name)).orNull?.trim()
 
 /**
- * 推送中转的基址（`RUNODE_PUSH_RELAY`），非空时必须是带主机的 https 地址。
- * 没给或给空串时不带中转，FCM 的 token 原文直接交给配了 Firebase 服务账号的电脑。
+ * 推送中转的基址（`RUNODE_PUSH_RELAY`），没给时是官方中转，非空时必须是带主机的 https 地址。
+ * 给空串时不带中转，FCM 的 token 原文直接交给配了 Firebase 服务账号的电脑。
  */
-val pushRelay: String = (setting("RUNODE_PUSH_RELAY") ?: "").also { relay ->
+val pushRelay: String = (setting("RUNODE_PUSH_RELAY") ?: "https://push.runode.dev").also { relay ->
     require(
         relay.isEmpty() ||
             runCatching { URI(relay) }.getOrNull()?.let { it.scheme == "https" && !it.host.isNullOrEmpty() } == true,

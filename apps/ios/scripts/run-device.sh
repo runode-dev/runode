@@ -53,11 +53,15 @@ if [[ -z "$udid" ]]; then
   exit 1
 fi
 
-# 装上的包用开发证书签名，APNs 给的是 sandbox 的 device token，所以照 Debug 报 development 环境、不带中转，
-# 直接把 device token 交给电脑，电脑配了 APNs 密钥才推得到。
+# 装上的包用开发证书签名，APNs 给的是 sandbox 的 device token，所以照 Debug 报 development 环境，中转按这个
+# 环境推。
+# 工程里写着官方中转；设了环境变量 RUNODE_PUSH_RELAY 时换成它，空串时不带中转。Xcode 不拿环境变量盖工程的
+# build setting，所以转成参数。
+relay=()
+[[ -n "${RUNODE_PUSH_RELAY+set}" ]] && relay=("RUNODE_PUSH_RELAY=$RUNODE_PUSH_RELAY")
 xcodebuild -project "$ios_dir/Runode.xcodeproj" -scheme Runode -configuration Release \
   -destination "platform=iOS,id=$udid" -derivedDataPath "$derived" -allowProvisioningUpdates -quiet \
-  RUNODE_APS_ENVIRONMENT=development RUNODE_PUSH_RELAY= build
+  RUNODE_APS_ENVIRONMENT=development ${relay[0]+"${relay[@]}"} build
 
 xcrun devicectl device install app --device "$udid" "$derived/Build/Products/Release-iphoneos/Runode.app"
 xcrun devicectl device process launch --device "$udid" --terminate-existing "$bundle_id"

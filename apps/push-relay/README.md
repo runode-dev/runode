@@ -42,7 +42,7 @@ npx wrangler login
 npm run deploy
 ```
 
-Worker 先跑在 `workers.dev` 的子域名上，还没绑 `push.runode.dev`。各端编进去的中转地址取自编译时的 `RUNODE_PUSH_RELAY`：发版和 TestFlight 的流水线读仓库的 Actions 变量 `RUNODE_PUSH_RELAY`，没设时编出来的包不带中转，换了地址要回来改它。之后用 `npx wrangler tail` 或控制台的 Workers Logs 看日志。
+各端默认编进 `https://push.runode.dev`（Rust 的 `runode_protocol::push::OFFICIAL_RELAY`、iOS 工程的 build setting `RUNODE_PUSH_RELAY`、Android 的 `app/build.gradle.kts`），换了地址要回来改这三处。编译时给 `RUNODE_PUSH_RELAY` 能换成别的地址，给空串就不带中转：Rust 和 Android 读环境变量（Android 也认 `-P`），iOS 要作为 xcodebuild 的参数给，`run-device.sh` 和 fastlane 会把环境变量转过去。之后用 `npx wrangler tail` 或控制台的 Workers Logs 看日志。
 
 ## 换密钥
 

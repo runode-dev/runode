@@ -10,7 +10,7 @@
 //! 不满足条件时断开这条连接，单独跑的宿主照常能因空闲退出。
 //!
 //! 推送的路线按登记定：iOS App 交的是 device token、bundle id 等于配置的 `ApnsKey::bundle` 时用那把
-//! 密钥直连 APNs，官方 App 的 `OFFICIAL_BUNDLE` 也一样（开发者自己编译的官方 App 不带中转）；Android App
+//! 密钥直连 APNs，官方 App 的 `OFFICIAL_BUNDLE` 也一样（编译时关掉中转的官方 App 交 device token）；Android App
 //! 交的是 FCM registration token 原文（没带中转的构建，不论 bundle id）时，配了服务账号
 //! （`PushSettings::fcm_account`）就直连 FCM；别的官方 App 登记的是中转的句柄，不分 iOS 还是 Android，只在
 //! 这个构建带着中转（`RELAY_URL`）时经中转服务推；其余跳过（每个 bundle 记一次日志）。

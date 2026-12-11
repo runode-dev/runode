@@ -9,8 +9,6 @@
 #     ANDROID_KEY_PASSWORD          密钥的密码
 #     ANDROID_GOOGLE_SERVICES_JSON  Firebase 给 dev.runode.mobile 的 google-services.json 的内容
 #     PLAY_SERVICE_ACCOUNT_JSON     能往 Play 管理中心发版的服务账号 JSON 的内容
-#   Variables
-#     RUNODE_PUSH_RELAY             推送中转的基址
 #
 # Play 的 API 建不了新 app：第一个包要在 Play 管理中心里手动传一次，之后才能由这里传。
 name: Android Release
@@ -85,13 +83,11 @@ jobs:
         working-directory: apps/android
         env:
           RUNODE_VERSION_CODE: ${{ github.run_number }}
-          RUNODE_PUSH_RELAY: ${{ vars.RUNODE_PUSH_RELAY }}
           RUNODE_KEYSTORE: ${{ runner.temp }}/upload.keystore
           RUNODE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           RUNODE_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           RUNODE_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          [ -n "$RUNODE_PUSH_RELAY" ] || echo "::warning::没配仓库变量 RUNODE_PUSH_RELAY，这个包不带推送中转"
           ./gradlew bundleRelease
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

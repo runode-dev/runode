@@ -93,8 +93,8 @@ enum AppComposition {
         }
         dependencies.pushIdentity = PushIdentity(
             info: Bundle.main.infoDictionary ?? [:], bundle: Bundle.main.bundleIdentifier)
-        // 带中转的构建只交中转换来的句柄；没带中转的（开发签名的构建）直接交 device token，由配了 APNs
-        // 密钥的电脑直连推送。
+        // 带中转的构建只交中转换来的句柄；编译时关掉中转的直接交 device token，由配了 APNs 密钥的电脑
+        // 直连推送。
         if Bundle.main.bundleIdentifier == RelayRegister.officialBundle {
             dependencies.pushRelay = HTTPPushRelay(info: Bundle.main.infoDictionary ?? [:])
         }

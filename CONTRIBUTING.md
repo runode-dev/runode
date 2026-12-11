@@ -49,7 +49,7 @@ make run-android      # 调试构建，装到连着的设备或模拟器上启�
 
 设备测试在 `apps/android` 里跑 `./gradlew connectedDebugAndroidTest`，要先开好模拟器或连上手机。识别模型的测试从设备上的 `/data/local/tmp/runode-speech-models` 读模型，没放就跳过。
 
-推送用 Firebase。Firebase 项目的配置 `google-services.json` 放在 `apps/android/app/` 下，它不进 git；没有这个文件 app 照样能编能跑，只是不登记推送。
+推送用 Firebase。Firebase 项目的配置 `google-services.json` 放在 `apps/android/app/` 下，它不进 git；没有这个文件 app 照样能编能跑，只是不登记推送。编出来的包默认经官方中转 `https://push.runode.dev` 推送，中转只推得到官方 Firebase 项目签出的 token：用自己的 Firebase 项目时，编译带上 `RUNODE_PUSH_RELAY=`（环境变量或 `-PRUNODE_PUSH_RELAY=`）关掉中转，再在电脑的配置里设 `fcm-service-account-file` 直连。
 
 CI 的 Android 工作流在 Linux 上做同样的准备，跑单元测试、Android lint 和拨号库的 clippy，再在 API 31 和 36 的模拟器上跑设备测试。
 
