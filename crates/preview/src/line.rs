@@ -60,6 +60,29 @@ pub fn display_line(line: &str, spans: &[Span], max_columns: usize) -> DisplayLi
     DisplayLine { text, spans, cut: cut || end < line.len() }
 }
 
+/// `display_line` 画出来的文字里第 `shown` 个字节对应 `line` 里的哪个字节：落在展开的制表符中间时算制表符的开头；
+/// 超出画出来的部分（截断后补的省略号）时算 `line` 的末尾。
+pub fn source_offset(line: &str, shown: usize, max_columns: usize) -> usize {
+    let (mut columns, mut at) = (0, 0);
+    for (ix, ch) in line.char_indices() {
+        if columns >= max_columns {
+            return if shown > at { line.len() } else { ix };
+        }
+        let (width, bytes) = if ch == '\t' {
+            let tab = (TAB_WIDTH - columns % TAB_WIDTH).min(max_columns - columns);
+            (tab, tab)
+        } else {
+            (1, ch.len_utf8())
+        };
+        if shown < at + bytes {
+            return ix;
+        }
+        columns += width;
+        at += bytes;
+    }
+    line.len()
+}
+
 /// `line` 照 `display_line` 画出来占几格：制表符展开成空格（一格一个）、最多留 `max_columns` 列，别的字按
 /// `cell_width` 算。不拼出文字，逐行挑最宽的一行时不分配。
 pub fn display_width(line: &str, max_columns: usize, cell_width: impl Fn(char) -> usize) -> usize {

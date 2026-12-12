@@ -1,7 +1,8 @@
 //! 预览栏里的 diff 标签，内联显示差异：从 Git 面板点开改动的文件（工作区、已暂存或
-//! 某个提交里的），整篇显示，没改的行照常排着，删掉的行红底插在原来的位置，加的行绿底，左边两栏是
-//! 旧行号和新行号，按文件类型高亮；成对的删掉和加的行里真正改了的字再垫深一点的底色。每块改动
+//! 某个提交里的），整篇显示，没改的行照常排着，删掉的行红底插在原来的位置，加的行绿底，左边是
+//! 新行号和正负号，按文件类型高亮；成对的删掉和加的行里真正改了的字再垫深一点的底色。每块改动
 //! 前面一行块头，工作区和暂存区的块头上有按块暂存、取消暂存的复选框和放弃这一块的按钮。顶上一条能跳到上一处、下一处改动，打开时先滚到第一处。
+//! 正文能按字拖选，复制出来的是原文，不带行号和正负号。
 //!
 //! 整篇 diff 由 `runode_git::Repo::file_view` 读；工作区和暂存区的 diff 跟着扫描结果重读，
 //! 滚动位置不动，文件已经没有这种改动时写一句「没有改动」，标签留着。
@@ -25,15 +26,17 @@ use crate::ui::{
     font_size::FontSize,
     hsla,
     icons::{ARROW_DOWN_ICON, SPARKLE_ICON},
+    input::word_range_at,
     panel::{added_label, removed_label},
     scrollbar::{row_markers, scrollbar},
-    theme::{ADDED, REMOVED},
+    theme::{ADDED, REMOVED, RENAMED},
     tooltip::tooltip,
 };
 use gpui::{
-    AnyElement, App, Axis, Context, HighlightStyle, Image, ListHorizontalSizingBehavior, MouseButton, MouseDownEvent,
-    PromptButton, PromptLevel, Role, ScrollStrategy, SharedString, StyledText, Toggled, Window, combine_highlights,
-    div, prelude::*, px, svg, uniform_list,
+    AnyElement, App, Axis, Context, DispatchPhase, HighlightStyle, Image, ListHorizontalSizingBehavior, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, PromptButton, PromptLevel, Role, ScrollStrategy,
+    SharedString, StyledText, Toggled, Window, canvas, combine_highlights, div, point, prelude::*, px, svg,
+    uniform_list,
 };
 use runode_git::{self as git, DiffRow, DiffSide, DiffView, FileStatus, HunkAction, LineKind, hunk_actionable};
 use runode_preview::Span;
@@ -41,7 +44,12 @@ use runode_preview::Span;
 use super::{
     ARROW_UP_ICON, BODY_PADDING, Loaded, MAX_COLUMNS, Note, PreviewEvent, PreviewPanel, ROW_EXTRA_HEIGHT,
     body::{TEXT_RIGHT_PADDING, WRAP_SLACK, highlight_style, shown_text},
-    file_stamp, gpui_format, picture, right_fade, shown_width,
+    file_stamp, gpui_format,
+    markdown::{
+        select::{MdPos, ordered, selected_range},
+        text::{MdText, Texts, hit},
+    },
+    picture, right_fade, shown_width,
     wrap::{WrapCache, Wrapped, segment},
 };
 
@@ -81,6 +89,25 @@ pub(super) struct DiffContent {
     wrap: WrapCache,
 }
 
+/// diff 正文里的选择。
+#[derive(Default)]
+pub(super) struct DiffSelection {
+    /// 选区：按下的那端和现在拖到的那端。`row` 是 `view.rows` 里的位置，`offset` 是整行 `shown_text` 里的
+    /// 字节，`text` 总是 0，换行的宽度变了也不用换算。
+    pub selection: Option<(MdPos, MdPos)>,
+    /// 按着鼠标在拖选。
+    selecting: bool,
+    /// 这一帧画着的各段文字；一段的键是 `view.rows` 里的位置和它在整行 `shown_text` 里从第几个字节起。
+    texts: Texts,
+}
+
+impl DiffSelection {
+    /// 鼠标在 `position` 时落在哪一行的哪个字；没有画着的文字时为空。
+    fn hit(&self, position: Point<Pixels>) -> Option<MdPos> {
+        hit(&self.texts.borrow(), position).map(|pos| MdPos { row: pos.row, text: 0, offset: pos.text + pos.offset })
+    }
+}
+
 impl DiffContent {
     /// `cell_width` 说一个字占几格，挑最宽的行用。
     fn new(view: DiffView, cell_width: fn(char) -> u8) -> Self {
@@ -117,6 +144,36 @@ impl DiffContent {
             widest,
             wrap: WrapCache::default(),
         }
+    }
+
+    /// 第 `ix` 行的原文；块头不能选，为空。
+    fn selectable(&self, ix: usize) -> Option<&str> {
+        let row = self.view.rows.get(ix).filter(|row| !matches!(row, DiffRow::Header(_)))?;
+        Some(row_text(&self.view, row, &self.removed, self.removed_at[ix]))
+    }
+
+    /// 选区 `selection` 的原文，一行一行，不带行号、正负号和块头；没选中时为空。
+    pub(super) fn selected_text(&self, selection: Option<(MdPos, MdPos)>) -> Option<String> {
+        let (start, end) = ordered(selection.filter(|(anchor, head)| anchor != head)?);
+        let lines: Vec<_> = (start.row..=end.row)
+            .filter_map(|ix| {
+                let line = self.selectable(ix)?;
+                let source = |shown| runode_preview::source_offset(line, shown, MAX_COLUMNS);
+                let from = if ix == start.row { source(start.offset) } else { 0 };
+                let to = if ix == end.row { source(end.offset) } else { line.len() };
+                Some(&line[from..to])
+            })
+            .collect();
+        Some(lines.join("\n")).filter(|text| !text.is_empty())
+    }
+
+    /// 整篇的选区；没有能选的行时为空。
+    pub(super) fn select_all(&self) -> Option<(MdPos, MdPos)> {
+        let mut rows = (0..self.view.rows.len()).filter(|&ix| self.selectable(ix).is_some());
+        let first = rows.next()?;
+        let last = rows.next_back().unwrap_or(first);
+        let offset = shown_text(self.selectable(last)?).len();
+        Some((MdPos { row: first, ..MdPos::default() }, MdPos { row: last, text: 0, offset }))
     }
 
     /// 加了几行、删了几行。
@@ -357,6 +414,7 @@ impl PreviewPanel {
                         _ => None,
                     };
                     preview.selection = None;
+                    preview.diff_selection = DiffSelection::default();
                     preview.content = Some(content);
                     preview.refresh_marks(git, real_root);
                     cx.notify();
@@ -421,6 +479,8 @@ impl PreviewPanel {
             content.wrap.get(text_width, font_size, &font, view.rows.len(), text, cx)
         });
         preview.apply_reveal(wrapped.as_deref());
+        // 这一帧画的文字重新登记。
+        preview.diff_selection.texts.borrow_mut().clear();
         let rows = wrapped.as_ref().map_or(view.rows.len(), |wrapped| wrapped.rows.len());
         let list = uniform_list(
             "preview-diff",
@@ -492,6 +552,32 @@ impl PreviewPanel {
             .child(div().flex_1())
             .child(jump("diff-previous", ARROW_UP_ICON, "preview.diff.previous_change", false))
             .child(jump("diff-next", ARROW_DOWN_ICON, "preview.diff.next_change", true));
+        // 拖选时鼠标出了正文也接着跟。分屏时只有当前块跟：拖选改的是当前标签的。
+        let current = self.tabs().is_some_and(|tabs| tabs.active == tab);
+        let weak = cx.weak_entity();
+        let events = canvas(
+            |_, _, _| {},
+            move |_, _, window, _| {
+                let view = weak.clone();
+                window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+                    if phase == DispatchPhase::Bubble {
+                        view.update(cx, |this, cx| this.drag_diff(event, cx)).ok();
+                    }
+                });
+                window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
+                    if phase == DispatchPhase::Bubble && event.button == MouseButton::Left {
+                        weak.update(cx, |this, _| {
+                            if let Some(preview) = this.preview_mut() {
+                                preview.diff_selection.selecting = false;
+                            }
+                        })
+                        .ok();
+                    }
+                });
+            },
+        )
+        .absolute()
+        .size_full();
         div()
             .flex_1()
             .min_h_0()
@@ -503,12 +589,79 @@ impl PreviewPanel {
                     .flex_1()
                     .min_h_0()
                     .relative()
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                            window.focus(&this.focus, cx);
+                            this.press_diff(event, cx);
+                        }),
+                    )
                     .child(list)
+                    .when(current, |body| body.child(events))
                     .children(fade)
                     .child(scrollbar("preview-diff-scroll-y", handle.clone(), Axis::Vertical).markers(markers))
                     .child(scrollbar("preview-diff-scroll-x", handle, Axis::Horizontal)),
             )
             .into_any_element()
+    }
+
+    /// 在 diff 的正文里按下鼠标：单击从那里重新选（按着 Shift 时把选区延到那里），双击选词，三击选一行。
+    fn press_diff(&mut self, event: &MouseDownEvent, cx: &mut Context<Self>) {
+        let Some(preview) = self.preview_mut() else {
+            return;
+        };
+        let Some(Loaded::Diff(content)) = &preview.content else {
+            return;
+        };
+        let view = &mut preview.diff_selection;
+        let Some(pos) = view.hit(event.position) else {
+            return;
+        };
+        let at = |offset| MdPos { offset, ..pos };
+        view.selection = match (event.click_count, content.selectable(pos.row).map(shown_text)) {
+            (2, Some(text)) => {
+                let word = word_range_at(&text, pos.offset);
+                Some((at(word.start), at(word.end)))
+            }
+            (3.., Some(text)) => Some((at(0), at(text.len()))),
+            _ => match view.selection {
+                Some((anchor, _)) if event.modifiers.shift => Some((anchor, pos)),
+                _ => Some((pos, pos)),
+            },
+        };
+        // 双击、三击选好的词和行不跟着手抖缩短，只有单击接着拖选。
+        view.selecting = event.click_count == 1;
+        cx.notify();
+    }
+
+    /// 按着鼠标移动时延长选区，拖到正文外面时跟着滚。
+    fn drag_diff(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
+        let Some(preview) = self.preview_mut() else {
+            return;
+        };
+        let view = &mut preview.diff_selection;
+        if !view.selecting {
+            return;
+        }
+        if event.pressed_button != Some(MouseButton::Left) {
+            view.selecting = false;
+            return;
+        }
+        let handle = preview.scroll.0.borrow().base_handle.clone();
+        let (bounds, max, offset) = (handle.bounds(), handle.max_offset(), handle.offset());
+        let past = |at: Pixels, low: Pixels, high: Pixels| at - at.clamp(low, high.max(low));
+        let x = offset.x - past(event.position.x, bounds.left(), bounds.right());
+        let y = offset.y - past(event.position.y, bounds.top(), bounds.bottom());
+        let scrolled = point(x.max(-max.x).min(px(0.)), y.max(-max.y).min(px(0.)));
+        let head = view.hit(event.position);
+        if scrolled == offset && head == view.selection.map(|(_, head)| head) {
+            return;
+        }
+        handle.set_offset(scrolled);
+        if let (Some(head), Some((_, old))) = (head, &mut view.selection) {
+            *old = head;
+        }
+        cx.notify();
     }
 
     /// 打开 diff 标签的文件来编辑，选中 diff 视口正中那一行在新文件里对应的行。新文件是暂存区或提交里的那一版时，
@@ -623,8 +776,8 @@ impl PreviewPanel {
         !conflicted
     }
 
-    /// diff 的各行：块头带按块操作的按钮；改动的行垫上红绿底色，左边旧行号、新行号和正负号。双击
-    /// 工作区 diff 里没删掉的行，把「路径:新行号」打进终端。
+    /// diff 的各行：块头带按块操作的按钮；改动的行垫上红绿底色，左边新行号和正负号。双击
+    /// 工作区 diff 里没删掉的行的行号，把「路径:新行号」打进终端。
     fn render_diff_rows(
         &self,
         tab: usize,
@@ -644,6 +797,8 @@ impl PreviewPanel {
         let theme = cx.theme().clone();
         let bg = theme.bg_rgb();
         let dim = theme.foreground.opacity(0.4);
+        let selection = preview.diff_selection.selection.map(ordered);
+        let selected_bg = hsla(bg.mix(RENAMED, 0.30));
         let worktree = target.side == DiffSide::Worktree;
         let full = preview.path.clone();
         // 换行时一项是折出来的一段：列表里的第几项、diff 的哪一行、这一行的哪一段、是不是第一段。
@@ -674,7 +829,7 @@ impl PreviewPanel {
                     DiffRow::Header(_) => unreachable!("块头在上面画了"),
                 };
                 let at = content.removed_at[ix];
-                let text = row_text(view, &row, &content.removed, at);
+                let source = row_text(view, &row, &content.removed, at);
                 // 新文件的行用全文的高亮；删掉的行用它们连起来的高亮；没读全文时不高亮。
                 let spans = match (at, new) {
                     (Some(at), _) => content.removed_spans.as_ref().and_then(|spans| spans.get(at)),
@@ -684,7 +839,12 @@ impl PreviewPanel {
                         .and_then(|spans| spans.get(usize::try_from(new).ok()?.checked_sub(1)?)),
                     _ => None,
                 };
-                let shown = runode_preview::display_line(text, spans.map_or(&[][..], Vec::as_slice), MAX_COLUMNS);
+                let shown = runode_preview::display_line(source, spans.map_or(&[][..], Vec::as_slice), MAX_COLUMNS);
+                let mut text = shown.text;
+                if shown.cut {
+                    text.push('…');
+                }
+                let selected = selection.and_then(|(start, end)| selected_range(start, end, (ix, 0), text.len()));
                 let mut runs: Vec<_> =
                     shown.spans.iter().map(|span| (span.range.clone(), highlight_style(span.style, &theme))).collect();
                 let words = match row {
@@ -698,17 +858,21 @@ impl PreviewPanel {
                     let words: Vec<_> = words.iter().map(|range| Span { range: range.clone(), style }).collect();
                     let color = bg.mix(if kind == LineKind::Added { ADDED } else { REMOVED }, 0.32);
                     let emphasis = HighlightStyle { background_color: Some(hsla(color)), ..HighlightStyle::default() };
-                    let words = runode_preview::display_line(text, &words, MAX_COLUMNS).spans;
-                    runs = combine_highlights(runs, words.into_iter().map(|span| (span.range, emphasis))).collect();
+                    let words = runode_preview::display_line(source, &words, MAX_COLUMNS).spans;
+                    // 选中的那段不垫：文字自己的底色画在选区的上面，会把它盖住。
+                    let words = words.into_iter().flat_map(|span| {
+                        let Range { start, end } = span.range;
+                        let skip = selected.clone().unwrap_or(end..end);
+                        [start..end.min(skip.start), start.max(skip.end)..end].map(|range| (range, emphasis))
+                    });
+                    runs = combine_highlights(runs, words).collect();
                 }
-                let mut text = shown.text;
-                if shown.cut {
-                    text.push('…');
-                }
-                let (text, runs) = match &piece {
-                    Some(piece) => segment(&text, &runs, piece),
-                    None => (text, runs),
-                };
+                let piece = piece.unwrap_or(0..text.len());
+                let (text, runs) = segment(&text, &runs, &piece);
+                let selected = selected
+                    .map(|range| range.start.max(piece.start)..range.end.min(piece.end))
+                    .filter(|range| !range.is_empty())
+                    .map(|range| range.start - piece.start..range.end - piece.start);
                 let (sign, tint) = match kind {
                     LineKind::Added => ("+", Some(bg.mix(ADDED, 0.16))),
                     LineKind::Removed => ("-", Some(bg.mix(REMOVED, 0.16))),
@@ -732,26 +896,41 @@ impl PreviewPanel {
                 let label = if sign.trim().is_empty() { text.clone() } else { format!("{sign} {text}") };
                 base.id(("preview-diff-line", item))
                     .aria_static_text(label)
+                    .aria_selected(selected.is_some())
+                    // 文字撑满行高，上下两行之间没有点不着的缝。
+                    .line_height(px(row_height))
+                    .cursor_text()
                     .when_some(tint, |row, tint| row.bg(hsla(tint)))
-                    .child(number_cell(line_number))
-                    .child(div().flex_none().w(px(SIGN_WIDTH)).text_color(dim).child(sign))
                     .child(
                         div()
                             .flex_none()
-                            .pr(px(TEXT_RIGHT_PADDING))
-                            .text_color(theme.foreground)
-                            .child(StyledText::new(text).with_highlights(runs)),
-                    )
-                    .when_some(jump, |row, line| {
-                        row.on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |_, event: &MouseDownEvent, _, cx| {
-                                if event.click_count >= 2 {
-                                    cx.emit(PreviewEvent::InsertPath { path: full.clone(), lines: Some((line, line)) });
-                                }
+                            .flex()
+                            .cursor_default()
+                            .child(number_cell(line_number))
+                            .child(div().flex_none().w(px(SIGN_WIDTH)).text_color(dim).child(sign))
+                            .when_some(jump, |gutter, line| {
+                                gutter.on_mouse_down(
+                                    MouseButton::Left,
+                                    cx.listener(move |_, event: &MouseDownEvent, _, cx| {
+                                        if event.click_count >= 2 {
+                                            cx.stop_propagation();
+                                            let lines = Some((line, line));
+                                            cx.emit(PreviewEvent::InsertPath { path: full.clone(), lines });
+                                        }
+                                    }),
+                                )
                             }),
-                        )
-                    })
+                    )
+                    .child(
+                        div().flex_none().pr(px(TEXT_RIGHT_PADDING)).text_color(theme.foreground).child(
+                            MdText::new(
+                                StyledText::new(text).with_highlights(runs),
+                                (ix, piece.start),
+                                preview.diff_selection.texts.clone(),
+                            )
+                            .selected(selected.map(|range| (range, selected_bg))),
+                        ),
+                    )
                     .into_any_element()
             })
             .collect()
@@ -940,6 +1119,7 @@ mod tests {
     use super::*;
     use crate::preview_panel::tabs::PreviewTabs;
     use runode_git::{FileDiff, Hunk, Line};
+    use runode_types::color::Rgb;
     use std::path::Path;
 
     fn view() -> DiffView {
@@ -1029,6 +1209,131 @@ mod tests {
         assert_eq!(content.widest, 2);
         let view = &content.view;
         assert_eq!(row_text(view, &view.rows[4], &content.removed, None), "c");
+    }
+
+    /// 跨行复制的是原文：不带行号、正负号和块头，制表符不换成空格；只选一部分时照选的来。
+    #[test]
+    fn copies_the_selected_source_text() {
+        let mut view = view();
+        view.file.hunks[0].lines[0].text = "\told".into();
+        let content = DiffContent::new(view, |_| 1);
+        assert_eq!(content.selected_text(None), None);
+        assert_eq!(content.selected_text(content.select_all()).unwrap(), "\told\na much longer new line\nb\nc");
+        let pos = |row, offset| MdPos { row, text: 0, offset };
+        // 从后往前拖也一样；制表符占四个字节。
+        assert_eq!(content.selected_text(Some((pos(2, 6), pos(1, 5)))).unwrap(), "ld\na much");
+        assert_eq!(content.selected_text(Some((pos(2, 6), pos(2, 6)))), None);
+        // 按下的地方在块头上时，块头不复制。
+        assert_eq!(content.selected_text(Some((pos(0, 0), pos(1, 5)))).unwrap(), "\to");
+    }
+
+    /// 在窗口里真的拖一遍：跨行拖选、双击选词、全选，复制出来的是原文；双击行号才把路径打进终端。
+    #[test]
+    fn selects_and_copies_with_the_mouse() {
+        let cx = gpui::TestAppContext::single();
+        let (panel, cx) = diff_window(cx);
+        let copied = |cx: &mut gpui::VisualTestContext| {
+            cx.dispatch_action(crate::ui::actions::Copy);
+            cx.read_from_clipboard().and_then(|item| item.text())
+        };
+        let left = MouseButton::Left;
+        let click = |cx: &mut gpui::VisualTestContext, position, click_count| {
+            let modifiers = gpui::Modifiers::default();
+            cx.simulate_event(MouseDownEvent { position, modifiers, button: left, click_count, first_mouse: false });
+            cx.simulate_event(MouseUpEvent { position, modifiers, button: left, click_count });
+        };
+        for wrap in [false, true] {
+            panel.update(cx, |panel, cx| {
+                panel.wrap = wrap;
+                cx.notify();
+            });
+            cx.run_until_parked();
+            // 从删掉的那行第二个字拖到加的那行第六个字后面。
+            let (from, to) = (char_at(&panel, cx, 1, 1), char_at(&panel, cx, 2, 6));
+            cx.simulate_mouse_down(from, left, gpui::Modifiers::default());
+            cx.simulate_mouse_move(to, left, gpui::Modifiers::default());
+            cx.simulate_mouse_up(to, left, gpui::Modifiers::default());
+            assert_eq!(copied(cx).as_deref(), Some("ld\na much"));
+            // 松开以后再移动不改选区。
+            let elsewhere = char_at(&panel, cx, 2, 3);
+            cx.simulate_mouse_move(elsewhere, None, gpui::Modifiers::default());
+            assert_eq!(copied(cx).as_deref(), Some("ld\na much"));
+            // 行尾右边的空白算行尾，最后一个字也选上。
+            let (from, to) = (char_at(&panel, cx, 1, 30), char_at(&panel, cx, 1, 0));
+            cx.simulate_mouse_down(from, left, gpui::Modifiers::default());
+            cx.simulate_mouse_move(to, left, gpui::Modifiers::default());
+            cx.simulate_mouse_up(to, left, gpui::Modifiers::default());
+            assert_eq!(copied(cx).as_deref(), Some("old"));
+            let word = char_at(&panel, cx, 2, 3);
+            click(cx, word, 2);
+            assert_eq!(copied(cx).as_deref(), Some("much"));
+            // 双击按着时手动了一下，选中的还是整个词。
+            let modifiers = gpui::Modifiers::default();
+            cx.simulate_event(MouseDownEvent {
+                position: word,
+                modifiers,
+                button: left,
+                click_count: 2,
+                first_mouse: false,
+            });
+            cx.simulate_mouse_move(word + point(px(1.), px(0.)), left, modifiers);
+            assert_eq!(copied(cx).as_deref(), Some("much"));
+            click(cx, word, 3);
+            assert_eq!(copied(cx).as_deref(), Some("a much longer new line"));
+            cx.dispatch_action(crate::ui::actions::SelectAll);
+            assert_eq!(copied(cx).as_deref(), Some("old\na much longer new line\nb\nc"));
+        }
+        let inserted = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let seen = inserted.clone();
+        cx.update(|_, cx| {
+            cx.subscribe(&panel, move |_, event, _| {
+                if let PreviewEvent::InsertPath { lines, .. } = event {
+                    seen.borrow_mut().push(*lines);
+                }
+            })
+            .detach();
+        });
+        let text = char_at(&panel, cx, 2, 0);
+        click(cx, text, 2);
+        assert!(inserted.borrow().is_empty());
+        click(cx, text - point(px(SIGN_WIDTH + 4.), px(0.)), 2);
+        assert_eq!(*inserted.borrow(), [Some((1, 1))]);
+    }
+
+    /// 只显示着 `view` 这份 diff 的预览栏。
+    fn diff_window(cx: gpui::TestAppContext) -> (gpui::Entity<PreviewPanel>, &'static mut gpui::VisualTestContext) {
+        let cx = Box::leak(Box::new(cx));
+        cx.update(|cx| {
+            cx.set_global(crate::ui::theme::Theme::new(Rgb(0, 0, 0), Rgb(255, 255, 255), [Rgb(0, 0, 0); 16]))
+        });
+        let (panel, cx) = cx.add_window_view(|window, cx| {
+            let mut panel = PreviewPanel::new(|_| 1, window.window_handle(), cx);
+            panel.set_input(super::super::Input { width: 600., ..Default::default() });
+            let target = DiffTarget { root: "/r".into(), rel: "a.rs".into(), old_rel: None, side: DiffSide::Worktree };
+            let tabs = panel.tabs_mut();
+            tabs.open(Path::new("/r/a.rs"), Some(target), true);
+            tabs.tabs[0].content = Some(Loaded::Diff(DiffContent::new(view(), |_| 1)));
+            panel
+        });
+        cx.run_until_parked();
+        (panel, cx)
+    }
+
+    /// 第 `row` 行第 `column` 个字的左半边；测试的字体每个字宽 0.6 个字号。
+    fn char_at(
+        panel: &gpui::Entity<PreviewPanel>,
+        cx: &mut gpui::VisualTestContext,
+        row: usize,
+        column: usize,
+    ) -> Point<Pixels> {
+        panel.read_with(cx, |panel, _| {
+            let font_size = panel.input.font_size;
+            let origin = panel.preview().unwrap().scroll.0.borrow().base_handle.bounds().origin;
+            let number = (font_size * 0.62 + 10.).ceil();
+            let x = number + SIGN_WIDTH + (column as f32 + 0.2) * font_size * 0.6;
+            let y = BODY_PADDING + (row as f32 + 0.5) * (font_size + ROW_EXTRA_HEIGHT);
+            origin + point(px(x), px(y))
+        })
     }
 
     #[test]

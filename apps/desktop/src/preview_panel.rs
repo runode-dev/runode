@@ -134,7 +134,7 @@ pub enum PreviewEvent {
     Reveal(PathBuf),
     /// 自动换行或 Markdown 显示源码的开关变了，app 存档；下次经 `set_options` 交回。
     OptionsChanged,
-    /// 把路径打进当前终端，`lines` 是首尾行号（从 1 数）：双击了工作区 diff 里没删掉的一行，
+    /// 把路径打进当前终端，`lines` 是首尾行号（从 1 数）：双击了工作区 diff 里没删掉的一行的行号，
     /// 或者按了 `InsertFilePath`。
     InsertPath { path: PathBuf, lines: Option<(u32, u32)> },
     /// 把这段文字贴进当前终端、焦点交过去，不回车：diff 块头上按了「交给 agent」，文字是这块改动和它的位置，
@@ -176,6 +176,8 @@ struct Preview {
     scroll: UniformListScrollHandle,
     /// Markdown 排版视图的滚动位置、选区和下好的网络图片；重读时留着。
     markdown_view: markdown::View,
+    /// diff 正文的选区；换上新读的 diff 时清掉。
+    diff_selection: diff::DiffSelection,
     /// 每读一次换一个新的，旧的置位让后台高亮停下。后台任务拿着读的那次的这一个，读完时
     /// 和这里的不是同一个（`Arc::ptr_eq`）就说明已经换了文件或又读了一次，丢掉结果。
     cancel: Arc<AtomicBool>,
@@ -255,6 +257,7 @@ impl Preview {
             selecting: false,
             scroll: UniformListScrollHandle::new(),
             markdown_view: markdown::View::new(),
+            diff_selection: diff::DiffSelection::default(),
             cancel: Arc::new(AtomicBool::new(false)),
             marks: HashMap::new(),
             reveal: Cell::new(None),
@@ -1245,6 +1248,12 @@ impl PreviewPanel {
             }
             return;
         }
+        if let Some(Loaded::Diff(content)) = &preview.content {
+            if let Some(text) = content.selected_text(preview.diff_selection.selection) {
+                cx.write_to_clipboard(ClipboardItem::new_string(text));
+            }
+            return;
+        }
         if let (Some(lines), Some(range)) = (preview.lines(), preview.selected_lines()) {
             let text = lines.get(range).unwrap_or_default().join("\n");
             cx.write_to_clipboard(ClipboardItem::new_string(text));
@@ -1271,6 +1280,13 @@ impl PreviewPanel {
     fn select_all_preview(&mut self, _: &SelectAll, _: &mut Window, cx: &mut Context<Self>) {
         if self.preview().is_some_and(|preview| self.markdown_shown(preview)) {
             self.select_all_markdown(cx);
+            return;
+        }
+        if let Some(preview) = self.preview_mut()
+            && let Some(Loaded::Diff(content)) = &preview.content
+        {
+            preview.diff_selection.selection = content.select_all();
+            cx.notify();
             return;
         }
         if let Some(preview) = self.preview_mut()

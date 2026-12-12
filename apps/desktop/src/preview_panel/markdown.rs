@@ -14,10 +14,10 @@
 //! 按钮，整块复制。
 
 mod remote;
-mod select;
+pub(super) mod select;
 #[cfg(test)]
 mod tests;
-mod text;
+pub(super) mod text;
 
 use crate::ui::a11y::RevealOnHover;
 use std::{

@@ -11,7 +11,7 @@ mod load;
 mod markdown;
 
 pub use highlight::{Color, Span, Style, highlight};
-pub use line::{DisplayLine, TAB_WIDTH, display_line, display_width};
+pub use line::{DisplayLine, TAB_WIDTH, display_line, display_width, source_offset};
 pub use load::{Content, ImageFormat, MAX_IMAGE_BYTES, MAX_LINES, MAX_TEXT_BYTES, Text, decode, image_format, limit};
 pub use markdown::{
     Alert, Align, Block, Footnote, Image, Inline, InlineStyle, LinkTarget, ListItem, is_markdown, link_target,

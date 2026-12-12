@@ -1,4 +1,4 @@
-//! 排版视图里一段能选中的文字（`MdText`）：包着 `StyledText`，画字之前先在底下画行内代码和按键的
+//! 预览里一段能选中的文字（`MdText`）：包着 `StyledText`，画字之前先在底下画行内代码和按键的
 //! 圆角底色、选中部分的高亮；排好版以后把自己的文本布局登记到视图的表里，鼠标按下、拖动时据此
 //! 换算出点在哪段文字的第几个字节（`hit`）。居中排的文字每个折行往右挪的那段，画底色和命中测试
 //! 都自己补上：GPUI 画的时候按对齐挪，量位置的接口却不管对齐。
@@ -31,7 +31,7 @@ pub(super) struct TextBox {
     pub border: Option<Hsla>,
 }
 
-pub(super) struct MdText {
+pub(in crate::preview_panel) struct MdText {
     text: StyledText,
     key: TextKey,
     boxes: Vec<TextBox>,
@@ -45,7 +45,7 @@ impl MdText {
         Self { text, key, boxes: Vec::new(), selected: None, links: Vec::new(), texts }
     }
 
-    pub fn boxes(mut self, boxes: Vec<TextBox>) -> Self {
+    pub(super) fn boxes(mut self, boxes: Vec<TextBox>) -> Self {
         self.boxes = boxes;
         self
     }
@@ -248,7 +248,7 @@ fn unshift(placed: &Placed, position: gpui::Point<Pixels>) -> gpui::Point<Pixels
 
 /// 鼠标在 `position` 时落在哪段文字的哪个位置：正好在某段文字上就是那里；和几段文字同一高度时取
 /// 横向最近的那段；在文字之间的空白里取下面那段的开头，再往下没有文字了取最后一段的末尾。
-pub(super) fn hit(texts: &[Placed], position: gpui::Point<Pixels>) -> Option<MdPos> {
+pub(in crate::preview_panel) fn hit(texts: &[Placed], position: gpui::Point<Pixels>) -> Option<MdPos> {
     let at = |placed: &Placed, position| {
         let layout = &placed.layout;
         let offset = layout.index_for_position(unshift(placed, position)).unwrap_or_else(|offset| offset);
@@ -263,8 +263,7 @@ pub(super) fn hit(texts: &[Placed], position: gpui::Point<Pixels>) -> Option<MdP
         .min_by(|a, b| distance_x(&a.layout, position.x).total_cmp(&distance_x(&b.layout, position.x)));
     if let Some(placed) = level {
         let bounds = placed.layout.bounds();
-        // 空的格子、列表项排出来不到一像素宽，上界不能比下界小，不然 `clamp` 会 panic。
-        let clamped = point(position.x.clamp(bounds.left(), (bounds.right() - px(1.)).max(bounds.left())), position.y);
+        let clamped = point(position.x.clamp(bounds.left(), bounds.right()), position.y);
         return Some(at(placed, clamped));
     }
     if let Some(placed) =

@@ -5,7 +5,8 @@ use std::ops::Range;
 
 use super::{Doc, Leaf, Nest, gap, marker_text};
 
-/// 一段能选的文字：第几行、行里的第几段（表格的格子按先表头后各行、从左到右数，别的只有一段）。
+/// 一段能选的文字：第几行，和行里按先后递增的一个数。排版视图里是行里的第几段（表格的格子按先表头后各行、
+/// 从左到右数，别的只有一段）。
 pub(crate) type TextKey = (usize, usize);
 
 /// 选区的一端。按字段的先后比大小就是在文档里的先后。
@@ -24,12 +25,17 @@ impl MdPos {
 }
 
 /// 选区两端按先后排好。
-pub(super) fn ordered((anchor, head): (MdPos, MdPos)) -> (MdPos, MdPos) {
+pub(in crate::preview_panel) fn ordered((anchor, head): (MdPos, MdPos)) -> (MdPos, MdPos) {
     if anchor <= head { (anchor, head) } else { (head, anchor) }
 }
 
 /// 从 `start` 到 `end` 的选区里，长 `len` 的那段文字 `key` 选中了哪些字节；没选中时为空。
-pub(super) fn selected_range(start: MdPos, end: MdPos, key: TextKey, len: usize) -> Option<Range<usize>> {
+pub(in crate::preview_panel) fn selected_range(
+    start: MdPos,
+    end: MdPos,
+    key: TextKey,
+    len: usize,
+) -> Option<Range<usize>> {
     if key < start.key() || key > end.key() {
         return None;
     }

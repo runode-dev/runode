@@ -642,6 +642,7 @@
                 Text(marker)
                     .foregroundStyle(tint ?? .secondary)
                 Text(text)
+                    .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
             }

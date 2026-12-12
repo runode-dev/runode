@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -40,6 +41,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -149,7 +151,7 @@ fun GitScreen(model: GitModel, onBack: () -> Unit) {
     }
     var refreshing by remember { mutableStateOf(false) }
     var discarding by remember { mutableStateOf<List<GitFile>>(emptyList()) }
-    var stagingConflicts by remember { mutableStateOf(0) }
+    var stagingConflicts by remember { mutableIntStateOf(0) }
     var showingBranches by rememberSaveable { mutableStateOf(false) }
     val status = model.status
     val subtitle = model.running?.let { Presentation.gitRunning(it).resolve() } ?: Presentation.directory(status?.root)
@@ -868,7 +870,7 @@ private fun DiffLine(line: GitLine, words: List<IntRange>) {
             modifier = Modifier.widthIn(min = 32.dp),
         )
         Text(marker, style = style, color = tint ?: colors.secondary)
-        Text(text, style = style, modifier = Modifier.weight(1f))
+        SelectionContainer(Modifier.weight(1f)) { Text(text, style = style) }
     }
 }
 

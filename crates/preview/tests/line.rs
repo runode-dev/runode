@@ -1,6 +1,6 @@
 //! 把一行文字换成画出来的样子：制表符展开到制表位、多字节字符的高亮范围、过长截断。
 
-use runode_preview::{Color, Span, Style, display_line, display_width};
+use runode_preview::{Color, Span, Style, display_line, display_width, source_offset};
 
 fn span(range: std::ops::Range<usize>) -> Span {
     Span { range, style: Style { color: Color::Ansi(2), bold: false, italic: false } }
@@ -55,4 +55,14 @@ fn display_width_matches_the_displayed_text() {
         let shown = display_line(line, &[], max).text.chars().map(wide).sum::<usize>();
         assert_eq!(display_width(line, max, wide), shown, "{line:?}");
     }
+}
+
+#[test]
+fn maps_shown_bytes_back_to_the_source() {
+    let source = |line: &str, shown| source_offset(line, shown, 6);
+    // 「a」后面的制表符展开成三个空格，落在中间时算制表符的开头。
+    assert_eq!([0, 1, 3, 4, 5].map(|shown| source("a\tb", shown)), [0, 1, 1, 2, 3]);
+    assert_eq!([0, 3, 4].map(|shown| source("中b", shown)), [0, 3, 4]);
+    // 截断的行：画出来的末尾照实算，选到省略号就是整行。
+    assert_eq!([6, 9].map(|shown| source("abcdefgh", shown)), [6, 8]);
 }
