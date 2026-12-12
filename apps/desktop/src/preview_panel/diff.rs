@@ -26,7 +26,6 @@ use crate::ui::{
     font_size::FontSize,
     hsla,
     icons::{ARROW_DOWN_ICON, SPARKLE_ICON},
-    input::word_range_at,
     panel::{added_label, removed_label},
     scrollbar::{row_markers, scrollbar},
     theme::{ADDED, REMOVED, RENAMED},
@@ -46,7 +45,7 @@ use super::{
     body::{TEXT_RIGHT_PADDING, WRAP_SLACK, highlight_style, shown_text},
     file_stamp, gpui_format,
     markdown::{
-        select::{MdPos, ordered, selected_range},
+        select::{MdPos, ordered, pressed, selected_range},
         text::{MdText, Texts, hit},
     },
     picture, right_fade, shown_width,
@@ -617,18 +616,9 @@ impl PreviewPanel {
         let Some(pos) = view.hit(event.position) else {
             return;
         };
-        let at = |offset| MdPos { offset, ..pos };
-        view.selection = match (event.click_count, content.selectable(pos.row).map(shown_text)) {
-            (2, Some(text)) => {
-                let word = word_range_at(&text, pos.offset);
-                Some((at(word.start), at(word.end)))
-            }
-            (3.., Some(text)) => Some((at(0), at(text.len()))),
-            _ => match view.selection {
-                Some((anchor, _)) if event.modifiers.shift => Some((anchor, pos)),
-                _ => Some((pos, pos)),
-            },
-        };
+        let text = content.selectable(pos.row).map(shown_text);
+        let shift = event.modifiers.shift;
+        view.selection = Some(pressed(event.click_count, shift, pos, text.as_deref(), view.selection));
         // 双击、三击选好的词和行不跟着手抖缩短，只有单击接着拖选。
         view.selecting = event.click_count == 1;
         cx.notify();

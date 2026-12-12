@@ -44,10 +44,11 @@ const WINDOW: Contexts = &[Some("Window")];
 const TERMINAL: Contexts = &[Some("Terminal")];
 /// 终端的搜索框（单行输入框 `InputState`）不在 `Terminal` 上下文里，搜索导航在那里也要能用。
 const TERMINAL_AND_TEXT_FIELD: Contexts = &[Some("Terminal"), Some("TextField")];
-/// 预览栏里选中的行也能全选；单行、多行输入框都能全选、复制、粘贴。
-const SELECT_ALL: Contexts = &[Some("Terminal"), Some("TextField"), Some("TextArea"), Some("Preview")];
-/// 预览栏里选中的行也能复制；文件树里复制、粘贴的是选中的文件。
-const COPY: Contexts = &[Some("Terminal"), Some("TextField"), Some("TextArea"), Some("Preview"), Some("FileTree")];
+/// 预览栏和 Review 页里的文字也能全选；单行、多行输入框都能全选、复制、粘贴。
+const SELECT_ALL: Contexts = &[Some("Terminal"), Some("TextField"), Some("TextArea"), Some("Preview"), Some("Review")];
+/// 预览栏和 Review 页里选中的文字也能复制；文件树里复制、粘贴的是选中的文件。
+const COPY: Contexts =
+    &[Some("Terminal"), Some("TextField"), Some("TextArea"), Some("Preview"), Some("Review"), Some("FileTree")];
 const PASTE: Contexts = &[Some("Terminal"), Some("TextField"), Some("TextArea"), Some("FileTree")];
 /// 文件树有焦点、又不在新建或改名时；改名时方向键这些归输入框。
 const FILE_TREE: &str = "FileTree && !editing";

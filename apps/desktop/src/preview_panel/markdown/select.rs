@@ -4,6 +4,7 @@
 use std::ops::Range;
 
 use super::{Doc, Leaf, Nest, gap, marker_text};
+use crate::ui::input::word_range_at;
 
 /// 一段能选的文字：第几行，和行里按先后递增的一个数。排版视图里是行里的第几段（表格的格子按先表头后各行、
 /// 从左到右数，别的只有一段）。
@@ -25,17 +26,32 @@ impl MdPos {
 }
 
 /// 选区两端按先后排好。
-pub(in crate::preview_panel) fn ordered((anchor, head): (MdPos, MdPos)) -> (MdPos, MdPos) {
+pub(crate) fn ordered((anchor, head): (MdPos, MdPos)) -> (MdPos, MdPos) {
     if anchor <= head { (anchor, head) } else { (head, anchor) }
 }
 
+/// 在 `pos` 处连按第 `clicks` 下以后的选区，`text` 是那段文字：单击把光标放在那里（按着 Shift、已有选区 `old` 时
+/// 延到那里），双击选词，三击选一整段。
+pub(crate) fn pressed(
+    clicks: usize,
+    shift: bool,
+    pos: MdPos,
+    text: Option<&str>,
+    old: Option<(MdPos, MdPos)>,
+) -> (MdPos, MdPos) {
+    let at = |offset| MdPos { offset, ..pos };
+    match (clicks, text) {
+        (2, Some(text)) => {
+            let word = word_range_at(text, pos.offset.min(text.len()));
+            (at(word.start), at(word.end))
+        }
+        (3.., Some(text)) => (at(0), at(text.len())),
+        _ => (old.filter(|_| shift).map_or(pos, |(anchor, _)| anchor), pos),
+    }
+}
+
 /// 从 `start` 到 `end` 的选区里，长 `len` 的那段文字 `key` 选中了哪些字节；没选中时为空。
-pub(in crate::preview_panel) fn selected_range(
-    start: MdPos,
-    end: MdPos,
-    key: TextKey,
-    len: usize,
-) -> Option<Range<usize>> {
+pub(crate) fn selected_range(start: MdPos, end: MdPos, key: TextKey, len: usize) -> Option<Range<usize>> {
     if key < start.key() || key > end.key() {
         return None;
     }
@@ -153,6 +169,17 @@ mod tests {
         assert_eq!(selected_range(start, end, (3, 1), 10), None);
         // 两端在同一处时什么也没选。
         assert_eq!(selected_range(start, start, (1, 1), 10), None);
+    }
+
+    #[test]
+    fn clicks_pick_a_caret_a_word_or_the_whole_text() {
+        let (old, at) = (Some((pos(0, 0, 3), pos(0, 0, 5))), pos(1, 0, 7));
+        let text = Some("hello world");
+        assert_eq!(pressed(1, false, at, text, old), (at, at));
+        assert_eq!(pressed(1, true, at, text, old), (pos(0, 0, 3), at));
+        assert_eq!(pressed(1, true, at, text, None), (at, at));
+        assert_eq!(pressed(2, false, at, text, old), (pos(1, 0, 6), pos(1, 0, 11)));
+        assert_eq!(pressed(3, false, at, text, old), (pos(1, 0, 0), pos(1, 0, 11)));
     }
 
     #[test]

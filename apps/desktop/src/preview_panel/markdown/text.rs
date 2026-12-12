@@ -31,7 +31,7 @@ pub(super) struct TextBox {
     pub border: Option<Hsla>,
 }
 
-pub(in crate::preview_panel) struct MdText {
+pub(crate) struct MdText {
     text: StyledText,
     key: TextKey,
     boxes: Vec<TextBox>,
@@ -248,7 +248,7 @@ fn unshift(placed: &Placed, position: gpui::Point<Pixels>) -> gpui::Point<Pixels
 
 /// 鼠标在 `position` 时落在哪段文字的哪个位置：正好在某段文字上就是那里；和几段文字同一高度时取
 /// 横向最近的那段；在文字之间的空白里取下面那段的开头，再往下没有文字了取最后一段的末尾。
-pub(in crate::preview_panel) fn hit(texts: &[Placed], position: gpui::Point<Pixels>) -> Option<MdPos> {
+pub(crate) fn hit(texts: &[Placed], position: gpui::Point<Pixels>) -> Option<MdPos> {
     let at = |placed: &Placed, position| {
         let layout = &placed.layout;
         let offset = layout.index_for_position(unshift(placed, position)).unwrap_or_else(|offset| offset);

@@ -1,6 +1,6 @@
 use std::sync::atomic::AtomicBool;
 
-use gpui::{Image, RenderImage};
+use gpui::{Image, RenderImage, point};
 use runode_types::color::Rgb;
 
 use super::*;
@@ -301,4 +301,54 @@ fn shown_rows_cover_the_viewport() {
     // 刚滚进表格、空表格都不越界。
     assert_eq!(shown(5, 0.), 0..49);
     assert_eq!(shown_rows(ListOffset { item_ix: 5, offset_in_item: px(0.) }, 600., 5, 30., 20., 0), 0..0);
+}
+
+/// 双击选好词以后，按着时手动了一下，选中的还是整个词；单击照常拖选。
+#[test]
+fn double_clicked_words_survive_a_shaky_hand() {
+    let mut cx = gpui::TestAppContext::single();
+    cx.update(|cx| cx.set_global(Theme::new(Rgb(0, 0, 0), Rgb(255, 255, 255), [Rgb(0, 0, 0); 16])));
+    let (panel, cx) = cx.add_window_view(|window, cx| {
+        let mut panel = PreviewPanel::new(cell_width, window.window_handle(), cx);
+        panel.set_input(crate::preview_panel::Input { width: 600., ..Default::default() });
+        let doc = doc("hello world\n");
+        let tabs = panel.tabs_mut();
+        tabs.open(Path::new("/repo/a.md"), None, true);
+        tabs.tabs[0].markdown_view.replace_doc(None, &doc, 13.);
+        tabs.tabs[0].content = Some(Loaded::Text {
+            lines: Default::default(),
+            truncated: false,
+            highlights: None,
+            widest: 0,
+            wrap: Default::default(),
+            markdown: Some(Arc::new(doc)),
+        });
+        panel
+    });
+    cx.run_until_parked();
+    let selected = |cx: &gpui::VisualTestContext| {
+        panel.read_with(cx, |panel, _| panel.markdown_selected_text(panel.preview().unwrap()))
+    };
+    let at = |cx: &gpui::VisualTestContext, offset| {
+        panel.read_with(cx, |panel, _| {
+            let texts = panel.preview().unwrap().markdown_view.texts.borrow();
+            (0..150 * 600)
+                .map(|ix| point(px((ix % 600) as f32), px((ix / 600) as f32)))
+                .find(|&point| text::exact_hit(&texts, point) == Some(((0, 0), offset)))
+                .unwrap()
+        })
+    };
+    let (word, start) = (at(cx, 8), at(cx, 2));
+    let (left, none) = (MouseButton::Left, gpui::Modifiers::default());
+    let press =
+        |click_count| MouseDownEvent { position: word, modifiers: none, button: left, click_count, first_mouse: false };
+    cx.simulate_event(press(2));
+    cx.simulate_mouse_move(word + point(px(1.), px(0.)), left, none);
+    assert_eq!(selected(cx).as_deref(), Some("world"));
+    cx.simulate_mouse_up(word, left, none);
+    assert_eq!(selected(cx).as_deref(), Some("world"));
+    cx.simulate_event(press(1));
+    cx.simulate_mouse_move(start, left, none);
+    cx.simulate_mouse_up(start, left, none);
+    assert_eq!(selected(cx).as_deref(), Some("llo wo"));
 }

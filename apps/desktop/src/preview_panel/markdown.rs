@@ -47,7 +47,6 @@ use crate::ui::{
     a11y::{Press, StaticText},
     hsla,
     icons::CHECK_ICON,
-    input::word_range_at,
     scrollbar::list_scrollbar,
     theme::{ActiveTheme as _, RENAMED, Theme},
 };
@@ -1421,26 +1420,14 @@ impl PreviewPanel {
             return;
         };
         let text = doc.rows.get(pos.row).and_then(|row| row.leaf.texts().get(pos.text).map(|text| text.to_string()));
-        let at = |offset| MdPos { offset, ..pos };
         // 按着 Shift、已有选区时是在延长选区，松开时不打开链接；没有选区时照常是单击。
         let extend = event.modifiers.shift && view.selection.is_some();
-        match (event.click_count, text) {
-            (2, Some(text)) => {
-                let word = word_range_at(&text, pos.offset.min(text.len()));
-                view.selection = Some((at(word.start), at(word.end)));
-            }
-            (3.., Some(text)) => view.selection = Some((at(0), at(text.len()))),
-            _ => {
-                view.selection = match view.selection {
-                    Some((anchor, _)) if extend => Some((anchor, pos)),
-                    _ => Some((pos, pos)),
-                };
-            }
-        }
+        let shift = event.modifiers.shift;
+        view.selection = Some(select::pressed(event.click_count, shift, pos, text.as_deref(), view.selection));
         let link =
             exact.filter(|_| !extend).and_then(|(key, offset)| doc.link_at(key, offset)).map(|(_, url)| url.to_owned());
-        // 双击、三击是在选字，松开时不打开链接。
-        view.drag = Some(Drag { origin: event.position, moved: event.click_count > 1, link });
+        // 双击、三击选好的词和段不跟着手抖缩短，松开时也不打开链接。
+        view.drag = (event.click_count == 1).then_some(Drag { origin: event.position, moved: false, link });
         cx.notify();
     }
 

@@ -36,7 +36,7 @@ const CHECKER_DARK: Rgb = Rgb(0xE4, 0xE4, 0xE4);
 const CHECKER_CELL: f32 = 8.;
 
 /// 一行显示出来的文字：制表符展开，太长的截断后带省略号。换行按它折。
-pub(super) fn shown_text(line: &str) -> String {
+pub(crate) fn shown_text(line: &str) -> String {
     let shown = runode_preview::display_line(line, &[], MAX_COLUMNS);
     let mut text = shown.text;
     if shown.cut {

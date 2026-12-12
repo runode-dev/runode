@@ -7,7 +7,8 @@
 //! 只有卡头，点了在预览栏里看。
 //!
 //! 列表的一项是一张卡片的卡头或卡片里的一块，卡片的边框由各项拼起来。刚提交好的仓库顶上一条横幅说提交了几个
-//! 文件，没提交的照旧排着。↑↓ 跳到上一块、下一块，Esc 请窗口收起这一页（`ReviewEvent::Close`）。
+//! 文件，没提交的照旧排着。代码能按字拖选，能跨块、跨文件，复制出来的是原文，不带行号和正负号。↑↓ 跳到上一块、
+//! 下一块，Esc 请窗口收起这一页（`ReviewEvent::Close`）。
 //!
 //! 这一页是单独的视图：git 状态、在忙的仓库和刚提交好的那几次经 `set_input` 交进来，要窗口办的事经
 //! `ReviewEvent` 交出去。
@@ -20,8 +21,9 @@ use std::{
 };
 
 use gpui::{
-    AnyElement, App, Context, Div, EventEmitter, FocusHandle, Focusable, FontWeight, KeyDownEvent, ListAlignment,
-    ListOffset, ListState, Render, Role, SharedString, Stateful, Toggled, Window, div, list, prelude::*, px, svg,
+    AnyElement, App, ClipboardItem, Context, DispatchPhase, Div, EventEmitter, FocusHandle, Focusable, FontWeight,
+    KeyDownEvent, ListAlignment, ListOffset, ListState, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    Render, Role, SharedString, Stateful, StyledText, Toggled, Window, canvas, div, list, prelude::*, px, svg,
 };
 use runode_git::{self as git, DiffSide, FileDiff, FileStatus, HunkAction, LineKind, Section, hunk_actionable};
 
@@ -29,9 +31,13 @@ use crate::{
     git_panel::{Committed, FileOp, GitFileAction, changed_range, file_checked},
     git_view::{repo_change_summary, same_repos, status_tint},
     i18n::action_for,
-    preview_panel::{DiffTarget, MAX_COLUMNS, ask_discard_hunk, hunk_name, hunk_quote, hunk_title},
+    preview_panel::{
+        DiffTarget, MAX_COLUMNS, MdPos, MdText, TextKey, Texts, ask_discard_hunk, hit, hunk_name, hunk_quote,
+        hunk_title, ordered, pressed, selected_range, shown_text,
+    },
     ui::{
         a11y::{Disable as _, Press as _, PressDown as _, StaticText as _},
+        actions::{Copy, SelectAll},
         base_name,
         button::{Button, ButtonSize, ButtonVariant},
         checkbox::Checkbox,
@@ -45,7 +51,7 @@ use crate::{
         kbd::Kbd,
         panel::{added_label, panel_message, removed_label},
         scrollbar::list_scrollbar,
-        theme::{ADDED, ActiveTheme as _, REMOVED},
+        theme::{ADDED, ActiveTheme as _, REMOVED, RENAMED},
         tooltip::tooltip,
     },
 };
@@ -188,7 +194,7 @@ enum Item {
     Hunk { file: FileRef, hunk: ReviewHunk, last: bool },
 }
 
-/// Review 页。根元素铺满，不画底色。
+/// Review 页。根元素铺满，不画底色，挡住下面的鼠标事件。
 pub(crate) struct Review {
     focus: FocusHandle,
     input: Input,
@@ -197,6 +203,13 @@ pub(crate) struct Review {
     list: ListState,
     /// 收起的文件，按（仓库的根目录，相对它的路径）。
     collapsed: HashSet<(PathBuf, PathBuf)>,
+    /// 选区：按下的那端和现在拖到的那端。`row` 是 `items` 里的下标，`text` 是块里的第几行，`offset` 是
+    /// 这一行 `shown_text` 里的字节。
+    selection: Option<(MdPos, MdPos)>,
+    /// 按着鼠标在拖选。
+    selecting: bool,
+    /// 这一帧画着的各行代码。
+    texts: Texts,
 }
 
 impl EventEmitter<ReviewEvent> for Review {}
@@ -215,6 +228,9 @@ impl Review {
             items: Vec::new(),
             list: ListState::new(0, ListAlignment::Top, px(LIST_OVERDRAW)),
             collapsed: HashSet::new(),
+            selection: None,
+            selecting: false,
+            texts: Texts::default(),
         }
     }
 
@@ -224,9 +240,10 @@ impl Review {
             return false;
         }
         let relayout = !same_repos(&self.input.git, &input.git);
+        let selected = self.selected_lines();
         self.input = input;
         if relayout {
-            self.relayout();
+            self.relayout(selected);
         }
         true
     }
@@ -236,14 +253,21 @@ impl Review {
         self.list.remeasure();
     }
 
-    /// 按 git 状态和收起的文件重排列表的项：只换掉前后相同部分中间的那一段，滚动位置留着。
-    fn relayout(&mut self) {
+    /// 按 git 状态和收起的文件重排列表的项：只换掉前后相同部分中间的那一段，滚动位置留着。`selected` 是重排之前
+    /// 的 `selected_lines`，选区碰到的各行还是它们就留着选区，否则清掉。
+    fn relayout(&mut self, selected: Vec<(TextKey, String)>) {
         let items = self.build_items();
         let changed = changed_range(&self.items, &items);
         self.list.splice(changed.old, changed.new_len);
         self.items = items;
         // 同一块里改了一行时项没变、高度可能变了，都重新量。
         self.list.remeasure_items(0..self.items.len());
+        // 登记着的各行是按旧的项记的，重画之前不能再用来命中。
+        self.texts.borrow_mut().clear();
+        if self.selected_lines() != selected {
+            self.selection = None;
+            self.selecting = false;
+        }
     }
 
     fn build_items(&self) -> Vec<Item> {
@@ -272,6 +296,93 @@ impl Review {
         repos(self.input.git.as_deref()?).nth(file.repo)
     }
 
+    /// `file` 里的块 `hunk`。
+    fn hunk_of(&self, file: &FileRef, hunk: ReviewHunk) -> Option<&git::Hunk> {
+        let (staged, unstaged) = file.sides(self.repo_of(file)?);
+        (if hunk.staged { staged } else { unstaged })?.hunks.get(hunk.index)
+    }
+
+    /// 列表第 `ix` 项里的各行代码；卡头没有。
+    fn lines(&self, ix: usize) -> &[git::Line] {
+        match self.items.get(ix) {
+            Some(Item::Hunk { file, hunk, .. }) => self.hunk_of(file, *hunk).map_or(&[], |hunk| &hunk.lines),
+            _ => &[],
+        }
+    }
+
+    /// 选区从头到尾碰到的各行：键和整行的原文。只有光标时是它所在的那一行。
+    fn selected_lines(&self) -> Vec<(TextKey, String)> {
+        let Some((start, end)) = self.selection.map(ordered) else { return Vec::new() };
+        (start.row..=end.row)
+            .flat_map(|row| self.lines(row).iter().enumerate().map(move |(text, line)| ((row, text), line)))
+            .filter(|(key, _)| (start.key()..=end.key()).contains(key))
+            .map(|(key, line)| (key, line.text.clone()))
+            .collect()
+    }
+
+    /// 选中的原文，一行一行，不带行号、正负号和块头；没选中时为空。
+    fn selected_text(&self) -> Option<String> {
+        let (start, end) = ordered(self.selection?);
+        let lines = self.selected_lines();
+        let lines: Vec<_> = lines
+            .iter()
+            .map(|(key, line)| {
+                let source = |shown| runode_preview::source_offset(line, shown, MAX_COLUMNS);
+                let from = if *key == start.key() { source(start.offset) } else { 0 };
+                let to = if *key == end.key() { source(end.offset) } else { line.len() };
+                &line[from..to]
+            })
+            .collect();
+        Some(lines.join("\n")).filter(|text| !text.is_empty())
+    }
+
+    fn select_all(&mut self, cx: &mut Context<Self>) {
+        let mut rows = (0..self.items.len()).filter(|&ix| !self.lines(ix).is_empty());
+        let Some(first) = rows.next() else { return };
+        let last = rows.next_back().unwrap_or(first);
+        let lines = self.lines(last);
+        let offset = lines.last().map_or(0, |line| shown_text(&line.text).len());
+        let end = MdPos { row: last, text: lines.len() - 1, offset };
+        self.selection = Some((MdPos { row: first, ..MdPos::default() }, end));
+        cx.notify();
+    }
+
+    /// 在代码上按下鼠标：单击从那里重新选（按着 Shift 时把选区延到那里），双击选词，三击选一行。
+    fn press_code(&mut self, event: &MouseDownEvent, cx: &mut Context<Self>) {
+        let Some(pos) = hit(&self.texts.borrow(), event.position) else { return };
+        let text = self.lines(pos.row).get(pos.text).map(|line| shown_text(&line.text));
+        let shift = event.modifiers.shift;
+        self.selection = Some(pressed(event.click_count, shift, pos, text.as_deref(), self.selection));
+        // 双击、三击选好的词和行不跟着手抖缩短，只有单击接着拖选。
+        self.selecting = event.click_count == 1;
+        cx.notify();
+    }
+
+    /// 按着鼠标移动时延长选区，拖到列表上下边外面时跟着滚。
+    fn drag_code(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
+        if !self.selecting {
+            return;
+        }
+        if event.pressed_button != Some(MouseButton::Left) {
+            self.selecting = false;
+            return;
+        }
+        let viewport = self.list.viewport_bounds();
+        let y = event.position.y;
+        let past = y - y.clamp(viewport.top(), viewport.bottom());
+        if past != px(0.) {
+            self.list.scroll_by(past);
+        }
+        let head = hit(&self.texts.borrow(), event.position);
+        if past == px(0.) && head == self.selection.map(|(_, head)| head) {
+            return;
+        }
+        if let (Some(head), Some((_, old))) = (head, &mut self.selection) {
+            *old = head;
+        }
+        cx.notify();
+    }
+
     fn busy(&self, root: &Path) -> bool {
         self.input.busy.iter().any(|busy| busy == root)
     }
@@ -279,10 +390,11 @@ impl Review {
     fn toggle_collapsed(&mut self, file: &FileRef, cx: &mut Context<Self>) {
         let Some(root) = self.repo_of(file).map(|repo| repo.root.clone()) else { return };
         let key = (root, file.path.clone());
+        let selected = self.selected_lines();
         if !self.collapsed.remove(&key) {
             self.collapsed.insert(key);
         }
-        self.relayout();
+        self.relayout(selected);
         cx.notify();
     }
 
@@ -332,9 +444,7 @@ impl Review {
     /// 「交给 agent」：这一块连同路径和行号。交给的 agent 可能在远端，路径照那边的写法。
     fn quote(&mut self, file: &FileRef, hunk: ReviewHunk, cx: &mut Context<Self>) {
         let Some(repo) = self.repo_of(file) else { return };
-        let (staged, unstaged) = file.sides(repo);
-        let diff = if hunk.staged { staged } else { unstaged };
-        if let Some(found) = diff.and_then(|diff| diff.hunks.get(hunk.index)) {
+        if let Some(found) = self.hunk_of(file, hunk) {
             let path = crate::project_host::remote_path(&repo.root.join(&file.path));
             cx.emit(ReviewEvent::Quote(hunk_quote(&path, found)));
         }
@@ -348,6 +458,28 @@ impl Render for Review {
         let title = rust_i18n::t!("review.title").into_owned();
         let toolbar = self.render_toolbar(cx);
         let banners = self.render_banners(cx);
+        // 这一帧画的代码重新登记。
+        self.texts.borrow_mut().clear();
+        let weak = cx.weak_entity();
+        // 拖选时鼠标出了代码也接着跟。
+        let events = canvas(
+            |_, _, _| {},
+            move |_, _, window, _| {
+                let view = weak.clone();
+                window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+                    if phase == DispatchPhase::Bubble {
+                        view.update(cx, |this, cx| this.drag_code(event, cx)).ok();
+                    }
+                });
+                window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
+                    if phase == DispatchPhase::Bubble && event.button == MouseButton::Left {
+                        weak.update(cx, |this, _| this.selecting = false).ok();
+                    }
+                });
+            },
+        )
+        .absolute()
+        .size_full();
         let body = if self.items.is_empty() {
             panel_message(rust_i18n::t!("review.none_left").into_owned(), cx).into_any_element()
         } else {
@@ -365,6 +497,7 @@ impl Render for Review {
                     )
                     .size_full(),
                 )
+                .child(events)
                 .child(list_scrollbar("review-files-scroll", self.list.clone()))
                 .into_any_element()
         };
@@ -372,7 +505,14 @@ impl Render for Review {
             .id("review-page")
             .role(Role::Group)
             .aria_label(title)
+            .key_context("Review")
             .track_focus(&self.focus)
+            .on_action(cx.listener(|this, _: &Copy, _, cx| {
+                if let Some(text) = this.selected_text() {
+                    cx.write_to_clipboard(ClipboardItem::new_string(text));
+                }
+            }))
+            .on_action(cx.listener(|this, _: &SelectAll, _, cx| this.select_all(cx)))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
                 if event.keystroke.modifiers.modified() {
                     return;
@@ -386,6 +526,7 @@ impl Render for Review {
                 cx.stop_propagation();
             }))
             .size_full()
+            .occlude()
             .flex()
             .flex_col()
             .text_color(fg)
@@ -524,7 +665,7 @@ impl Review {
         };
         let content = match item {
             Item::File { file, open } => self.render_card_header(&file, open, cx),
-            Item::Hunk { file, hunk, last } => self.render_hunk(&file, hunk, last, window, cx),
+            Item::Hunk { file, hunk, last } => self.render_hunk(ix, &file, hunk, last, window, cx),
         };
         div()
             .w_full()
@@ -667,9 +808,11 @@ impl Review {
             .into_any_element()
     }
 
-    /// 卡片里的一块：块头是复选框、所在的函数（`hunk_title`）、放弃这一块和交给 agent，下面是块里的各行。
+    /// 卡片里的一块，是列表的第 `item` 项：块头是复选框、所在的函数（`hunk_title`）、放弃这一块和交给 agent，
+    /// 下面是块里的各行。
     fn render_hunk(
         &self,
+        item: usize,
         file: &FileRef,
         hunk: ReviewHunk,
         last: bool,
@@ -677,11 +820,7 @@ impl Review {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let Some(repo) = self.repo_of(file) else { return div().into_any_element() };
-        let (staged, unstaged) = file.sides(repo);
-        let Some(found) = (if hunk.staged { staged } else { unstaged }).and_then(|diff| diff.hunks.get(hunk.index))
-        else {
-            return div().into_any_element();
-        };
+        let Some(found) = self.hunk_of(file, hunk) else { return div().into_any_element() };
         let theme = cx.theme().clone();
         let root = repo.root.clone();
         let busy = self.busy(&root);
@@ -752,6 +891,8 @@ impl Review {
         let a11y = window.is_a11y_active();
         let bg = theme.bg_rgb();
         let dim = theme.foreground.opacity(0.4);
+        let selection = self.selection.map(ordered);
+        let selected_bg = hsla(bg.mix(RENAMED, 0.30));
         let number = |n: Option<u32>| {
             div()
                 .flex_none()
@@ -768,11 +909,8 @@ impl Review {
                 LineKind::Removed => ("-", Some(bg.mix(REMOVED, 0.16))),
                 LineKind::Context => (" ", None),
             };
-            let shown = runode_preview::display_line(&line.text, &[], MAX_COLUMNS);
-            let mut text = shown.text;
-            if shown.cut {
-                text.push('…');
-            }
+            let text = shown_text(&line.text);
+            let selected = selection.and_then(|(start, end)| selected_range(start, end, (item, ix), text.len()));
             let row = div()
                 .id(("line", ix))
                 .min_h(scaled(LINE_HEIGHT))
@@ -786,12 +924,17 @@ impl Review {
             // 每行报成一段文字，前面带着正负号；只在辅助工具开着时拼。
             let row = if a11y {
                 let label = if sign.trim().is_empty() { text.clone() } else { format!("{sign} {text}") };
-                row.aria_static_text(label)
+                row.aria_static_text(label).aria_selected(selected.is_some())
             } else {
                 row
             };
             // 一行放不下的代码折到下一行，行号留在第一行。
-            row.child(div().flex_1().min_w_0().child(text))
+            row.child(
+                div().flex_1().min_w_0().child(
+                    MdText::new(StyledText::new(text), (item, ix), self.texts.clone())
+                        .selected(selected.map(|range| (range, selected_bg))),
+                ),
+            )
         });
 
         let side = if hunk.staged { "staged" } else { "worktree" };
@@ -805,7 +948,17 @@ impl Review {
             .overflow_hidden()
             .when(last, |card| card.border_b_1().rounded_b(px(CARD_RADIUS)).pb(px(4.)))
             .child(header)
-            .child(div().py(px(4.)).when_some(mono, |code, family| code.font_family(family)).children(lines))
+            .child(
+                div()
+                    .py(px(4.))
+                    .cursor_text()
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, event: &MouseDownEvent, _, cx| this.press_code(event, cx)),
+                    )
+                    .when_some(mono, |code, family| code.font_family(family))
+                    .children(lines),
+            )
             .into_any_element()
     }
 }
@@ -902,5 +1055,141 @@ mod tests {
         let shown: Vec<(&Path, Option<usize>, Option<usize>)> =
             files.iter().map(|file| (file.path.as_path(), file.staged, file.unstaged)).collect();
         assert_eq!(shown, [(Path::new("b.rs"), Some(0), Some(0)), (Path::new("c.rs"), None, Some(1))]);
+    }
+
+    /// 这一页盖在 `below` 上面，`below` 和终端一样，按到它就拿走焦点。
+    struct Covered {
+        below: FocusHandle,
+        page: gpui::Entity<Review>,
+    }
+
+    impl Render for Covered {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let below = div()
+                .absolute()
+                .size_full()
+                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| window.focus(&this.below, cx)));
+            div().size_full().child(below).child(div().absolute().size_full().child(self.page.clone()))
+        }
+    }
+
+    /// 在窗口里真的拖一遍：跨文件拖选、双击选词、全选，复制出来的是原文；git 状态变了、选中的文字没变时留着选区。
+    #[test]
+    fn selects_and_copies_with_the_mouse() {
+        use runode_types::color::Rgb;
+
+        let text = |kind, text: &str| Line { text: text.into(), ..line(kind, Some(1), Some(1)) };
+        let block = |lines| Hunk { header: "@@ -1,2 +1,2 @@".into(), lines };
+        let long = "word ".repeat(60);
+        let first = block(vec![text(LineKind::Removed, "\told"), text(LineKind::Added, &long)]);
+        let second = block(vec![text(LineKind::Context, ""), text(LineKind::Added, "let total = 2;")]);
+        let files =
+            vec![file("a.rs", FileStatus::Modified, vec![first]), file("b.rs", FileStatus::Modified, vec![second])];
+        let input = |unstaged| Input {
+            git: Some(Arc::new(git::Repos::new(git::Snapshot {
+                root: "/r".into(),
+                git_dir: "/r/.git".into(),
+                prefix: PathBuf::new(),
+                kind: git::RepoKind::Main,
+                staged: Vec::new(),
+                unstaged,
+                statuses: Default::default(),
+                ignored: Default::default(),
+                head_stats: Default::default(),
+                info: Default::default(),
+            }))),
+            ..Input::default()
+        };
+        let mut cx = gpui::TestAppContext::single();
+        cx.update(|cx| {
+            cx.set_global(crate::ui::theme::Theme::new(Rgb(0, 0, 0), Rgb(255, 255, 255), [Rgb(0, 0, 0); 16]));
+        });
+        let (window, cx) = cx.add_window_view(|_, cx| Covered {
+            below: cx.focus_handle(),
+            page: cx.new(|cx| {
+                let mut page = Review::new(cx);
+                page.set_input(input(files.clone()));
+                page
+            }),
+        });
+        let page = window.read_with(cx, |window, _| window.page.clone());
+        cx.run_until_parked();
+        // 命中第 `row` 项第 `line` 行第 `offset` 个字节的点，在卡片里面。
+        let at = |cx: &mut gpui::VisualTestContext, row, line, offset| {
+            let target = MdPos { row, text: line, offset };
+            let size = cx.update(|window, _| window.viewport_size());
+            page.read_with(cx, |page, _| {
+                let texts = page.texts.borrow();
+                let points = (0..f32::from(size.height) as u32)
+                    .step_by(4)
+                    .flat_map(|y| (40..f32::from(size.width) as u32).step_by(3).map(move |x| (x, y)));
+                points
+                    .map(|(x, y)| gpui::point(px(x as f32), px(y as f32)))
+                    .find(|&point| {
+                        hit(&texts, point) == Some(target)
+                            && hit(&texts, point + gpui::point(px(0.), px(4.))) == Some(target)
+                    })
+                    .unwrap_or_else(|| panic!("{target:?} is not on screen"))
+            })
+        };
+        let none = gpui::Modifiers::default();
+        let copied = |cx: &mut gpui::VisualTestContext| {
+            cx.write_to_clipboard(ClipboardItem::new_string("nothing".into()));
+            cx.dispatch_action(Copy);
+            cx.read_from_clipboard().and_then(|item| item.text()).unwrap()
+        };
+        // 项：a.rs 的卡头、它的块、b.rs 的卡头、它的块。制表符画成四个空格。
+        let (from, to) = (at(cx, 1, 0, 5), at(cx, 3, 1, 9));
+        cx.simulate_mouse_down(from, MouseButton::Left, none);
+        cx.simulate_mouse_move(to, MouseButton::Left, none);
+        cx.simulate_mouse_up(to, MouseButton::Left, none);
+        let expected = format!("ld\n{long}\n\nlet total");
+        assert_eq!(copied(cx), expected);
+        // 松开以后再移动不改选区。
+        let elsewhere = at(cx, 3, 1, 4);
+        cx.simulate_mouse_move(elsewhere, None, none);
+        assert_eq!(copied(cx), expected);
+
+        // 后面的文件变了，选区留着；选中的那块变了，选区清掉。
+        let mut more = files.clone();
+        more.push(file("c.rs", FileStatus::Modified, vec![hunk(1)]));
+        let set = |cx: &mut gpui::VisualTestContext, files| {
+            page.update(cx, |page, cx| {
+                page.set_input(input(files));
+                cx.notify();
+            });
+            cx.run_until_parked();
+        };
+        set(cx, more);
+        assert_eq!(copied(cx), expected);
+        let mut changed = files.clone();
+        changed[0].hunks[0].lines[0].text = "\tolder".into();
+        set(cx, changed);
+        assert_eq!(copied(cx), "nothing");
+        set(cx, files.clone());
+
+        // 只放了光标时别的文件变了，光标留着，接着按 Shift 单击从它选起。
+        let (from, to) = (at(cx, 3, 1, 0), at(cx, 3, 1, 9));
+        cx.simulate_click(from, none);
+        let mut more = files.clone();
+        more.push(file("c.rs", FileStatus::Modified, vec![hunk(1)]));
+        set(cx, more);
+        cx.simulate_click(to, gpui::Modifiers::shift());
+        assert_eq!(copied(cx), "let total");
+        set(cx, files);
+
+        // 双击选词，按着时手动了一下还是整个词。
+        let word = at(cx, 3, 1, 6);
+        cx.simulate_event(MouseDownEvent {
+            position: word,
+            modifiers: none,
+            button: MouseButton::Left,
+            click_count: 2,
+            first_mouse: false,
+        });
+        cx.simulate_mouse_move(elsewhere, MouseButton::Left, none);
+        assert_eq!(copied(cx), "total");
+        cx.dispatch_action(SelectAll);
+        assert_eq!(copied(cx), format!("\told\n{long}\n\nlet total = 2;"));
     }
 }

@@ -74,9 +74,14 @@ use runode_git::{self as git, FileStatus, HunkAction, Section};
 use runode_preview::{Content, ImageFormat, Span};
 use runode_types::pane::{Axis, Direction};
 
+pub(crate) use body::shown_text;
 pub use diff::DiffTarget;
 pub(crate) use diff::{ask_discard_hunk, hunk_name, hunk_quote, hunk_title};
 pub use edit::{GoToLine, SelectNextOccurrence, register_languages};
+pub(crate) use markdown::{
+    select::{MdPos, TextKey, ordered, pressed, selected_range},
+    text::{MdText, Texts, hit},
+};
 
 use marks::{Mark, line_marks};
 pub use tabs::{Dock, FileTab};
