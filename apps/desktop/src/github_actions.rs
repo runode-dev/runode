@@ -1250,11 +1250,11 @@ impl ActionsPanel {
             }))
     }
 
-    /// 第 `ix` 行行尾的按钮，鼠标在这行或辅助工具在读时才画；固定着的工作流不悬停也露出图钉，
+    /// 第 `ix` 行行尾的按钮，鼠标在这行时才露出来；固定着的工作流不悬停也露出图钉，
     /// 一眼看出哪些固定了。
     fn actions_row_buttons(&self, ix: usize, buttons: Vec<RowButton<Self>>, cx: &mut Context<Self>) -> Option<Div> {
         let page = self;
-        row_buttons(buttons, page.hovered == Some(ix) || page.a11y, true, cx)
+        row_buttons(buttons, page.hovered == Some(ix), page.a11y, true, cx)
     }
 
     /// 固定到状态栏上的工作流 `pinned` 和各自最近一次运行，交给 `render_pinned` 画。固定的是哪些由 app

@@ -164,7 +164,7 @@ impl GitPanel {
         1 + usize::from(multi) + if section { 0 } else { 1 + depth }
     }
 
-    /// 第 `ix` 行行尾的按钮，鼠标在这行或辅助工具在读时才画；根目录是 `root` 的仓库有操作在跑时按不动。
+    /// 第 `ix` 行行尾的按钮，鼠标在这行时才露出来；根目录是 `root` 的仓库有操作在跑时按不动。
     fn row_buttons(
         &self,
         ix: usize,
@@ -173,8 +173,7 @@ impl GitPanel {
         cx: &mut Context<Self>,
     ) -> Option<Div> {
         let panel = &self.state();
-        let shown = panel.hovered == Some(ix) || panel.a11y;
-        row_buttons(buttons, shown, panel.busy(root).is_none(), cx)
+        row_buttons(buttons, panel.hovered == Some(ix), panel.a11y, panel.busy(root).is_none(), cx)
     }
 
     /// 文件和目录行最前面的复选框，名字是 `label`、状态是 `state`，按下调 `toggle`；根目录是 `root` 的仓库有操作在
