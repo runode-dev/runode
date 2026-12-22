@@ -76,7 +76,6 @@ impl Focusable for InWindowPrompt {
 
 impl Render for InWindowPrompt {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let fg = cx.theme().foreground;
         let buttons: Vec<_> = self
             .answers
             .iter()
