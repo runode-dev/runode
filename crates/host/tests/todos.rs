@@ -536,8 +536,7 @@ fn a_missed_schedule_fires_once_when_the_board_opens() {
     let mut peer = Peer::hello(&socket, false);
     host.serve_todos(db);
     assert_eq!(wait_for_file(&out), "ran\n");
-    peer.send(&ClientMsg::ListTodos { req: 2 });
-    let HostMsg::Todos { todos, schedules, .. } = peer.reply() else { panic!("expected the todos") };
+    let (todos, schedules) = board_state(&mut peer);
     assert_eq!(todos.len(), 1);
     assert_eq!((todos[0].spec.title.as_str(), todos[0].schedule.as_ref()), ("Nightly report", Some(&schedules[0].id)));
     assert!(todos[0].started.is_some());
