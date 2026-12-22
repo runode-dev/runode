@@ -20,6 +20,7 @@ on:
       - ".github/workflows/android.yml"
       - ".github/actions/setup-zig/**"
       - ".github/actions/setup-rust/**"
+      - ".github/actions/setup-android/**"
   pull_request:
     paths:
       - "apps/android/**"
@@ -34,6 +35,7 @@ on:
       - ".github/workflows/android.yml"
       - ".github/actions/setup-zig/**"
       - ".github/actions/setup-rust/**"
+      - ".github/actions/setup-android/**"
   workflow_dispatch:
 
 concurrency:
@@ -58,29 +60,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: "21"
-      # runner 从 Maven Central 现下依赖时常被限流，一份缓存都没有时 Gradle 起不来。键变了（升了依赖）先用上一份，
-      # 只下变了的那几个。
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: ./.github/actions/setup-android
         id: gradle-cache
         with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: android-test-gradle-${{ hashFiles('apps/android/**/*.gradle.kts', 'apps/android/gradle/libs.versions.toml', 'apps/android/gradle/wrapper/gradle-wrapper.properties') }}
-          restore-keys: android-test-gradle-
-      # runner 自带的 NDK 和 CMake 不是 Gradle 要的那一版；ANDROID_NDK_HOME 原本指着自带的默认 NDK，编原生库的脚本和
-      # cargo-ndk 都按它找 NDK。版本取 libs.versions.toml 里的 ndk、cmake。
-      - name: 装 NDK 和 CMake
-        run: |
-          ndk="$(sed -n 's/^ndk = "\(.*\)"$/\1/p' apps/android/gradle/libs.versions.toml)"
-          cmake="$(sed -n 's/^cmake = "\(.*\)"$/\1/p' apps/android/gradle/libs.versions.toml)"
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$ndk" "cmake;$cmake" >/dev/null
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ndk" >> "$GITHUB_ENV"
-          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/$ndk" >> "$GITHUB_ENV"
+          cache-prefix: android-test
       # 编 libghostty-vt 的 zig 也由它装；Android 的目标和桌面要编的库不同，zig 的全局缓存各存各的。
       - uses: ./.github/actions/setup-rust
         with:
@@ -173,27 +156,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: "21"
       # 跑设备测试的 Gradle 另要 test 用不到的依赖（Unified Test Platform 的那些），所以 Gradle 的缓存和 test 的
       # 分开存：共用一个键时命中的是 test 存的那份，这些依赖每次都要从 Maven Central 现下，被限流时测试就起不来。
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: ./.github/actions/setup-android
         id: gradle-cache
         with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: android-emulator-gradle-${{ hashFiles('apps/android/**/*.gradle.kts', 'apps/android/gradle/libs.versions.toml', 'apps/android/gradle/wrapper/gradle-wrapper.properties') }}
-          restore-keys: android-emulator-gradle-
-      - name: 装 NDK 和 CMake
-        run: |
-          ndk="$(sed -n 's/^ndk = "\(.*\)"$/\1/p' apps/android/gradle/libs.versions.toml)"
-          cmake="$(sed -n 's/^cmake = "\(.*\)"$/\1/p' apps/android/gradle/libs.versions.toml)"
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$ndk" "cmake;$cmake" >/dev/null
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ndk" >> "$GITHUB_ENV"
-          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/$ndk" >> "$GITHUB_ENV"
+          cache-prefix: android-emulator
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: android-native
