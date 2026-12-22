@@ -15,9 +15,8 @@ use std::ops::Range;
 
 use gpui::{
     AccessibleAction, App, Bounds, Context, ElementId, Entity, EntityInputHandler, EventEmitter, FocusHandle,
-    Focusable, HighlightStyle, KeyDownEvent, MouseButton, MouseDownEvent, Pixels, Point, Render, Role, ScrollEvent,
-    SharedString, TextRun, TextStyle, UTF16Selection, UnderlineStyle, Window, actions, combine_highlights, div, point,
-    prelude::*, px,
+    Focusable, KeyDownEvent, MouseButton, MouseDownEvent, Pixels, Point, Render, Role, ScrollEvent, SharedString,
+    TextRun, TextStyle, UTF16Selection, UnderlineStyle, Window, actions, div, point, prelude::*, px,
 };
 
 use gpui::accesskit::ActionData;
@@ -67,9 +66,6 @@ pub struct TextareaState {
     marked: Option<Range<usize>>,
     /// 开始组字时被换掉的文字（组字前选中的）：组着字时照旧算在 `committed` 里，确认上屏或组的字删光了才算换掉。
     replaced: String,
-    /// 文字的样式段（语法高亮），按 `content` 里的字节范围从前到后排、互不重叠。改文字时跟着挪，
-    /// 被改到的那部分去掉，等调用方按新文字重算后经 `set_highlights` 换上。
-    highlights: Vec<(Range<usize>, HighlightStyle)>,
     /// 去掉组字后的文字，即 `text()` 交出去的。
     committed: String,
     /// 空着时画的提示文字。
@@ -94,9 +90,6 @@ pub struct TextareaState {
     scroll_y: Pixels,
     /// 光标动过或文字改过，下一帧滚到让光标露出来；滚轮滚动时不设，免得又被拉回去。
     autoscroll: bool,
-    /// 和 `autoscroll` 一起设：光标不在可见范围里时滚到让它居中，不是刚好露在边上。跳到某一行时用，跳过去后
-    /// 上下文看得见。
-    center_caret: bool,
 }
 
 struct Metrics {
@@ -127,7 +120,6 @@ impl TextareaState {
             goal_x: None,
             marked: None,
             replaced: String::new(),
-            highlights: Vec::new(),
             committed: String::new(),
             placeholder: SharedString::default(),
             label: None,
@@ -141,7 +133,6 @@ impl TextareaState {
             metrics: None,
             scroll_y: px(0.),
             autoscroll: false,
-            center_caret: false,
         }
     }
 
@@ -159,64 +150,11 @@ impl TextareaState {
         self.upstream = false;
         self.goal_x = None;
         self.marked = None;
-        self.replace_all(text);
+        self.content = text;
         // 文字没变时 `sync` 不发，这里照样发一次，调用方不必区分。
         if !self.sync(cx) {
             cx.emit(TextareaEvent::Changed);
         }
-    }
-
-    /// 文字的版本，每改一次（含输入法组字）变一次；交给 `set_highlights` 认出算样式段时的文字。
-    pub fn version(&self) -> u64 {
-        self.version
-    }
-
-    /// 选区跨过的硬换行行号（从 0 数，不含 `end`），没选东西时是 `None`。
-    pub fn selected_lines(&self) -> Option<Range<usize>> {
-        lines_spanned(&self.content, self.selected.clone())
-    }
-
-    /// 选中硬换行行号 `lines`（从 0 数，不含 `end`）这几行，不含末行的换行符；光标不在可见范围里时下一帧滚到
-    /// 让它居中。超出的行号收到文末。
-    pub fn select_lines(&mut self, lines: Range<usize>, cx: &mut Context<Self>) {
-        self.select_range(lines_range(&self.content, lines), cx);
-        self.center_caret = true;
-    }
-
-    /// 选中硬换行第 `line` 行（从 0 数）里字节范围 `range` 那段，光标不在可见范围里时下一帧滚到让它居中。超出那一行
-    /// 的收到行尾。
-    pub fn select_in_line(&mut self, line: usize, range: Range<usize>, cx: &mut Context<Self>) {
-        let row = lines_range(&self.content, line..line + 1);
-        let at = |offset: usize| self.content.floor_char_boundary((row.start + offset).min(row.end));
-        self.select_range(at(range.start)..at(range.end), cx);
-        self.center_caret = true;
-    }
-
-    /// 换上按版本 `version` 的文字算的样式段（字节范围，从前到后不重叠）。文字已经又改过、或者正在组字时
-    /// 对不上，丢掉。
-    pub fn set_highlights(
-        &mut self,
-        version: u64,
-        highlights: Vec<(Range<usize>, HighlightStyle)>,
-        cx: &mut Context<Self>,
-    ) {
-        if version != self.version || self.marked.is_some() {
-            return;
-        }
-        debug_assert!(highlights.iter().all(|(range, _)| range.end <= self.content.len()));
-        self.highlights = highlights;
-        cx.notify();
-    }
-
-    fn shift_highlights(&mut self, range: &Range<usize>, len: usize) {
-        shift_spans(&mut self.highlights, range, len);
-    }
-
-    /// 整个换掉文字（撤销、`set_text`）：只当中间不同的那段改了，样式段照常跟着挪，不整篇褪色。
-    fn replace_all(&mut self, text: String) {
-        let (range, len) = changed_middle(&self.content, &text);
-        self.shift_highlights(&range, len);
-        self.content = text;
     }
 
     /// 在光标处插入 `text`（有选区时换掉选区，可撤销），光标停在它后面。
@@ -307,7 +245,7 @@ impl TextareaState {
     }
 
     fn restore(&mut self, snapshot: Snapshot, cx: &mut Context<Self>) {
-        self.replace_all(snapshot.text);
+        self.content = snapshot.text;
         self.selected = snapshot.selected;
         self.reversed = snapshot.reversed;
         self.upstream = false;
@@ -337,7 +275,6 @@ impl TextareaState {
 
     /// 把 `range` 换成 `new_text`，光标停在新文字后面。
     fn replace(&mut self, range: Range<usize>, new_text: &str, cx: &mut Context<Self>) {
-        self.shift_highlights(&range, new_text.len());
         self.content.replace_range(range.clone(), new_text);
         let end = range.start + new_text.len();
         self.selected = end..end;
@@ -394,33 +331,23 @@ impl TextareaState {
         index_at_point(&self.rows, at, metrics.line_height)
     }
 
-    /// 排版用的样式段：叠上 `highlights`，正在组的字加下划线。
+    /// 排版用的样式段：正在组的字加下划线。
     fn runs(&self, style: &TextStyle) -> Vec<TextRun> {
-        let run = |style: &TextStyle, len: usize| TextRun {
+        let run = |len: usize, underline: Option<UnderlineStyle>| TextRun {
             len,
             font: style.font(),
             color: style.color,
             background_color: None,
-            underline: style.underline,
+            underline,
             strikethrough: None,
         };
-        let plain = TextStyle { underline: None, ..style.clone() };
-        let marked = self.marked.iter().map(|marked| {
-            let underline = UnderlineStyle { color: Some(style.color), thickness: px(1.), wavy: false };
-            (marked.clone(), HighlightStyle { underline: Some(underline), ..HighlightStyle::default() })
-        });
-        let mut runs = Vec::new();
-        let mut at = 0;
-        for (range, highlight) in combine_highlights(self.highlights.iter().cloned(), marked) {
-            if range.start > at {
-                runs.push(run(&plain, range.start - at));
-            }
-            runs.push(run(&plain.clone().highlight(highlight), range.len()));
-            at = range.end;
-        }
-        if at < self.content.len() || runs.is_empty() {
-            runs.push(run(&plain, self.content.len() - at));
-        }
+        let marked = self.marked.clone().unwrap_or(0..0);
+        let underline = UnderlineStyle { color: Some(style.color), thickness: px(1.), wavy: false };
+        let mut runs = vec![
+            run(marked.start, None),
+            run(marked.len(), Some(underline)),
+            run(self.content.len() - marked.end, None),
+        ];
         runs.retain(|run| run.len > 0);
         runs
     }
@@ -563,7 +490,6 @@ impl TextareaState {
         let delta = event.delta.pixel_delta(metrics.line_height).y;
         self.scroll_y = (self.scroll_y - delta).clamp(px(0.), max);
         self.autoscroll = false;
-        self.center_caret = false;
         cx.stop_propagation();
         cx.notify();
     }
@@ -737,7 +663,6 @@ impl EntityInputHandler for TextareaState {
             self.record(Some(EditKind::Insert));
             self.replaced = self.content[range.clone()].to_owned();
         }
-        self.shift_highlights(&range, text.len());
         self.content.replace_range(range.clone(), text);
         self.marked = (!text.is_empty()).then(|| range.start..range.start + text.len());
         // 输入法给的选区相对于组字开头，按 UTF-16 计。
@@ -792,27 +717,6 @@ fn hard_line_at(text: &str, offset: usize) -> Range<usize> {
     start..end
 }
 
-/// `range` 跨过的硬换行行号；结束在行首时不算那一行，三击选中的一行连同换行符仍是一行。
-fn lines_spanned(text: &str, range: Range<usize>) -> Option<Range<usize>> {
-    if range.is_empty() {
-        return None;
-    }
-    let line = |offset: usize| text[..offset].matches('\n').count();
-    let last = if text[..range.end].ends_with('\n') { range.end - 1 } else { range.end };
-    Some(line(range.start)..line(last) + 1)
-}
-
-/// 硬换行行号 `lines` 在 `text` 里的字节范围，不含末行的换行符。
-fn lines_range(text: &str, lines: Range<usize>) -> Range<usize> {
-    let newline = |n: usize| text.match_indices('\n').nth(n).map(|(ix, _)| ix);
-    let start = match lines.start {
-        0 => 0,
-        line => newline(line - 1).map_or(text.len(), |ix| ix + 1),
-    };
-    let end = newline(lines.end.max(lines.start + 1) - 1).unwrap_or(text.len());
-    start..end.max(start)
-}
-
 /// 三击选中的范围：所在那段硬换行连同行尾的换行符。
 fn line_range_at(text: &str, offset: usize) -> Range<usize> {
     let line = hard_line_at(text, offset);
@@ -826,36 +730,6 @@ fn word_range_at(text: &str, offset: usize) -> Range<usize> {
     line.start + word.start..line.start + word.end
 }
 
-/// `range` 换成了 `len` 字节的新文字：后面的样式段跟着挪，和 `range` 重叠的部分去掉。
-fn shift_spans(spans: &mut Vec<(Range<usize>, HighlightStyle)>, range: &Range<usize>, len: usize) {
-    let shift = |at: usize| at - range.end + range.start + len;
-    let mut shifted = Vec::with_capacity(spans.len());
-    for (span, style) in spans.drain(..) {
-        if span.start < range.start {
-            shifted.push((span.start..span.end.min(range.start), style));
-        }
-        if span.end > range.end {
-            shifted.push((shift(span.start.max(range.end))..shift(span.end), style));
-        }
-    }
-    *spans = shifted;
-}
-
-/// `old` 换成 `new` 时中间不同的那段：返回它在 `old` 里的范围和在 `new` 里的长度，两头落在字的边界上。
-fn changed_middle(old: &str, new: &str) -> (Range<usize>, usize) {
-    let (a, b) = (old.as_bytes(), new.as_bytes());
-    let mut prefix = a.iter().zip(b).take_while(|(x, y)| x == y).count();
-    while !old.is_char_boundary(prefix) {
-        prefix -= 1;
-    }
-    let room = a.len().min(b.len()) - prefix;
-    let mut suffix = a.iter().rev().zip(b.iter().rev()).take(room).take_while(|(x, y)| x == y).count();
-    while !old.is_char_boundary(a.len() - suffix) {
-        suffix -= 1;
-    }
-    (prefix..a.len() - suffix, b.len() - prefix - suffix)
-}
-
 /// 换行统一成 `\n`：`\r\n` 和单独的 `\r` 都换掉。
 fn normalize_newlines(text: &str) -> String {
     text.replace("\r\n", "\n").replace('\r', "\n")
@@ -864,32 +738,6 @@ fn normalize_newlines(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn selected_lines_skip_the_line_after_a_trailing_newline() {
-        let text = "a\nbb\nc";
-        assert_eq!(lines_spanned(text, 2..2), None);
-        assert_eq!(lines_spanned(text, 2..3), Some(1..2));
-        assert_eq!(lines_spanned(text, line_range_at(text, 2)), Some(1..2));
-        assert_eq!(lines_spanned(text, 0..text.len()), Some(0..3));
-    }
-
-    #[test]
-    fn lines_range_leaves_out_the_last_newline() {
-        let text = "a\nbb\nc";
-        assert_eq!(lines_range(text, 1..2), 2..4);
-        assert_eq!(lines_range(text, 0..3), 0..text.len());
-        assert_eq!(lines_range(text, 2..3), 5..6);
-        // 超出的行号收到文末。
-        assert_eq!(lines_range(text, 7..8), 6..6);
-        assert_eq!(lines_range("a\n\nc", 1..2), 2..2);
-        // 选到文末的空行时连同它前面的换行符。
-        assert_eq!(lines_range("a\n", 0..2), 0..2);
-        assert_eq!(lines_range("\n", 0..2), 0..1);
-        for lines in [0..1, 1..2, 0..3] {
-            assert_eq!(lines_spanned(text, lines_range(text, lines.clone())), Some(lines));
-        }
-    }
 
     #[test]
     fn word_moves_cross_newlines_and_double_click_stays_in_line() {
@@ -925,26 +773,6 @@ mod tests {
         assert_eq!(next_char(text, 5), 6);
         assert_eq!(next_char(text, text.len()), text.len());
         assert_eq!(previous_char(text, 0), 0);
-    }
-
-    /// 改文字时样式段跟着挪：前面的不动，后面的平移，被改到的那部分去掉，范围始终落在字的边界上。
-    #[test]
-    fn highlights_follow_edits() {
-        let style = HighlightStyle::default();
-        let mut highlights = vec![(0..3, style), (4..10, style), (12..14, style)];
-        shift_spans(&mut highlights, &(6..8), 1);
-        let ranges: Vec<_> = highlights.iter().map(|(range, _)| range.clone()).collect();
-        assert_eq!(ranges, [0..3, 4..6, 7..9, 11..13]);
-    }
-
-    /// 撤销这类整篇换掉的改动只算中间不同的那段，样式段不整篇丢掉；切开多字节字时退到字的边界。
-    #[test]
-    fn whole_text_changes_touch_only_the_middle() {
-        assert_eq!(changed_middle("let a = 1;", "let ab = 1;"), (5..5, 1));
-        assert_eq!(changed_middle("abc", "abc"), (3..3, 0));
-        assert_eq!(changed_middle("aa", "aaa"), (2..2, 1));
-        assert_eq!(changed_middle("中文", "中字"), (3..6, 3));
-        assert_eq!(changed_middle("x", ""), (0..1, 0));
     }
 
     #[test]

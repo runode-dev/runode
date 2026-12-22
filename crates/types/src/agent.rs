@@ -1,7 +1,5 @@
 //! claude、codex、pi 这类编程 agent 的种类和状态。
 
-use std::time::Duration;
-
 /// agent 当前的状态。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -80,10 +78,6 @@ impl Agent {
         self.state == AgentState::Blocked
     }
 }
-
-const CLAUDE_FRAMES: [&str; 12] = ["·", "✢", "✳", "✶", "✻", "✽", "✽", "✻", "✶", "✳", "✢", "·"];
-const CODEX_FRAMES: [&str; 2] = ["•", "◦"];
-const BRAILLE_FRAMES: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 
 impl AgentKind {
     /// 认得的全部 agent，不含 `Other`。
@@ -220,24 +214,6 @@ impl AgentKind {
             Self::Jules => "Jules",
             Self::Plandex => "Plandex",
             Self::Other => "Agent",
-        }
-    }
-
-    /// 工作中的转圈各帧和每帧的时长，跟各 agent 自己界面里的工作动画一致；没有专门动画的
-    /// 用盲文点阵转圈。
-    pub fn spinner(self) -> (&'static [&'static str], Duration) {
-        match self {
-            Self::Claude => (&CLAUDE_FRAMES, Duration::from_millis(120)),
-            Self::Codex => (&CODEX_FRAMES, Duration::from_millis(600)),
-            _ => (&BRAILLE_FRAMES, Duration::from_millis(80)),
-        }
-    }
-
-    /// 工作动画的颜色，跟 agent 自己界面里的一致；`None` 时沿用文字颜色。
-    pub fn spinner_color(self) -> Option<u32> {
-        match self {
-            Self::Claude => Some(0xD77757),
-            _ => None,
         }
     }
 }

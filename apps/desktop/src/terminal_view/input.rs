@@ -23,6 +23,7 @@ use super::{
 use crate::{
     host_client::hosts::{HostId, forward},
     project_host::ProjectHost,
+    ui::dialog::is_dismiss_key,
 };
 
 /// 按着 ⌘ 时指针下的候选链接。路径要查存在与否，路径在断开的网络卷或 autofs 下时 stat 能卡几十秒，
@@ -69,7 +70,7 @@ impl TerminalView {
         if cfg!(windows) && event.prefer_character_input {
             return;
         }
-        if event.keystroke.key == "escape" && !event.keystroke.modifiers.modified() && self.cancel_dictation(cx) {
+        if is_dismiss_key(&event.keystroke) && self.cancel_dictation(cx) {
             cx.stop_propagation();
             return;
         }

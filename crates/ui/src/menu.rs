@@ -8,9 +8,9 @@
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
 use gpui::{
-    Action, Anchor, AnyElement, App, Bounds, Context, Div, ElementId, FocusHandle, FontWeight, KeyDownEvent,
-    MouseButton, MouseDownEvent, Pixels, Point, Role, ScrollHandle, SharedString, Window, anchored, canvas, deferred,
-    div, point, prelude::*, px, relative, svg,
+    Action, Anchor, AnyElement, App, Bounds, Context, Div, ElementId, FocusHandle, FontWeight, Hsla, KeyDownEvent,
+    MouseButton, MouseDownEvent, Pixels, Point, Role, ScrollHandle, SharedString, Stateful, Window, anchored, canvas,
+    deferred, div, point, prelude::*, px, relative, svg,
 };
 
 use crate::{
@@ -19,7 +19,7 @@ use crate::{
     font_size::{FontSize, scaled},
     icons::{CHEVRON_DOWN_ICON, CHEVRON_RIGHT_ICON},
     popover::Popover,
-    theme::ActiveTheme as _,
+    theme::{ActiveTheme as _, Theme},
     tooltip::{shortcut_text, tooltip},
 };
 
@@ -65,6 +65,7 @@ const MENU_MAX_WIDTH: f32 = 400.;
 /// 菜单里的一项：点了把 `action` 派发给菜单的 `target`，和按快捷键走同一条路；没有 `action` 的
 /// 只是一行字，点不了。`buttons` 是右边的图标按钮和它们派发的动作：整行点不了时一直显示，整行能点
 /// 时只在选中这一行时显示。
+#[derive(Default)]
 pub struct MenuItem {
     label: String,
     action: Option<Box<dyn Action>>,
@@ -100,57 +101,18 @@ impl MenuItem {
     /// 菜单里写着 `label` 的一项，快捷键在这时查，查的是这一刻的键位表。
     pub fn new(label: impl Into<String>, action: Box<dyn Action>, enabled: bool, cx: &App) -> Self {
         let shortcut = shortcut_text(action.as_ref(), cx);
-        Self {
-            label: label.into(),
-            action: Some(action),
-            shortcut,
-            enabled,
-            buttons: Vec::new(),
-            icon: None,
-            checked: None,
-            keep_open: false,
-            tooltip: None,
-            description: None,
-            bold: false,
-            submenu: None,
-        }
+        Self { label: label.into(), action: Some(action), shortcut, enabled, ..Self::default() }
     }
 
     /// 可以勾选的一项，有 `icon` 时字前面画它；点了派发 `action`，打不打勾由派发后的状态决定，下次打开菜单时再查。
     pub fn checkbox(label: String, icon: Option<&'static str>, checked: bool, action: Box<dyn Action>) -> Self {
-        Self {
-            label,
-            action: Some(action),
-            shortcut: None,
-            enabled: true,
-            buttons: Vec::new(),
-            icon,
-            checked: Some(checked),
-            keep_open: false,
-            tooltip: None,
-            description: None,
-            bold: false,
-            submenu: None,
-        }
+        Self { label, action: Some(action), enabled: true, icon, checked: Some(checked), ..Self::default() }
     }
 
     /// 写好了字、点整行派发 `action` 的一项，`detail` 淡淡地写在右边快捷键的位置；没有 `action` 的
     /// 灰着，当小标题用。
     pub fn label(label: String, detail: Option<SharedString>, action: Option<Box<dyn Action>>) -> Self {
-        Self {
-            label,
-            enabled: action.is_some(),
-            action,
-            shortcut: detail,
-            buttons: Vec::new(),
-            icon: None,
-            checked: None,
-            keep_open: false,
-            tooltip: None,
-            description: None,
-            bold: false,
-            submenu: None,
-        }
+        Self { label, enabled: action.is_some(), action, shortcut: detail, ..Self::default() }
     }
 
     /// 可以收起的一组的标题，前面画展开或收起（`folded`）的箭头，`detail` 写在右边。点了派发 `action`，
@@ -161,24 +123,19 @@ impl MenuItem {
             action: Some(action),
             shortcut: detail,
             enabled: true,
-            buttons: Vec::new(),
             icon: Some(if folded { CHEVRON_RIGHT_ICON } else { CHEVRON_DOWN_ICON }),
-            checked: None,
             keep_open: true,
-            tooltip: None,
-            description: None,
-            bold: false,
-            submenu: None,
+            ..Self::default()
         }
     }
 
-    /// 鼠标停在这一行上时显示 `text`。
     /// 换掉跟在后面的快捷键，`None` 时不写。
     pub fn with_shortcut(mut self, shortcut: Option<SharedString>) -> Self {
         self.shortcut = shortcut;
         self
     }
 
+    /// 鼠标停在这一行上时显示 `text`。
     pub fn with_tooltip(mut self, text: impl Into<SharedString>) -> Self {
         self.tooltip = Some(text.into());
         self
@@ -186,20 +143,7 @@ impl MenuItem {
 
     /// 写着 `label`、指过去在右边展开 `items` 的一项；`items` 里的项不能再带子菜单。
     pub fn submenu(label: String, items: Vec<Option<MenuItem>>) -> Self {
-        Self {
-            label,
-            action: None,
-            shortcut: None,
-            enabled: true,
-            buttons: Vec::new(),
-            icon: None,
-            checked: None,
-            keep_open: false,
-            tooltip: None,
-            description: None,
-            bold: false,
-            submenu: Some(items),
-        }
+        Self { label, enabled: true, submenu: Some(items), ..Self::default() }
     }
 
     /// 字下面另起一行淡淡地写 `text`。
@@ -367,7 +311,7 @@ fn row_ids(items: &[Option<MenuItem>]) -> Vec<ElementId> {
 }
 
 /// 菜单项的字，有说明时在下面另起一行淡淡地写。
-fn item_text(item: &MenuItem, fg: gpui::Hsla) -> Div {
+fn item_text(item: &MenuItem, fg: Hsla) -> Div {
     let text = match item.description.clone() {
         Some(description) => {
             div().flex_1().min_w_0().flex().flex_col().child(div().truncate().child(item.label.clone())).child(
@@ -381,6 +325,50 @@ fn item_text(item: &MenuItem, fg: gpui::Hsla) -> Div {
         None => div().flex_1().min_w_0().truncate().child(item.label.clone()),
     };
     text.when(item.bold, |text| text.font_weight(FontWeight::SEMIBOLD))
+}
+
+fn menu_separator(fg: Hsla) -> Div {
+    div().flex_none().h(px(1.)).mx(px(6.)).my(px(4.)).bg(fg.opacity(0.12))
+}
+
+/// 菜单和子菜单里的一行，从左边打勾的那一列（`check_column` 时才留，字对齐）画到字；悬停和按下的处理、行尾的
+/// 东西由调用方接着加。
+fn menu_row(item: &MenuItem, id: ElementId, highlighted: bool, check_column: bool, theme: &Theme) -> Stateful<Div> {
+    let fg = theme.popover_foreground;
+    div()
+        .id(id)
+        // 没有动作的一行是小标题；灰着的项报成不可用。
+        .map(|row| match item.checked {
+            _ if item.submenu.is_some() => row.role(Role::MenuItem).aria_label(item.label.clone()),
+            _ if item.action.is_none() => row.aria_static_text(item.label.clone()),
+            Some(checked) => {
+                row.role(Role::MenuItemCheckBox).aria_toggled(checked.into()).aria_label(item.label.clone())
+            }
+            None => row.role(Role::MenuItem).aria_label(item.label.clone()),
+        })
+        .aria_disabled(item.action.is_some() && !item.enabled)
+        .when_some(item.description.clone().or_else(|| item.shortcut.clone()), |row, text| row.aria_description(text))
+        .flex_none()
+        .map(|row| match item.description {
+            Some(_) => row.py(px(4.)),
+            None => row.h(scaled(24.)),
+        })
+        .px(px(10.))
+        .mx(px(4.))
+        .rounded(px(4.))
+        .flex()
+        .items_center()
+        .gap(px(16.))
+        .text_color(if item.enabled { fg } else { fg.opacity(0.35) })
+        .when(highlighted, |row| row.bg(theme.popover_selected))
+        .when_some(item.tooltip.clone(), |row, text| row.tooltip(tooltip(text, None)))
+        .when(check_column, |row| {
+            row.child(div().flex_none().w(px(10.)).mr(px(-8.)).children(item.checked.filter(|c| *c).map(|_| "✓")))
+        })
+        .children(
+            item.icon.map(|icon| svg().flex_none().path(icon).size(px(13.)).mr(px(-8.)).text_color(fg.opacity(0.7))),
+        )
+        .child(item_text(item, fg))
 }
 
 /// 子菜单各行的元素 id：按字取，同名的按第几次出现区分；和上一层的行 id 分开。
@@ -753,8 +741,7 @@ pub trait MenuHost: Sized + 'static {
         // 辅助工具悬停不了，行里的按钮在它读着时一直露出来，不然按不到。
         let a11y = window.is_a11y_active();
         let theme = cx.theme();
-        let hover_bg = theme.popover_selected;
-        // 选中的行底色已经是 `hover_bg`，行里按钮悬停时再深一些。
+        // 选中的行底色已经是 `popover_selected`，行里按钮悬停时再深一些。
         let button_hover_bg = theme.mix(0.22);
         let fg = theme.popover_foreground;
         // 有勾选项时每一行左边都留出打勾的那一列，字对齐。
@@ -763,7 +750,7 @@ pub trait MenuHost: Sized + 'static {
         let in_submenu = menu.submenu.as_ref().is_some_and(|submenu| submenu.highlighted.is_some());
         let items = menu.items.iter().enumerate().map(|(ix, item)| {
             let Some(item) = item else {
-                return div().flex_none().h(px(1.)).mx(px(6.)).my(px(4.)).bg(fg.opacity(0.12)).into_any_element();
+                return menu_separator(fg).into_any_element();
             };
             let row_action = item.enabled && (item.action.is_some() || item.submenu.is_some());
             let expanded = menu.submenu.as_ref().is_some_and(|submenu| submenu.parent == ix);
@@ -774,39 +761,10 @@ pub trait MenuHost: Sized + 'static {
             let buttons = (!disabled && (!row_action || highlighted || a11y)).then_some(&item.buttons);
             let view = cx.entity().downgrade();
             let id = ids[ix].clone();
-            div()
-                .id(id.clone())
-                // 没有动作的一行是小标题；灰着的项报成不可用。
-                .map(|row| match item.checked {
-                    _ if item.submenu.is_some() => {
-                        row.role(Role::MenuItem).aria_expanded(expanded).aria_label(item.label.clone())
-                    }
-                    _ if item.action.is_none() => row.aria_static_text(item.label.clone()),
-                    Some(checked) => {
-                        row.role(Role::MenuItemCheckBox).aria_toggled(checked.into()).aria_label(item.label.clone())
-                    }
-                    None => row.role(Role::MenuItem).aria_label(item.label.clone()),
-                })
-                .aria_disabled(disabled)
-                .when_some(item.description.clone().or_else(|| item.shortcut.clone()), |row, text| {
-                    row.aria_description(text)
-                })
+            menu_row(item, id.clone(), highlighted, check_column, theme)
+                .when(item.submenu.is_some(), |row| row.aria_expanded(expanded))
                 // 菜单拿着焦点，选中的那一项报成辅助工具眼里的焦点；键盘进了子菜单时是子菜单里选中的那一项。
                 .when(highlighted && !in_submenu, |row| row.aria_active_descendant())
-                .flex_none()
-                .map(|row| match item.description {
-                    Some(_) => row.py(px(4.)),
-                    None => row.h(scaled(24.)),
-                })
-                .px(px(10.))
-                .mx(px(4.))
-                .rounded(px(4.))
-                .flex()
-                .items_center()
-                .gap(px(16.))
-                .text_color(if item.enabled { fg } else { fg.opacity(0.35) })
-                .when(highlighted, |row| row.bg(hover_bg))
-                .when_some(item.tooltip.clone(), |row, text| row.tooltip(tooltip(text, None)))
                 .when(row_action, |row| {
                     let pressed = id.clone();
                     row.on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
@@ -834,16 +792,6 @@ pub trait MenuHost: Sized + 'static {
                     // 只有按下的处理时辅助工具按不到，另外登记。
                     .on_a11y_press(view, move |this, window, cx| this.activate_menu_row(&id, window, cx))
                 })
-                .when(check_column, |row| {
-                    row.child(
-                        div().flex_none().w(px(10.)).mr(px(-8.)).children(item.checked.filter(|c| *c).map(|_| "✓")),
-                    )
-                })
-                .children(
-                    item.icon
-                        .map(|icon| svg().flex_none().path(icon).size(px(13.)).mr(px(-8.)).text_color(fg.opacity(0.7))),
-                )
-                .child(item_text(item, fg))
                 .children(
                     item.shortcut
                         .clone()
@@ -929,47 +877,19 @@ pub trait MenuHost: Sized + 'static {
         let items = menu.submenu_items(submenu.parent)?;
         let parent_label = menu.items.get(submenu.parent)?.as_ref()?.label.clone();
         let theme = cx.theme();
-        let hover_bg = theme.popover_selected;
-        let fg = theme.popover_foreground;
         let check_column = items.iter().flatten().any(|item| item.checked.is_some());
         let ids = submenu_row_ids(items);
         let rows = items.iter().enumerate().map(|(ix, item)| {
             let Some(item) = item else {
-                return div().flex_none().h(px(1.)).mx(px(6.)).my(px(4.)).bg(fg.opacity(0.12)).into_any_element();
+                return menu_separator(theme.popover_foreground).into_any_element();
             };
             let row_action = item.enabled && item.action.is_some();
             let highlighted = submenu.highlighted == Some(ix);
             let view = cx.entity().downgrade();
             let id = ids[ix].clone();
             let pressed = id.clone();
-            div()
-                .id(id.clone())
-                .map(|row| match item.checked {
-                    _ if item.action.is_none() => row.aria_static_text(item.label.clone()),
-                    Some(checked) => {
-                        row.role(Role::MenuItemCheckBox).aria_toggled(checked.into()).aria_label(item.label.clone())
-                    }
-                    None => row.role(Role::MenuItem).aria_label(item.label.clone()),
-                })
-                .aria_disabled(item.action.is_some() && !item.enabled)
-                .when_some(item.description.clone().or_else(|| item.shortcut.clone()), |row, text| {
-                    row.aria_description(text)
-                })
+            menu_row(item, id.clone(), highlighted, check_column, theme)
                 .when(highlighted, |row| row.aria_active_descendant())
-                .flex_none()
-                .map(|row| match item.description {
-                    Some(_) => row.py(px(4.)),
-                    None => row.h(scaled(24.)),
-                })
-                .px(px(10.))
-                .mx(px(4.))
-                .rounded(px(4.))
-                .flex()
-                .items_center()
-                .gap(px(16.))
-                .text_color(if item.enabled { fg } else { fg.opacity(0.35) })
-                .when(highlighted, |row| row.bg(hover_bg))
-                .when_some(item.tooltip.clone(), |row, text| row.tooltip(tooltip(text, None)))
                 .when(row_action, |row| {
                     row.on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                         let submenu = this.menu_slot().as_mut().and_then(|menu| menu.submenu.as_mut());
@@ -987,16 +907,6 @@ pub trait MenuHost: Sized + 'static {
                     )
                     .on_a11y_press(view, move |this, window, cx| this.activate_submenu_row(&id, window, cx))
                 })
-                .when(check_column, |row| {
-                    row.child(
-                        div().flex_none().w(px(10.)).mr(px(-8.)).children(item.checked.filter(|c| *c).map(|_| "✓")),
-                    )
-                })
-                .children(
-                    item.icon
-                        .map(|icon| svg().flex_none().path(icon).size(px(13.)).mr(px(-8.)).text_color(fg.opacity(0.7))),
-                )
-                .child(item_text(item, fg))
                 .into_any_element()
         });
         Some(

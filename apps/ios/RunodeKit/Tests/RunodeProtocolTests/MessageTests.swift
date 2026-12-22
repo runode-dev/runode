@@ -28,13 +28,10 @@ enum RustSamples {
     }
 }
 
-/// 样例里 `agents` 那一节的一项：宿主那边一种 agent 的显示名和转圈。
+/// 样例里 `agents` 那一节的一项：宿主那边一种 agent 的显示名。
 struct AgentSample: Decodable {
     let kind: String
     let display_name: String
-    let spinner_frames: [String]
-    let spinner_frame_ms: Int
-    let spinner_color: UInt32?
 
     static let all: [AgentSample] = {
         struct Root: Decodable { let agents: [AgentSample] }
@@ -44,16 +41,11 @@ struct AgentSample: Decodable {
 }
 
 @Suite struct AgentKindTests {
-    /// 每种 agent 的显示名、转圈和颜色和宿主的一样。
+    /// 每种 agent 的显示名和宿主的一样。
     @Test func matchesTheHost() throws {
         try #require(!AgentSample.all.isEmpty)
         for sample in AgentSample.all {
-            let kind = AgentKind(sample.kind)
-            #expect(kind.displayName == sample.display_name, "\(sample.kind)")
-            #expect(kind.spinner.frames == sample.spinner_frames, "\(sample.kind)")
-            #expect(Int((kind.spinner.frameTime * 1000).rounded()) == sample.spinner_frame_ms, "\(sample.kind)")
-            let color = kind.spinnerColor.map { UInt32($0.r) << 16 | UInt32($0.g) << 8 | UInt32($0.b) }
-            #expect(color == sample.spinner_color, "\(sample.kind)")
+            #expect(AgentKind(sample.kind).displayName == sample.display_name, "\(sample.kind)")
         }
     }
 }

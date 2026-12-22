@@ -383,22 +383,6 @@ public struct AgentKind: Hashable, Sendable, Codable {
         ]
         return names[label] ?? label
     }
-
-    /// 工作中的转圈各帧和每帧的秒数，要等于宿主的 `runode_types::agent::AgentKind::spinner`，否则手机和电脑上
-    /// 转得不一样；没有专门动画的用盲文点阵转圈。
-    public var spinner: (frames: [String], frameTime: Double) {
-        switch label {
-        case "claude": (["·", "✢", "✳", "✶", "✻", "✽", "✽", "✻", "✶", "✳", "✢", "·"], 0.12)
-        case "codex": (["•", "◦"], 0.6)
-        default: (["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"], 0.08)
-        }
-    }
-
-    /// 转圈的颜色，要等于宿主的 `runode_types::agent::AgentKind::spinner_color`，否则手机和电脑上颜色不一样；
-    /// 为空时沿用文字颜色。
-    public var spinnerColor: Rgb? {
-        label == "claude" ? Rgb(0xD7, 0x77, 0x57) : nil
-    }
 }
 
 /// 前台 agent 和它的状态。

@@ -7,9 +7,7 @@
 //! `is_dismiss_key` 判断。
 
 use gpui::{
-    AnyElement, App, Div, ElementId, Hsla, InteractiveElement, Interactivity, IntoElement, Keystroke, MouseButton,
-    ParentElement, RenderOnce, SharedString, Stateful, StatefulInteractiveElement, StyleRefinement, Styled, Window,
-    div, prelude::*, px,
+    AnyElement, App, Div, ElementId, Hsla, Keystroke, MouseButton, SharedString, Stateful, Window, div, prelude::*, px,
 };
 
 use crate::{font_size::FontSize, panel::TITLEBAR_HEIGHT, theme::ActiveTheme as _};
@@ -71,22 +69,10 @@ impl RenderOnce for Dialog {
     }
 }
 
-impl Styled for Dialog {
-    fn style(&mut self) -> &mut StyleRefinement {
-        self.div.style()
-    }
-}
-
 impl ParentElement for Dialog {
     fn extend(&mut self, elements: impl IntoIterator<Item = AnyElement>) {
         self.div.extend(elements);
     }
 }
 
-impl InteractiveElement for Dialog {
-    fn interactivity(&mut self) -> &mut Interactivity {
-        self.div.interactivity()
-    }
-}
-
-impl StatefulInteractiveElement for Dialog {}
+crate::forward_div!(Dialog);

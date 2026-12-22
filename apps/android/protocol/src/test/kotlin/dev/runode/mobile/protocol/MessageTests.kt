@@ -1,12 +1,9 @@
 package dev.runode.mobile.protocol
 
-import kotlin.math.roundToInt
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.long
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
 import kotlin.test.assertFalse
@@ -20,7 +17,7 @@ private val sampleId = SessionId("0123456789abcdef0011223344556677")!!
 private val sampleSize = GridSize(cols = 80u, rows = 24u, cellWidthPx = 16u, cellHeightPx = 32u)
 
 class AgentKindTests {
-    /** 每种 agent 的显示名、转圈和颜色和宿主的一样。 */
+    /** 每种 agent 的显示名和宿主的一样。 */
     @Test
     fun matchesTheHost() {
         val agents = Samples.messagesRoot.getValue("agents").jsonArray
@@ -28,21 +25,7 @@ class AgentKindTests {
         for (element in agents) {
             val sample = element.jsonObject
             val label = sample.getValue("kind").jsonPrimitive.content
-            val kind = AgentKind(label)
-            assertEquals(sample.getValue("display_name").jsonPrimitive.content, kind.displayName, label)
-            assertEquals(
-                sample.getValue("spinner_frames").jsonArray.map { it.jsonPrimitive.content },
-                kind.spinner.frames,
-                label,
-            )
-            assertEquals(
-                sample.getValue("spinner_frame_ms").jsonPrimitive.int,
-                (kind.spinner.frameTime * 1000).roundToInt(),
-                label,
-            )
-            val color = kind.spinnerColor?.let { (it.r.toLong() shl 16) or (it.g.toLong() shl 8) or it.b.toLong() }
-            val expected = sample.getValue("spinner_color").takeUnless { it is JsonNull }?.jsonPrimitive?.long
-            assertEquals(expected, color, label)
+            assertEquals(sample.getValue("display_name").jsonPrimitive.content, AgentKind(label).displayName, label)
         }
     }
 }

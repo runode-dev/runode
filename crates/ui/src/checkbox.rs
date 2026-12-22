@@ -5,10 +5,7 @@
 //! 给了 `label` 时那段文字画在方块右边，和方块是同一个节点，点文字也算点方块。调用方接着写的样式盖在组件自己
 //! 的上面。
 
-use gpui::{
-    App, Div, ElementId, InteractiveElement, Interactivity, IntoElement, ParentElement, RenderOnce, SharedString,
-    Stateful, StatefulInteractiveElement, StyleRefinement, Styled, Toggled, Window, div, prelude::*, px, svg,
-};
+use gpui::{App, Div, ElementId, SharedString, Stateful, Toggled, Window, div, prelude::*, px, svg};
 
 use crate::{
     icons::{CHECK_ICON, MINUS_ICON},
@@ -73,16 +70,4 @@ impl RenderOnce for Checkbox {
     }
 }
 
-impl Styled for Checkbox {
-    fn style(&mut self) -> &mut StyleRefinement {
-        self.div.style()
-    }
-}
-
-impl InteractiveElement for Checkbox {
-    fn interactivity(&mut self) -> &mut Interactivity {
-        self.div.interactivity()
-    }
-}
-
-impl StatefulInteractiveElement for Checkbox {}
+crate::forward_div!(Checkbox);

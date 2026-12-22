@@ -3,10 +3,7 @@
 //!
 //! 调用方接着写的样式盖在组件自己的上面。
 
-use gpui::{
-    App, Div, ElementId, InteractiveElement, Interactivity, IntoElement, ParentElement, RenderOnce, Role, SharedString,
-    Stateful, StatefulInteractiveElement, StyleRefinement, Styled, Window, div, prelude::*, px, svg,
-};
+use gpui::{App, Div, ElementId, Role, SharedString, Stateful, Window, div, prelude::*, px, svg};
 
 use crate::{
     font_size::{FontSize, scaled},
@@ -68,16 +65,4 @@ impl RenderOnce for Chip {
     }
 }
 
-impl Styled for Chip {
-    fn style(&mut self) -> &mut StyleRefinement {
-        self.div.style()
-    }
-}
-
-impl InteractiveElement for Chip {
-    fn interactivity(&mut self) -> &mut Interactivity {
-        self.div.interactivity()
-    }
-}
-
-impl StatefulInteractiveElement for Chip {}
+crate::forward_div!(Chip);

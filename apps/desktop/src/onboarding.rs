@@ -39,6 +39,7 @@ use crate::{
         self,
         a11y::{Press as _, StaticText as _},
         button::{Button, ButtonSize, ButtonVariant},
+        dialog::is_dismiss_key,
         font_size::{FontSize, scaled},
         icons::{ARROW_LEFT_ICON, CHECK_ICON, CLOSE_ICON, PALETTE_ICON, PLUG_ICON},
         kbd::Kbd,
@@ -170,7 +171,7 @@ impl Render for Onboarding {
             .aria_label(rust_i18n::t!("onboarding.title").into_owned())
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|_, event: &KeyDownEvent, _, cx| {
-                if event.keystroke.key == "escape" && !event.keystroke.modifiers.modified() {
+                if is_dismiss_key(&event.keystroke) {
                     cx.stop_propagation();
                     cx.emit(OnboardingEvent::Close);
                 }

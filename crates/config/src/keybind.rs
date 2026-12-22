@@ -147,6 +147,12 @@ fn required(param: Option<&str>) -> Result<&str, String> {
     param.filter(|p| !p.is_empty()).ok_or_else(|| "this action needs a parameter".into())
 }
 
+/// 参数是从 1 数起的第几个，返回从 0 数的序号；`what` 是报错里说要的是什么编号。
+fn nth(param: Option<&str>, what: &str) -> Result<usize, String> {
+    let index = required(param)?.parse::<usize>().ok().and_then(|n| n.checked_sub(1));
+    index.ok_or_else(|| format!("expected {what} starting from 1"))
+}
+
 fn direction(param: Option<&str>) -> Result<Direction, String> {
     match required(param)? {
         "left" => Ok(Direction::Left),
@@ -185,19 +191,13 @@ pub static ACTIONS: &[ActionSpec] = &[
         name: "new_tab_shell",
         doc: "New tab with the Nth shell in the new tab menu, counting from 1",
         param: Some("N"),
-        parse: |param| match required(param)?.parse::<usize>() {
-            Ok(n) if n >= 1 => Ok(Action::NewShellTab(n - 1)),
-            _ => Err("expected a shell number starting from 1".into()),
-        },
+        parse: |param| Ok(Action::NewShellTab(nth(param, "a shell number")?)),
     },
     ActionSpec {
         name: "new_tab_agent",
         doc: "New tab running the Nth agent in the new tab menu, counting from 1",
         param: Some("N"),
-        parse: |param| match required(param)?.parse::<usize>() {
-            Ok(n) if n >= 1 => Ok(Action::NewAgentTab(n - 1)),
-            _ => Err("expected an agent number starting from 1".into()),
-        },
+        parse: |param| Ok(Action::NewAgentTab(nth(param, "an agent number")?)),
     },
     plain!("close_tab", "Close the tab", Action::CloseTab),
     plain!("next_tab", "Next tab", Action::NextTab),
@@ -207,10 +207,7 @@ pub static ACTIONS: &[ActionSpec] = &[
         name: "goto_tab",
         doc: "The Nth tab, counting from 1",
         param: Some("N"),
-        parse: |param| match required(param)?.parse::<usize>() {
-            Ok(n) if n >= 1 => Ok(Action::GotoTab(n - 1)),
-            _ => Err("expected a tab number starting from 1".into()),
-        },
+        parse: |param| Ok(Action::GotoTab(nth(param, "a tab number")?)),
     },
     ActionSpec {
         name: "new_split",
@@ -286,10 +283,7 @@ pub static ACTIONS: &[ActionSpec] = &[
         name: "goto_workspace",
         doc: "The Nth workspace, counting from 1",
         param: Some("N"),
-        parse: |param| match required(param)?.parse::<usize>() {
-            Ok(n) if n >= 1 => Ok(Action::GotoWorkspace(n - 1)),
-            _ => Err("expected a workspace number starting from 1".into()),
-        },
+        parse: |param| Ok(Action::GotoWorkspace(nth(param, "a workspace number")?)),
     },
     plain!("toggle_sidebar", "Show or hide the workspace sidebar", Action::ToggleSidebar),
     plain!("toggle_status_bar", "Show or hide the status bar at the bottom of the window", Action::ToggleStatusBar),

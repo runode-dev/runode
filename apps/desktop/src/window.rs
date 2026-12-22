@@ -112,6 +112,7 @@ use crate::preview_panel::PreviewPanel;
 pub use crate::ui::actions::{ClosePane, CloseTab, TogglePaneZoom};
 pub(crate) use crate::ui::panel::TITLEBAR_HEIGHT;
 use crate::ui::{
+    dialog::is_dismiss_key,
     drag_window, inline_edit,
     menu::{Menu, MenuHost},
     panel::{DIVIDER_GRAB_WIDTH, PANE_HEADER_HEIGHT},
@@ -979,10 +980,7 @@ impl Render for WindowView {
             .key_context("Window")
             // 状态栏的浮层开着时 Esc 关掉它，不再传给焦点所在的终端。
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
-                if this.status_popover.is_some()
-                    && event.keystroke.key == "escape"
-                    && !event.keystroke.modifiers.modified()
-                {
+                if this.status_popover.is_some() && is_dismiss_key(&event.keystroke) {
                     this.status_popover = None;
                     cx.stop_propagation();
                     cx.notify();

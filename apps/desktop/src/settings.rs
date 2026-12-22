@@ -44,6 +44,7 @@ use crate::{
     ui::{
         a11y::{Hide, Press},
         button::{Button, ButtonVariant},
+        dialog::is_dismiss_key,
         font_size::{FontSize, scaled},
         input::{Input, InputEvent, InputState},
         kbd::Kbd,
@@ -538,11 +539,7 @@ impl SettingsView {
 
     /// Esc：焦点在页面本身（不在输入框、挑选浮层里，也没在录快捷键）时收起。
     fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if event.keystroke.key == "escape"
-            && !event.keystroke.modifiers.modified()
-            && self.focus_handle.is_focused(window)
-            && self.picker.is_none()
-        {
+        if is_dismiss_key(&event.keystroke) && self.focus_handle.is_focused(window) && self.picker.is_none() {
             cx.stop_propagation();
             cx.emit(Close);
         }

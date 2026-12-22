@@ -3,10 +3,7 @@
 //!
 //! 不一定要报给辅助工具，要报时先用 `Badge::id` 给一个 id。
 
-use gpui::{
-    App, Div, ElementId, FontWeight, InteractiveElement, Interactivity, IntoElement, ParentElement, RenderOnce,
-    SharedString, StatefulInteractiveElement, StyleRefinement, Styled, Window, div, prelude::*, px, svg,
-};
+use gpui::{App, Div, ElementId, FontWeight, SharedString, Window, div, prelude::*, px, svg};
 
 use crate::{
     font_size::{FontSize, scaled},
@@ -96,16 +93,4 @@ impl RenderOnce for Badge {
     }
 }
 
-impl Styled for Badge {
-    fn style(&mut self) -> &mut StyleRefinement {
-        self.div.style()
-    }
-}
-
-impl InteractiveElement for Badge {
-    fn interactivity(&mut self) -> &mut Interactivity {
-        self.div.interactivity()
-    }
-}
-
-impl StatefulInteractiveElement for Badge {}
+crate::forward_div!(Badge);

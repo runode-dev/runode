@@ -1,5 +1,5 @@
 //! 手机端测试读的消息样例 `tests/fixtures/messages.json`：按名字存着各条消息（以及消息里带的
-//! `TermSettings`、`IntegrationMode`）由这里的类型序列化出来的 JSON，另有一节各种 agent 的显示名和转圈，
+//! `TermSettings`、`IntegrationMode`）由这里的类型序列化出来的 JSON，另有一节各种 agent 的显示名，
 //! 手机据此核对自己的编解码和对照表。样例由下面的 `samples` 和 `agents` 生成，改了消息格式后设
 //! `RUNODE_BLESS=1` 跑这个测试重新写出样例，再跑手机端的测试；不设时样例和生成的结果对不上就失败，
 //! 多一条少一条也算。
@@ -487,19 +487,12 @@ fn samples() -> BTreeMap<&'static str, Value> {
     samples
 }
 
-/// 每种 agent 给人看的名字、工作中的转圈和颜色，手机据此核对自己那份对照表。按 `AgentKind::ALL` 的
-/// 先后，最后是 `Other`。
+/// 每种 agent 给人看的名字，手机据此核对自己那份对照表。按 `AgentKind::ALL` 的先后，最后是 `Other`。
 fn agents() -> Value {
-    let agents = AgentKind::ALL.into_iter().chain([AgentKind::Other]).map(|kind| {
-        let (frames, frame_time) = kind.spinner();
-        serde_json::json!({
-            "kind": kind,
-            "display_name": kind.display_name(),
-            "spinner_frames": frames,
-            "spinner_frame_ms": frame_time.as_millis(),
-            "spinner_color": kind.spinner_color(),
-        })
-    });
+    let agents = AgentKind::ALL
+        .into_iter()
+        .chain([AgentKind::Other])
+        .map(|kind| serde_json::json!({ "kind": kind, "display_name": kind.display_name() }));
     Value::Array(agents.collect())
 }
 

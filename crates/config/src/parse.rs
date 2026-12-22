@@ -227,6 +227,7 @@ impl Config {
         let defaults = Self::default();
         // 值为空表示恢复默认。
         let empty = value.is_empty();
+        let flag = |default: bool| or_default(empty, default, || parse_bool(value));
         match key {
             "font-family" => {
                 if first_in_layer || empty {
@@ -257,17 +258,13 @@ impl Config {
             "window-style" => {
                 self.window_style = parse_named(value, defaults.window_style)?;
             }
-            "status-bar" => self.status_bar = or_default(empty, defaults.status_bar, || parse_bool(value))?,
+            "status-bar" => self.status_bar = flag(defaults.status_bar)?,
             "status-bar-hidden" => {
                 // 值为空时清空；可以写多行，也可以一行用逗号隔开几个。
                 if empty {
                     self.status_bar_hidden.clear();
                 } else {
-                    for item in parse_status_items(value)? {
-                        if !self.status_bar_hidden.contains(&item) {
-                            self.status_bar_hidden.push(item);
-                        }
-                    }
+                    extend_unique(&mut self.status_bar_hidden, parse_status_items(value)?);
                 }
             }
             "prevent-sleep" => {
@@ -285,9 +282,7 @@ impl Config {
             "task-placement" => {
                 self.task_placement = parse_named(value, defaults.task_placement)?;
             }
-            "task-split-fold" => {
-                self.task_split_fold = or_default(empty, defaults.task_split_fold, || parse_bool(value))?;
-            }
+            "task-split-fold" => self.task_split_fold = flag(defaults.task_split_fold)?,
             "dictation-model" => {
                 self.dictation_model = match value {
                     "" => SpeechModel::default(),
@@ -300,11 +295,8 @@ impl Config {
                 if empty {
                     self.dictation_words.clear();
                 }
-                for word in value.split(',').map(str::trim).filter(|word| !word.is_empty()) {
-                    if !self.dictation_words.iter().any(|known| known == word) {
-                        self.dictation_words.push(word.to_owned());
-                    }
-                }
+                let words = value.split(',').map(str::trim).filter(|word| !word.is_empty());
+                extend_unique(&mut self.dictation_words, words.map(str::to_owned));
             }
             "dictation-cloud" => {
                 self.dictation_cloud = match value {
@@ -407,31 +399,20 @@ impl Config {
             "clipboard-read" => {
                 self.clipboard_read = parse_named(value, defaults.clipboard_read)?;
             }
-            "vt-window-resize-allowed" => {
-                self.vt_window_resize_allowed =
-                    or_default(empty, defaults.vt_window_resize_allowed, || parse_bool(value))?;
-            }
-            "terminal-host" => self.terminal_host = or_default(empty, defaults.terminal_host, || parse_bool(value))?,
+            "vt-window-resize-allowed" => self.vt_window_resize_allowed = flag(defaults.vt_window_resize_allowed)?,
+            "terminal-host" => self.terminal_host = flag(defaults.terminal_host)?,
             "ssh-program" => self.ssh_program = text(value),
             "ssh-control-persist" => {
                 self.ssh_control_persist = (!empty)
                     .then(|| value.trim().parse().map_err(|_| "expected a whole number of seconds"))
                     .transpose()?;
             }
-            "ssh-restore-on-launch" => {
-                self.ssh_restore_on_launch = or_default(empty, defaults.ssh_restore_on_launch, || parse_bool(value))?;
-            }
-            "language-server" => {
-                self.language_server = or_default(empty, defaults.language_server, || parse_bool(value))?;
-            }
-            "git-auto-fetch" => {
-                self.git_auto_fetch = or_default(empty, defaults.git_auto_fetch, || parse_bool(value))?;
-            }
-            "auto-update" => self.auto_update = or_default(empty, defaults.auto_update, || parse_bool(value))?,
-            "developer-mode" => {
-                self.developer_mode = or_default(empty, defaults.developer_mode, || parse_bool(value))?;
-            }
-            "remote-access" => self.remote_access = or_default(empty, defaults.remote_access, || parse_bool(value))?,
+            "ssh-restore-on-launch" => self.ssh_restore_on_launch = flag(defaults.ssh_restore_on_launch)?,
+            "language-server" => self.language_server = flag(defaults.language_server)?,
+            "git-auto-fetch" => self.git_auto_fetch = flag(defaults.git_auto_fetch)?,
+            "auto-update" => self.auto_update = flag(defaults.auto_update)?,
+            "developer-mode" => self.developer_mode = flag(defaults.developer_mode)?,
+            "remote-access" => self.remote_access = flag(defaults.remote_access)?,
             "remote-access-port" => {
                 self.remote_access_port = or_default(empty, defaults.remote_access_port, || {
                     Ok(value.trim().parse().ok().filter(|&port| port > 0).ok_or("expected a port from 1 to 65535")?)
@@ -445,17 +426,9 @@ impl Config {
                     .then(|| value.trim().parse().map_err(|_| "expected an IP address such as 0.0.0.0"))
                     .transpose()?;
             }
-            "remote-access-push" => {
-                self.remote_access_push = or_default(empty, defaults.remote_access_push, || parse_bool(value))?;
-            }
-            "remote-access-push-text" => {
-                self.remote_access_push_text =
-                    or_default(empty, defaults.remote_access_push_text, || parse_bool(value))?;
-            }
-            "remote-access-push-done" => {
-                self.remote_access_push_done =
-                    or_default(empty, defaults.remote_access_push_done, || parse_bool(value))?;
-            }
+            "remote-access-push" => self.remote_access_push = flag(defaults.remote_access_push)?,
+            "remote-access-push-text" => self.remote_access_push_text = flag(defaults.remote_access_push_text)?,
+            "remote-access-push-done" => self.remote_access_push_done = flag(defaults.remote_access_push_done)?,
             "remote-access-push-delay" => {
                 self.remote_access_push_delay = or_default(empty, defaults.remote_access_push_delay, || {
                     let seconds: u64 = value.trim().parse().map_err(|_| "expected a whole number of seconds")?;
@@ -467,22 +440,14 @@ impl Config {
             "apns-team-id" => self.apns_team_id = text(value),
             "apns-bundle-id" => self.apns_bundle_id = text(value),
             "fcm-service-account-file" => self.fcm_service_account_file = text(value),
-            "agent-notifications" => {
-                self.agent_notifications = or_default(empty, defaults.agent_notifications, || parse_bool(value))?;
-            }
-            "agent-split-fold" => {
-                self.agent_split_fold = or_default(empty, defaults.agent_split_fold, || parse_bool(value))?;
-            }
+            "agent-notifications" => self.agent_notifications = flag(defaults.agent_notifications)?,
+            "agent-split-fold" => self.agent_split_fold = flag(defaults.agent_split_fold)?,
             "agent-notifications-exclude" => {
                 // 值为空时清空；可以写多行，也可以一行用逗号隔开几个。
                 if empty {
                     self.agent_notifications_exclude.clear();
                 } else {
-                    for kind in parse_agents(value)? {
-                        if !self.agent_notifications_exclude.contains(&kind) {
-                            self.agent_notifications_exclude.push(kind);
-                        }
-                    }
+                    extend_unique(&mut self.agent_notifications_exclude, parse_agents(value)?);
                 }
             }
             "agent-done-sound" => {
@@ -523,6 +488,15 @@ impl Config {
 /// 值为空时恢复默认的 `default`，不然按 `parse` 解析。
 fn or_default<T>(empty: bool, default: T, parse: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
     if empty { Ok(default) } else { parse() }
+}
+
+/// 把 `items` 接在 `list` 后面，已经有的不加。
+fn extend_unique<T: PartialEq>(list: &mut Vec<T>, items: impl IntoIterator<Item = T>) {
+    for item in items {
+        if !list.contains(&item) {
+            list.push(item);
+        }
+    }
 }
 
 /// 有限的数：`parse` 认 `NaN`、`inf`，交给界面排版和画格子会出错，一并拒掉。

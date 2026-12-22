@@ -20,6 +20,7 @@ use crate::window::RenameTarget;
 use crate::{
     host_client::hosts::HostId,
     ui::{
+        a11y::RevealOnHover as _,
         button::{Button, ButtonSize},
         font_size::{self, FontSize, scaled},
         icons::{CHEVRON_DOWN_ICON, CHEVRON_RIGHT_ICON, COLLAPSE_ALL_ICON, EXPAND_ALL_ICON, PLUS_ICON},
@@ -209,9 +210,7 @@ impl WindowView {
                         .icon(icon)
                         .icon_size(13.)
                         .tooltip(tooltip(toggle_label, None))
-                        // 用透明度藏，辅助工具照样按得到。
-                        .opacity(0.)
-                        .group_hover(group, |button| button.opacity(1.))
+                        .reveal_on_hover(group)
                         .on_press_down(cx, |this, _, cx| this.toggle_all_projects(cx)),
                 )
             })
@@ -423,9 +422,8 @@ impl WindowView {
                 .right_0()
                 .top(relative(0.5))
                 .mt(px(-NEW_WORKTREE_SIZE / 2.))
-                // 悬停在组头上才显出来，几个组头不一排排都是按钮；用透明度藏，辅助工具照样按得到。
-                .opacity(0.)
-                .group_hover(group.clone(), |button| button.opacity(1.))
+                // 悬停在组头上才显出来，几个组头不一排排都是按钮。
+                .reveal_on_hover(group.clone())
         });
         let has_button = new_worktree.is_some();
         // 收起时藏起来的行里有要处理的，名字后面画一个不闪的等回答标记。

@@ -3,10 +3,7 @@
 //!
 //! 卡片不一定要报给辅助工具，所以 `Card::new` 不要 id；要报时先用 `Card::id` 给一个，再照常写 role 和名字。
 
-use gpui::{
-    AnyElement, App, BoxShadow, Div, ElementId, Hsla, InteractiveElement, Interactivity, IntoElement, ParentElement,
-    RenderOnce, StatefulInteractiveElement, StyleRefinement, Styled, Window, div, point, prelude::*, px,
-};
+use gpui::{AnyElement, App, BoxShadow, Div, ElementId, Hsla, Window, div, point, prelude::*, px};
 
 use crate::{
     panel::CARD_RADIUS,
@@ -61,22 +58,10 @@ impl RenderOnce for Card {
     }
 }
 
-impl Styled for Card {
-    fn style(&mut self) -> &mut StyleRefinement {
-        self.div.style()
-    }
-}
-
 impl ParentElement for Card {
     fn extend(&mut self, elements: impl IntoIterator<Item = AnyElement>) {
         self.div.extend(elements);
     }
 }
 
-impl InteractiveElement for Card {
-    fn interactivity(&mut self) -> &mut Interactivity {
-        self.div.interactivity()
-    }
-}
-
-impl StatefulInteractiveElement for Card {}
+crate::forward_div!(Card);

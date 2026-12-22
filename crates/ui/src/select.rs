@@ -4,10 +4,7 @@
 //! 高度、底色、边框和悬停的底色由调用方接着写，好和各自旁边的输入框对齐，盖在组件自己的样式上面。挂进来的子元素
 //! （弹出的菜单、量位置的 canvas）画在箭头后面。
 
-use gpui::{
-    AnyElement, App, Div, ElementId, InteractiveElement, Interactivity, IntoElement, ParentElement, RenderOnce, Role,
-    SharedString, Stateful, StatefulInteractiveElement, StyleRefinement, Styled, Window, div, prelude::*, px, svg,
-};
+use gpui::{AnyElement, App, Div, ElementId, Role, SharedString, Stateful, Window, div, prelude::*, px, svg};
 
 use crate::{icons::CHEVRON_DOWN_ICON, theme::ActiveTheme as _};
 
@@ -68,16 +65,4 @@ impl ParentElement for SelectTrigger {
     }
 }
 
-impl Styled for SelectTrigger {
-    fn style(&mut self) -> &mut StyleRefinement {
-        self.div.style()
-    }
-}
-
-impl InteractiveElement for SelectTrigger {
-    fn interactivity(&mut self) -> &mut Interactivity {
-        self.div.interactivity()
-    }
-}
-
-impl StatefulInteractiveElement for SelectTrigger {}
+crate::forward_div!(SelectTrigger);

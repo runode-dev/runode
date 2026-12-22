@@ -281,31 +281,11 @@ internal object AgentStateSerializer : WireNameSerializer<AgentState>(
  */
 @Serializable(with = AgentKindSerializer::class)
 data class AgentKind(val label: String) {
-    /** 工作中的转圈：各帧和每帧的秒数。 */
-    data class Spinner(val frames: List<String>, val frameTime: Double)
-
     /**
      * 给人看的名字，要等于宿主的 `runode_types::agent::AgentKind::display_name`，否则同一个 agent 在手机和
      * 电脑上叫法不同；不认识的原样显示。
      */
     val displayName: String get() = displayNames[label] ?: label
-
-    /**
-     * 工作中的转圈各帧和每帧的秒数，要等于宿主的 `runode_types::agent::AgentKind::spinner`，否则手机和电脑上
-     * 转得不一样；没有专门动画的用盲文点阵转圈。
-     */
-    val spinner: Spinner
-        get() = when (label) {
-            "claude" -> Spinner(listOf("·", "✢", "✳", "✶", "✻", "✽", "✽", "✻", "✶", "✳", "✢", "·"), 0.12)
-            "codex" -> Spinner(listOf("•", "◦"), 0.6)
-            else -> Spinner(listOf("⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"), 0.08)
-        }
-
-    /**
-     * 转圈的颜色，要等于宿主的 `runode_types::agent::AgentKind::spinner_color`，否则手机和电脑上颜色不一样；
-     * 为空时沿用文字颜色。
-     */
-    val spinnerColor: Rgb? get() = if (label == "claude") Rgb(0xD7u, 0x77u, 0x57u) else null
 }
 
 private val displayNames = mapOf(

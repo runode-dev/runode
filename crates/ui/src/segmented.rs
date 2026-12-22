@@ -4,11 +4,7 @@
 //!
 //! 调用方接着写的样式盖在轨道自己的上面。
 
-use gpui::{
-    AnyElement, App, Context, Div, ElementId, InteractiveElement, Interactivity, IntoElement, ParentElement,
-    RenderOnce, Role, SharedString, Stateful, StatefulInteractiveElement, StyleRefinement, Styled, Window, div,
-    prelude::*, px,
-};
+use gpui::{AnyElement, App, Context, Div, ElementId, Role, SharedString, Stateful, Window, div, prelude::*, px};
 
 use crate::{
     a11y::Press as _,
@@ -109,16 +105,4 @@ impl RenderOnce for Segmented {
     }
 }
 
-impl Styled for Segmented {
-    fn style(&mut self) -> &mut StyleRefinement {
-        self.div.style()
-    }
-}
-
-impl InteractiveElement for Segmented {
-    fn interactivity(&mut self) -> &mut Interactivity {
-        self.div.interactivity()
-    }
-}
-
-impl StatefulInteractiveElement for Segmented {}
+crate::forward_div!(Segmented);

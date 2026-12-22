@@ -42,6 +42,7 @@ use crate::ui::{
     a11y::{Press, PressDown as _, StaticText},
     base_name,
     button::{Button, ButtonSize, ButtonVariant},
+    dialog::is_dismiss_key,
     font_size::{FontSize, scaled},
     icons::{CHECK_ICON, CHEVRON_RIGHT_ICON, CLOSE_ICON, FOLDER_ICON, PLUS_ICON},
     kbd::Kbd,
@@ -872,7 +873,7 @@ impl Render for Kanban {
             .track_focus(&self.focus)
             .on_action(cx.listener(Self::pick_place))
             .on_key_down(cx.listener(|_, event: &KeyDownEvent, _, cx| {
-                if event.keystroke.key == "escape" && !event.keystroke.modifiers.modified() {
+                if is_dismiss_key(&event.keystroke) {
                     cx.stop_propagation();
                     cx.emit(KanbanEvent::Close);
                 }

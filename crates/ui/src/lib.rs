@@ -6,7 +6,6 @@
 
 pub mod a11y;
 pub mod actions;
-pub mod avatar;
 pub mod badge;
 pub mod button;
 pub mod card;
@@ -47,6 +46,26 @@ use std::{
 
 use gpui::{App, Hsla, Image, ImageSource, MouseDownEvent, RenderImage, Window, rgb};
 use runode_types::color::Rgb;
+
+/// 部件把调用方写的样式和交互原样转给它的 `div` 字段。
+macro_rules! forward_div {
+    ($ty:ty) => {
+        impl gpui::Styled for $ty {
+            fn style(&mut self) -> &mut gpui::StyleRefinement {
+                self.div.style()
+            }
+        }
+
+        impl gpui::InteractiveElement for $ty {
+            fn interactivity(&mut self) -> &mut gpui::Interactivity {
+                self.div.interactivity()
+            }
+        }
+
+        impl gpui::StatefulInteractiveElement for $ty {}
+    };
+}
+pub(crate) use forward_div;
 
 /// 调色板里的颜色换成 GPUI 画图用的颜色。
 pub fn hsla(color: Rgb) -> Hsla {

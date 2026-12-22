@@ -3,699 +3,159 @@
   "agents": [
     {
       "display_name": "Pi",
-      "kind": "pi",
-      "spinner_color": null,
-      "spinner_frame_ms": 80,
-      "spinner_frames": [
-        "⠋",
-        "⠙",
-        "⠹",
-        "⠸",
-        "⠼",
-        "⠴",
-        "⠦",
-        "⠧",
-        "⠇",
-        "⠏"
-      ]
+      "kind": "pi"
     },
     {
       "display_name": "Claude Code",
-      "kind": "claude",
-      "spinner_color": 14120791,
-      "spinner_frame_ms": 120,
-      "spinner_frames": [
-        "·",
-        "✢",
-        "✳",
-        "✶",
-        "✻",
-        "✽",
-        "✽",
-        "✻",
-        "✶",
-        "✳",
-        "✢",
-        "·"
-      ]
+      "kind": "claude"
     },
     {
       "display_name": "Codex",
-      "kind": "codex",
-      "spinner_color": null,
-      "spinner_frame_ms": 600,
-      "spinner_frames": [
-        "•",
-        "◦"
-      ]
+      "kind": "codex"
     },
     {
       "display_name": "Gemini CLI",
-      "kind": "gemini",
-      "spinner_color": null,
-      "spinner_frame_ms": 80,
-      "spinner_frames": [
-        "⠋",
-        "⠙",
-        "⠹",
-        "⠸",
-        "⠼",
-        "⠴",
-        "⠦",
-        "⠧",
-        "⠇",
-        "⠏"
-      ]
+      "kind": "gemini"
     },
     {
       "display_name": "Cursor Agent",
-      "kind": "cursor",
-      "spinner_color": null,
-      "spinner_frame_ms": 80,
-      "spinner_frames": [
-        "⠋",
-        "⠙",
-        "⠹",
-        "⠸",
-        "⠼",
-        "⠴",
-        "⠦",
-        "⠧",
-        "⠇",
-        "⠏"
-      ]
+      "kind": "cursor"
     },
     {
       "display_name": "Devin",
-      "kind": "devin",
-      "spinner_color": null,
-      "spinner_frame_ms": 80,
-      "spinner_frames": [
-        "⠋",
-        "⠙",
-        "⠹",
-        "⠸",
-        "⠼",
-        "⠴",
-        "⠦",
-        "⠧",
-        "⠇",
-        "⠏"
-      ]
+      "kind": "devin"
     },
     {
       "display_name": "Antigravity",
-      "kind": "antigravity",
-      "spinner_color": null,
-      "spinner_frame_ms": 80,
-      "spinner_frames": [
-        "⠋",
-        "⠙",
-        "⠹",
-        "⠸",
-        "⠼",
-        "⠴",
-        "⠦",
-        "⠧",
-        "⠇",
-        "⠏"
-      ]
+      "kind": "antigravity"
     },
     {
       "display_name": "Cline",
-      "kind": "cline",
-      "spinner_color": null,
-      "spinner_frame_ms": 80,
-      "spinner_frames": [
-        "⠋",
-        "⠙",
-        "⠹",
-        "⠸",
-        "⠼",
-        "⠴",
-        "⠦",
-        "⠧",
-        "⠇",
-        "⠏"
-      ]
+      "kind": "cline"
     },
     {
       "display_name": "Oh My Pi",
-      "kind": "omp",
-      "spinner_color": null,
-      "spinner_frame_ms": 80,
-      "spinner_frames": [
-        "⠋",
-        "⠙",
-        "⠹",
-        "⠸",
-        "⠼",
-        "⠴",
-        "⠦",
-        "⠧",
-        "⠇",
-        "⠏"
-      ]
+      "kind": "omp"
     },
     {
       "display_name": "Mastra Code",
-      "kind": "mastracode",
-      "spinner_color": null,
-      "spinner_frame_ms": 80,
-      "spinner_frames": [
-        "⠋",
-        "⠙",
-        "⠹",
-        "⠸",
-        "⠼",
-        "⠴",
-        "⠦",
-        "⠧",
-        "⠇",
-        "⠏"
-      ]
+      "kind": "mastracode"
     },
     {
       "display_name": "OpenCode",
-      "kind": "open_code",
-      "spinner_color": null,
-      "spinner_frame_ms": 80,
-      "spinner_frames": [
-        "⠋",
-        "⠙",
-        "⠹",
-        "⠸",
-        "⠼",
-        "⠴",
-        "⠦",
-        "⠧",
-        "⠇",
-        "⠏"
-      ]
+      "kind": "open_code"
     },
     {
       "display_name": "GitHub Copilot",
-      "kind": "github_copilot",
-      "spinner_color": null,
-      "spinner_frame_ms": 80,
-      "spinner_frames": [
-        "⠋",
-        "⠙",
-        "⠹",
-        "⠸",
-        "⠼",
-        "⠴",
-        "⠦",
-        "⠧",
-        "⠇",
-        "⠏"
-      ]
+      "kind": "github_copilot"
     },
     {
       "display_name": "Kimi Code",
-      "kind": "kimi",
-      "spinner_color": null,
-      "spinner_frame_ms": 80,
-      "spinner_frames": [
-        "⠋",
-        "⠙",
-        "⠹",
-        "⠸",
-        "⠼",
-        "⠴",
-        "⠦",
-        "⠧",
-        "⠇",
-        "⠏"
-      ]
+      "kind": "kimi"
     },
     {
       "display_name": "Kiro",
-      "kind": "kiro",
-      "spinner_color": null,
-      "spinner_frame_ms": 80,
-      "spinner_frames": [
-        "⠋",
-        "⠙",
-        "⠹",
-        "⠸",
-        "⠼",
-        "⠴",
-        "⠦",
-        "⠧",
-        "⠇",
-        "⠏"
-      ]
+      "kind": "kiro"
     },
     {
       "display_name": "Droid",
-      "kind": "droid",
-      "spinner_color": null,
-      "spinner_frame_ms": 80,
-      "spinner_frames": [
-        "⠋",
-        "⠙",
-        "⠹",
-        "⠸",
-        "⠼",
-        "⠴",
-        "⠦",
-        "⠧",
-        "⠇",
-        "⠏"
-      ]
+      "kind": "droid"
     },
     {
       "display_name": "Amp",
-      "kind": "amp",
-      "spinner_color": null,
-      "spinner_frame_ms": 80,
-      "spinner_frames": [
-        "⠋",
-        "⠙",
-        "⠹",
-        "⠸",
-        "⠼",
-        "⠴",
-        "⠦",
-        "⠧",
-        "⠇",
-        "⠏"
-      ]
+      "kind": "amp"
     },
     {
       "display_name": "Grok",
-      "kind": "grok",
-      "spinner_color": null,
-      "spinner_frame_ms": 80,
-      "spinner_frames": [
-        "⠋",
-        "⠙",
-        "⠹",
-        "⠸",
-        "⠼",
-        "⠴",
-        "⠦",
-        "⠧",
-        "⠇",
-        "⠏"
-      ]
+      "kind": "grok"
     },
     {
       "display_name": "Hermes",
-      "kind": "hermes",
-      "spinner_color": null,
-      "spinner_frame_ms": 80,
-      "spinner_frames": [
-        "⠋",
-        "⠙",
-        "⠹",
-        "⠸",
-        "⠼",
-        "⠴",
-        "⠦",
-        "⠧",
-        "⠇",
-        "⠏"
-      ]
+      "kind": "hermes"
     },
     {
       "display_name": "Kilo Code",
-      "kind": "kilo",
-      "spinner_color": null,
-      "spinner_frame_ms": 80,
-      "spinner_frames": [
-        "⠋",
-        "⠙",
-        "⠹",
-        "⠸",
-        "⠼",
-        "⠴",
-        "⠦",
-        "⠧",
-        "⠇",
-        "⠏"
-      ]
+      "kind": "kilo"
     },
     {
       "display_name": "Qoder CLI",
-      "kind": "qodercli",
-      "spinner_color": null,
-      "spinner_frame_ms": 80,
-      "spinner_frames": [
-        "⠋",
-        "⠙",
-        "⠹",
-        "⠸",
-        "⠼",
-        "⠴",
-        "⠦",
-        "⠧",
-        "⠇",
-        "⠏"
-      ]
+      "kind": "qodercli"
     },
     {
       "display_name": "Qwen Code",
-      "kind": "qwen",
-      "spinner_color": null,
-      "spinner_frame_ms": 80,
-      "spinner_frames": [
-        "⠋",
-        "⠙",
-        "⠹",
-        "⠸",
-        "⠼",
-        "⠴",
-        "⠦",
-        "⠧",
-        "⠇",
-        "⠏"
-      ]
+      "kind": "qwen"
     },
     {
       "display_name": "Letta Code",
-      "kind": "letta",
-      "spinner_color": null,
-      "spinner_frame_ms": 80,
-      "spinner_frames": [
-        "⠋",
-        "⠙",
-        "⠹",
-        "⠸",
-        "⠼",
-        "⠴",
-        "⠦",
-        "⠧",
-        "⠇",
-        "⠏"
-      ]
+      "kind": "letta"
     },
     {
       "display_name": "Maki",
-      "kind": "maki",
-      "spinner_color": null,
-      "spinner_frame_ms": 80,
-      "spinner_frames": [
-        "⠋",
-        "⠙",
-        "⠹",
-        "⠸",
-        "⠼",
-        "⠴",
-        "⠦",
-        "⠧",
-        "⠇",
-        "⠏"
-      ]
+      "kind": "maki"
     },
     {
       "display_name": "Muse",
-      "kind": "muse",
-      "spinner_color": null,
-      "spinner_frame_ms": 80,
-      "spinner_frames": [
-        "⠋",
-        "⠙",
-        "⠹",
-        "⠸",
-        "⠼",
-        "⠴",
-        "⠦",
-        "⠧",
-        "⠇",
-        "⠏"
-      ]
+      "kind": "muse"
     },
     {
       "display_name": "Aider",
-      "kind": "aider",
-      "spinner_color": null,
-      "spinner_frame_ms": 80,
-      "spinner_frames": [
-        "⠋",
-        "⠙",
-        "⠹",
-        "⠸",
-        "⠼",
-        "⠴",
-        "⠦",
-        "⠧",
-        "⠇",
-        "⠏"
-      ]
+      "kind": "aider"
     },
     {
       "display_name": "Goose",
-      "kind": "goose",
-      "spinner_color": null,
-      "spinner_frame_ms": 80,
-      "spinner_frames": [
-        "⠋",
-        "⠙",
-        "⠹",
-        "⠸",
-        "⠼",
-        "⠴",
-        "⠦",
-        "⠧",
-        "⠇",
-        "⠏"
-      ]
+      "kind": "goose"
     },
     {
       "display_name": "Crush",
-      "kind": "crush",
-      "spinner_color": null,
-      "spinner_frame_ms": 80,
-      "spinner_frames": [
-        "⠋",
-        "⠙",
-        "⠹",
-        "⠸",
-        "⠼",
-        "⠴",
-        "⠦",
-        "⠧",
-        "⠇",
-        "⠏"
-      ]
+      "kind": "crush"
     },
     {
       "display_name": "Auggie",
-      "kind": "auggie",
-      "spinner_color": null,
-      "spinner_frame_ms": 80,
-      "spinner_frames": [
-        "⠋",
-        "⠙",
-        "⠹",
-        "⠸",
-        "⠼",
-        "⠴",
-        "⠦",
-        "⠧",
-        "⠇",
-        "⠏"
-      ]
+      "kind": "auggie"
     },
     {
       "display_name": "Continue",
-      "kind": "continue_cli",
-      "spinner_color": null,
-      "spinner_frame_ms": 80,
-      "spinner_frames": [
-        "⠋",
-        "⠙",
-        "⠹",
-        "⠸",
-        "⠼",
-        "⠴",
-        "⠦",
-        "⠧",
-        "⠇",
-        "⠏"
-      ]
+      "kind": "continue_cli"
     },
     {
       "display_name": "Junie",
-      "kind": "junie",
-      "spinner_color": null,
-      "spinner_frame_ms": 80,
-      "spinner_frames": [
-        "⠋",
-        "⠙",
-        "⠹",
-        "⠸",
-        "⠼",
-        "⠴",
-        "⠦",
-        "⠧",
-        "⠇",
-        "⠏"
-      ]
+      "kind": "junie"
     },
     {
       "display_name": "OpenHands",
-      "kind": "open_hands",
-      "spinner_color": null,
-      "spinner_frame_ms": 80,
-      "spinner_frames": [
-        "⠋",
-        "⠙",
-        "⠹",
-        "⠸",
-        "⠼",
-        "⠴",
-        "⠦",
-        "⠧",
-        "⠇",
-        "⠏"
-      ]
+      "kind": "open_hands"
     },
     {
       "display_name": "Trae Agent",
-      "kind": "trae",
-      "spinner_color": null,
-      "spinner_frame_ms": 80,
-      "spinner_frames": [
-        "⠋",
-        "⠙",
-        "⠹",
-        "⠸",
-        "⠼",
-        "⠴",
-        "⠦",
-        "⠧",
-        "⠇",
-        "⠏"
-      ]
+      "kind": "trae"
     },
     {
       "display_name": "CodeBuddy Code",
-      "kind": "code_buddy",
-      "spinner_color": null,
-      "spinner_frame_ms": 80,
-      "spinner_frames": [
-        "⠋",
-        "⠙",
-        "⠹",
-        "⠸",
-        "⠼",
-        "⠴",
-        "⠦",
-        "⠧",
-        "⠇",
-        "⠏"
-      ]
+      "kind": "code_buddy"
     },
     {
       "display_name": "iFlow CLI",
-      "kind": "iflow",
-      "spinner_color": null,
-      "spinner_frame_ms": 80,
-      "spinner_frames": [
-        "⠋",
-        "⠙",
-        "⠹",
-        "⠸",
-        "⠼",
-        "⠴",
-        "⠦",
-        "⠧",
-        "⠇",
-        "⠏"
-      ]
+      "kind": "iflow"
     },
     {
       "display_name": "Codebuff",
-      "kind": "codebuff",
-      "spinner_color": null,
-      "spinner_frame_ms": 80,
-      "spinner_frames": [
-        "⠋",
-        "⠙",
-        "⠹",
-        "⠸",
-        "⠼",
-        "⠴",
-        "⠦",
-        "⠧",
-        "⠇",
-        "⠏"
-      ]
+      "kind": "codebuff"
     },
     {
       "display_name": "Mistral Vibe",
-      "kind": "mistral_vibe",
-      "spinner_color": null,
-      "spinner_frame_ms": 80,
-      "spinner_frames": [
-        "⠋",
-        "⠙",
-        "⠹",
-        "⠸",
-        "⠼",
-        "⠴",
-        "⠦",
-        "⠧",
-        "⠇",
-        "⠏"
-      ]
+      "kind": "mistral_vibe"
     },
     {
       "display_name": "Jules",
-      "kind": "jules",
-      "spinner_color": null,
-      "spinner_frame_ms": 80,
-      "spinner_frames": [
-        "⠋",
-        "⠙",
-        "⠹",
-        "⠸",
-        "⠼",
-        "⠴",
-        "⠦",
-        "⠧",
-        "⠇",
-        "⠏"
-      ]
+      "kind": "jules"
     },
     {
       "display_name": "Plandex",
-      "kind": "plandex",
-      "spinner_color": null,
-      "spinner_frame_ms": 80,
-      "spinner_frames": [
-        "⠋",
-        "⠙",
-        "⠹",
-        "⠸",
-        "⠼",
-        "⠴",
-        "⠦",
-        "⠧",
-        "⠇",
-        "⠏"
-      ]
+      "kind": "plandex"
     },
     {
       "display_name": "Agent",
-      "kind": "other",
-      "spinner_color": null,
-      "spinner_frame_ms": 80,
-      "spinner_frames": [
-        "⠋",
-        "⠙",
-        "⠹",
-        "⠸",
-        "⠼",
-        "⠴",
-        "⠦",
-        "⠧",
-        "⠇",
-        "⠏"
-      ]
+      "kind": "other"
     }
   ],
   "messages": {

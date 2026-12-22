@@ -472,8 +472,7 @@ impl WindowView {
                 .icon(PENCIL_ICON)
                 .icon_size(12.)
                 .tooltip(tooltip(rename_label, None))
-                .opacity(0.)
-                .group_hover(group.clone(), |button| button.opacity(1.))
+                .reveal_on_hover(group.clone())
                 .on_press_down(cx, move |this, window, cx| this.start_rename_host(label.clone(), window, cx))
         });
         let toggle = {
@@ -593,9 +592,8 @@ impl WindowView {
                         .icon(PLUS_ICON)
                         .icon_size(12.)
                         .tooltip(tooltip(new_label, None))
-                        // 悬停在组头上才显出来，几个组头不一排排都是按钮；用透明度藏，辅助工具照样按得到。
-                        .opacity(0.)
-                        .group_hover(group.clone(), |button| button.opacity(1.))
+                        // 悬停在组头上才显出来，几个组头不一排排都是按钮。
+                        .reveal_on_hover(group.clone())
                         .on_press_down(cx, move |this, window, cx| this.new_workspace_on(new_on.clone(), window, cx)),
                 )
             })

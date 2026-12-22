@@ -174,7 +174,7 @@ pub(super) fn workspace_name(host: &HostId, dir: &Path) -> String {
         return "~".into();
     }
     if !host.is_local() {
-        return dir.file_name().map_or_else(|| dir.display().to_string(), |name| name.to_string_lossy().into_owned());
+        return crate::ui::base_name(dir);
     }
     let root =
         dir.ancestors().take_while(|d| Some(*d) != home.as_deref()).find(|d| d.join(".git").exists()).unwrap_or(dir);

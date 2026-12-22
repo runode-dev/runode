@@ -5,10 +5,7 @@
 //! 给了 `label` 时那段文字画在轨道右边，和轨道是同一个节点，点文字也算点开关。调用方接着写的样式盖在
 //! 组件自己的上面。
 
-use gpui::{
-    App, Div, ElementId, Hsla, InteractiveElement, Interactivity, IntoElement, ParentElement, RenderOnce, SharedString,
-    Stateful, StatefulInteractiveElement, StyleRefinement, Styled, Window, div, prelude::*, px,
-};
+use gpui::{App, Div, ElementId, Hsla, SharedString, Stateful, Window, div, prelude::*, px};
 
 use crate::theme::ActiveTheme as _;
 
@@ -67,16 +64,4 @@ impl RenderOnce for Switch {
     }
 }
 
-impl Styled for Switch {
-    fn style(&mut self) -> &mut StyleRefinement {
-        self.div.style()
-    }
-}
-
-impl InteractiveElement for Switch {
-    fn interactivity(&mut self) -> &mut Interactivity {
-        self.div.interactivity()
-    }
-}
-
-impl StatefulInteractiveElement for Switch {}
+crate::forward_div!(Switch);

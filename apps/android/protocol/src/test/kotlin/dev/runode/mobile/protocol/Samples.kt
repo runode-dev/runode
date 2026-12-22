@@ -37,7 +37,7 @@ object Samples {
         return ByteArray(text.length / 2) { text.substring(2 * it, 2 * it + 2).toInt(16).toByte() }
     }
 
-    /** `messages.json` 的整份内容：`messages` 按名字存着各条消息，`agents` 是各种 agent 的显示名和转圈。 */
+    /** `messages.json` 的整份内容：`messages` 按名字存着各条消息，`agents` 是各种 agent 的显示名。 */
     val messagesRoot: JsonObject by lazy { Json.parseToJsonElement(fixtures.resolve("messages.json").readText()).jsonObject }
 
     fun message(name: String): JsonElement =

@@ -5,9 +5,8 @@
 use std::cmp::Ordering;
 
 use gpui::{
-    AnyElement, App, Axis, BoxShadow, Div, ElementId, FontWeight, Hsla, InteractiveElement, Interactivity, IntoElement,
-    ParentElement, Pixels, RenderOnce, Role, SharedString, Stateful, StatefulInteractiveElement, StyleRefinement,
-    Styled, Window, div, point, prelude::*, px,
+    AnyElement, App, Axis, BoxShadow, Div, ElementId, FontWeight, Hsla, Pixels, Role, SharedString, Stateful,
+    StyleRefinement, Window, div, point, prelude::*, px,
 };
 
 use crate::{
@@ -97,19 +96,7 @@ impl RenderOnce for TabsList {
     }
 }
 
-impl Styled for TabsList {
-    fn style(&mut self) -> &mut StyleRefinement {
-        self.div.style()
-    }
-}
-
-impl InteractiveElement for TabsList {
-    fn interactivity(&mut self) -> &mut Interactivity {
-        self.div.interactivity()
-    }
-}
-
-impl StatefulInteractiveElement for TabsList {}
+crate::forward_div!(TabsList);
 
 /// `TabsList` 里的一段：报成 `Role::Tab`，名字是显示的文字，选没选写进 `aria_selected`。点了办什么、悬停
 /// 提示由调用方接着写（经 `a11y` 的 `Press` 或 `PressDown`，辅助工具才按得动）。
@@ -169,16 +156,4 @@ impl RenderOnce for TabsTrigger {
     }
 }
 
-impl Styled for TabsTrigger {
-    fn style(&mut self) -> &mut StyleRefinement {
-        self.div.style()
-    }
-}
-
-impl InteractiveElement for TabsTrigger {
-    fn interactivity(&mut self) -> &mut Interactivity {
-        self.div.interactivity()
-    }
-}
-
-impl StatefulInteractiveElement for TabsTrigger {}
+crate::forward_div!(TabsTrigger);

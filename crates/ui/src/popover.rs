@@ -3,10 +3,7 @@
 //!
 //! 只管外框：摆在哪（`anchored`、`deferred`）、role 和名字、焦点、点到外面就关，由调用方管。
 
-use gpui::{
-    AnyElement, App, Div, ElementId, InteractiveElement, Interactivity, IntoElement, ParentElement, RenderOnce,
-    Stateful, StatefulInteractiveElement, StyleRefinement, Styled, Window, div, prelude::*, px,
-};
+use gpui::{AnyElement, App, Div, ElementId, Stateful, Window, div, prelude::*, px};
 
 use crate::{font_size::FontSize, theme::ActiveTheme as _};
 
@@ -39,22 +36,10 @@ impl RenderOnce for Popover {
     }
 }
 
-impl Styled for Popover {
-    fn style(&mut self) -> &mut StyleRefinement {
-        self.div.style()
-    }
-}
-
 impl ParentElement for Popover {
     fn extend(&mut self, elements: impl IntoIterator<Item = AnyElement>) {
         self.div.extend(elements);
     }
 }
 
-impl InteractiveElement for Popover {
-    fn interactivity(&mut self) -> &mut Interactivity {
-        self.div.interactivity()
-    }
-}
-
-impl StatefulInteractiveElement for Popover {}
+crate::forward_div!(Popover);
