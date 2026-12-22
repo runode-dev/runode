@@ -40,7 +40,7 @@ use std::{
 
 use crate::i18n::action_for;
 use crate::ui::{
-    a11y::{Press, PressDown as _, StaticText, heading},
+    a11y::{A11yPress as _, Press, PressDown as _, StaticText, heading},
     base_name,
     button::{Button, ButtonSize, ButtonVariant},
     dialog::is_dismiss_key,
@@ -557,18 +557,33 @@ impl Kanban {
         .detach();
     }
 
-    /// 打开 `todo` 的终端的图标按钮；报给辅助工具的名字带上任务的标题，各张任务上的同一种按钮才分得清。
-    fn todo_open_button(todo: &Todo, cx: &mut Context<Self>) -> Button {
-        let label = rust_i18n::t!("kanban.open").into_owned();
+    /// `todo` 上的图标按钮，按下调 `f`；报给辅助工具的名字带上任务的标题，各张任务上的同一种按钮才分得清。
+    /// `shown` 为假时按钮看不见，只接辅助工具的按下：鼠标停在卡片上、却因为刚敲过键不算悬停时，点下去不能按到它。
+    fn todo_button(
+        (id, icon, label): (&'static str, &'static str, String),
+        todo: &Todo,
+        shown: bool,
+        cx: &mut Context<Self>,
+        f: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) -> Button {
         let name = action_for(&label, &todo.spec.title);
-        let todo = todo.clone();
-        icon_button("todo-open", TERMINAL_ICON, label)
-            .aria_label(name)
-            .on_press(cx, move |this, _, cx| this.open_todo(&todo, cx))
+        if shown {
+            return icon_button(id, icon, label).aria_label(name).on_press(cx, f);
+        }
+        Button::new(id, name).icon(icon).with_size(ButtonSize::Icon).on_a11y_press(cx.entity().downgrade(), f)
+    }
+
+    /// 打开 `todo` 的终端的图标按钮。
+    fn todo_open_button(todo: &Todo, shown: bool, cx: &mut Context<Self>) -> Button {
+        let label = rust_i18n::t!("kanban.open").into_owned();
+        let target = todo.clone();
+        Self::todo_button(("todo-open", TERMINAL_ICON, label), todo, shown, cx, move |this, _, cx| {
+            this.open_todo(&target, cx)
+        })
     }
 
     /// 把 `todo` 标为完成的图标按钮；完成了的是重新打开，图标换成撤回的箭头，和「标为完成」的勾分开。
-    fn todo_done_button(todo: &Todo, cx: &mut Context<Self>) -> Button {
+    fn todo_done_button(todo: &Todo, shown: bool, cx: &mut Context<Self>) -> Button {
         let done = todo.done_at.is_none();
         let (button_id, icon, label) = if done {
             ("todo-done", CHECK_ICON, rust_i18n::t!("kanban.finish"))
@@ -576,19 +591,18 @@ impl Kanban {
             ("todo-reopen", DISCARD_ICON, rust_i18n::t!("kanban.reopen"))
         };
         let id = todo.id.clone();
-        icon_button(button_id, icon, label.clone().into_owned())
-            .aria_label(action_for(&label, &todo.spec.title))
-            .on_press(cx, move |this, _, cx| this.finish_todo(id.clone(), done, cx))
+        Self::todo_button((button_id, icon, label.into_owned()), todo, shown, cx, move |this, _, cx| {
+            this.finish_todo(id.clone(), done, cx)
+        })
     }
 
     /// 删掉 `todo` 的图标按钮。
-    fn todo_remove_button(todo: &Todo, cx: &mut Context<Self>) -> Button {
+    fn todo_remove_button(todo: &Todo, shown: bool, cx: &mut Context<Self>) -> Button {
         let label = rust_i18n::t!("kanban.remove_todo").into_owned();
-        let name = action_for(&label, &todo.spec.title);
         let id = todo.id.clone();
-        icon_button("todo-remove", TRASH_ICON, label)
-            .aria_label(name)
-            .on_press(cx, move |this, window, cx| this.remove_todo(id.clone(), window, cx))
+        Self::todo_button(("todo-remove", TRASH_ICON, label), todo, shown, cx, move |this, window, cx| {
+            this.remove_todo(id.clone(), window, cx)
+        })
     }
 
     /// 顶上居中的提示条：开始任务时转着圈，宿主回话后说开始了没有。

@@ -296,10 +296,10 @@ impl Kanban {
         );
         let mut buttons: Vec<Button> = Vec::new();
         if todo.session.is_some() {
-            buttons.push(Self::todo_open_button(todo, cx));
+            buttons.push(Self::todo_open_button(todo, true, cx));
         }
-        buttons.push(Self::todo_done_button(todo, cx));
-        buttons.push(Self::todo_remove_button(todo, cx));
+        buttons.push(Self::todo_done_button(todo, true, cx));
+        buttons.push(Self::todo_remove_button(todo, true, cx));
         div()
             .id(named("todo-history-row", &todo.id))
             .role(Role::ListItem)

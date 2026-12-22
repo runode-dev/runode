@@ -255,7 +255,7 @@ impl Kanban {
             let width = (moving.from.map_or(to.size.width, |from| from.size.width), to.size.width);
             let text = self.card_text(todo, data, now, cx);
             let face = self
-                .card_face(todo, &text, data, named("todo-flight-agent", id), None, Vec::new(), cx)
+                .card_face(todo, &text, data, named("todo-flight-agent", id), None, false, Vec::new(), cx)
                 .absolute()
                 .shadow(card_shadow(None, true));
             let ease = ease_out_quint();
@@ -551,8 +551,8 @@ impl Kanban {
     }
 
     /// 卡片的样子，看板上的和飞着的共用：第一行是目录，右边是等了多久或完成在多久以前和编号，`corner` 浮在
-    /// 右上角；下面依次是标题、agent 的提问和回答的按钮、终端摘录、时限的进度、结果和排队的说法、分支和 PR；
-    /// 最后一行是 agent 怎么样了，`actions` 摆在右下角。`agent_id` 给 agent 标记用（它转圈要 id）。
+    /// 右上角，`corner_shown` 时才看得见；下面依次是标题、agent 的提问和回答的按钮、终端摘录、时限的进度、
+    /// 结果和排队的说法、分支和 PR；最后一行是 agent 怎么样了，`actions` 摆在右下角。`agent_id` 给 agent 标记用（它转圈要 id）。
     #[allow(clippy::too_many_arguments)]
     fn card_face(
         &self,
@@ -561,6 +561,7 @@ impl Kanban {
         data: &TodoData,
         agent_id: ElementId,
         corner: Option<Div>,
+        corner_shown: bool,
         actions: Vec<Button>,
         cx: &mut Context<Self>,
     ) -> Div {
@@ -605,16 +606,26 @@ impl Kanban {
             // 名字至少留这么宽：悬停时右上角多出几个按钮，`~` 这样的短名字照样整个露出来，长的露个开头。
             .child(div().min_w(scaled(20.)).truncate().child(text.place.clone()))
             .child(div().flex_1())
-            .when(text.in_review, |row| {
-                row.child(Badge::new(rust_i18n::t!("kanban.in_review").into_owned()).variant(BadgeVariant::Secondary))
-            })
-            .when_some(text.when.clone(), |row, (when, waiting)| {
-                row.child(div().flex_none().when(waiting, |when| when.text_color(warning_text)).child(when))
-            })
-            // 没有编号（0）时不写。
-            .when(todo.number > 0, |row| {
-                row.child(div().flex_none().text_color(muted).child(format!("#{}", todo.number)))
-            });
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    // 操作按钮盖在这一角，露出来时整块让位，字不被盖掉一半。
+                    .when(corner_shown, |side| side.invisible())
+                    .when(text.in_review, |side| {
+                        let label = rust_i18n::t!("kanban.in_review").into_owned();
+                        side.child(Badge::new(label).variant(BadgeVariant::Secondary))
+                    })
+                    .when_some(text.when.clone(), |side, (when, waiting)| {
+                        side.child(div().when(waiting, |when| when.text_color(warning_text)).child(when))
+                    })
+                    // 没有编号（0）时不写。
+                    .when(todo.number > 0, |side| {
+                        side.child(div().text_color(muted).child(format!("#{}", todo.number)))
+                    }),
+            );
         // 分支和 PR 一行：分支放不下时截断，PR 的说法最多占一大半，分支至少露个开头。
         let branch = todo.branch.clone().map(|branch| {
             div()
@@ -741,7 +752,7 @@ impl Kanban {
             .when(!actions.is_empty(), |row| {
                 row.child(div().ml_auto().flex().items_center().gap(px(6.)).children(actions))
             });
-        // 悬停时的操作按钮浮在右上角、盖住编号和目录名，不占顶上那一行：窄列里三五个按钮排进去会把卡片撑破。
+        // 悬停时的操作按钮浮在右上角，不占顶上那一行：窄列里三五个按钮排进去会把卡片撑破。
         let corner = corner.map(|corner| {
             corner
                 .absolute()
@@ -751,6 +762,8 @@ impl Kanban {
                 .rounded(px(6.))
                 .bg(bg)
                 .shadow(card_shadow(None, false))
+                // 只给辅助工具用时不露出来，它的节点照样报。
+                .when(!corner_shown, |corner| corner.opacity(0.))
         });
         div()
             .relative()
@@ -835,8 +848,8 @@ impl Kanban {
             DraggedTodo { id: todo.id.clone(), from: column, ix, drops, title: todo.spec.title.clone().into() };
         let id = todo.id.clone();
         let open_session = todo.session.filter(|_| session.is_some());
-        // 这一列最该做的事是右下角的按钮，别的收在右上角，鼠标移到卡片上（或者辅助工具开着）才露出来；右下角已经
-        // 能打开终端、标为完成时右上角不再放。
+        // 这一列最该做的事是右下角的按钮，别的收在右上角，鼠标移到卡片上才露出来，辅助工具开着时也画、但看不见；
+        // 右下角已经能打开终端、标为完成时右上角不再放。
         let mut actions: Vec<Button> = Vec::new();
         let (mut opens, mut finishes) = (false, false);
         // 辅助工具读到的按钮名带上卡片的标题，各张卡片上的同一种按钮才分得清。
@@ -906,41 +919,37 @@ impl Kanban {
                 None => {}
             }
         }
-        let shown = a11y || self.hovered.as_ref() == Some(&todo.id);
+        let hovered = self.hovered.as_ref() == Some(&todo.id);
         let mut buttons: Vec<Button> = Vec::new();
-        if shown {
+        if a11y || hovered {
             if todo.session.is_some() && !opens {
-                buttons.push(Self::todo_open_button(todo, cx));
+                buttons.push(Self::todo_open_button(todo, hovered, cx));
             }
             if todo.worktree_dir.is_some() && todo.branch.is_some() && !self.pulls.contains_key(&todo.id) {
                 let creating = self.creating_pulls.contains(&todo.id);
-                let todo = todo.clone();
-                let label = rust_i18n::t!("kanban.create_pr").into_owned();
+                let target = todo.clone();
+                let button = ("todo-create-pr", GIT_ICON, rust_i18n::t!("kanban.create_pr").into_owned());
                 buttons.push(
-                    icon_button("todo-create-pr", GIT_ICON, label.clone())
-                        .aria_label(action_for(&label, title))
-                        .disabled(creating)
-                        .on_press(cx, move |this, _, cx| this.create_pull_request(&todo, cx)),
+                    Self::todo_button(button, todo, hovered, cx, move |this, _, cx| {
+                        this.create_pull_request(&target, cx)
+                    })
+                    .disabled(creating),
                 );
             }
             if !finishes {
-                buttons.push(Self::todo_done_button(todo, cx));
+                buttons.push(Self::todo_done_button(todo, hovered, cx));
             }
             {
-                let todo = todo.clone();
-                let label = rust_i18n::t!("kanban.edit").into_owned();
-                buttons.push(
-                    icon_button("todo-edit", PENCIL_ICON, label.clone())
-                        .aria_label(action_for(&label, title))
-                        .on_press(cx, move |this, window, cx| {
-                            this.open_dialog(false, Some(Editing::Todo(todo.clone())), window, cx)
-                        }),
-                );
+                let target = todo.clone();
+                let button = ("todo-edit", PENCIL_ICON, rust_i18n::t!("kanban.edit").into_owned());
+                buttons.push(Self::todo_button(button, todo, hovered, cx, move |this, window, cx| {
+                    this.open_dialog(false, Some(Editing::Todo(target.clone())), window, cx)
+                }));
             }
-            buttons.push(Self::todo_remove_button(todo, cx));
+            buttons.push(Self::todo_remove_button(todo, hovered, cx));
         }
         let corner = (!buttons.is_empty()).then(|| div().flex().gap(px(2.)).children(buttons));
-        let face = self.card_face(todo, &text, data, named("todo-agent", &todo.id), corner, actions, cx);
+        let face = self.card_face(todo, &text, data, named("todo-agent", &todo.id), corner, hovered, actions, cx);
         let geometry = self.geometry.clone();
         let (up_id, down_id, hover_id, bounds_id) = (id.clone(), id.clone(), id.clone(), id);
         let card = face

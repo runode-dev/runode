@@ -531,6 +531,7 @@ impl WindowView {
             // 上面只写着「开启」「关闭」，不说是什么开关。
             .status_item("status-sleep", StatusPopover::Sleep, Some(rust_i18n::t!("status.sleep_title").into()), cx)
             .aria_description(format!("{} {sleep_state}", sleep_label(sleep)))
+            .child(svg().flex_none().path(COFFEE_ICON).size(px(12.)).text_color(cx.theme().muted_foreground))
             .child(sleep_label(sleep))
             .children(dot);
         // 还没量到内存（刚启动、头一次采样没回来）时写一道横线，不写 0。

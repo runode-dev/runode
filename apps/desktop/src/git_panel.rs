@@ -900,7 +900,7 @@ impl GitPanel {
             .child(div().flex().gap(px(6.)).children(push).child(undo))
     }
 
-    /// 提交说明：小标题和右边让 AI 起草的「重新生成」，说明框，框里还是 AI 写的那段（`drafted`）时下面说一句是
+    /// 提交说明：小标题和右边让 AI 起草的按钮，说明框，框里还是 AI 写的那段（`drafted`）时下面说一句是
     /// 起的草；最下面是提交按钮和旁边弹出更多提交方式的箭头。没有改动时提交按钮换成同步或者发布分支。
     fn render_commit_form(
         &self,
@@ -958,7 +958,9 @@ impl GitPanel {
         });
         // 让 AI 起草说明：有改动、仓库没在忙时才能点，写的时候提交按钮写着在生成。
         let can_write = dirty && !busy;
-        let regenerate = Button::new(repo_id("git-regenerate", &repo.root), rust_i18n::t!("git.regenerate"))
+        let write_label =
+            if has_message { rust_i18n::t!("git.regenerate") } else { rust_i18n::t!("git.ai_message.generate") };
+        let regenerate = Button::new(repo_id("git-regenerate", &repo.root), write_label)
             .icon(SPARKLE_ICON)
             .icon_size(12.)
             .variant(ButtonVariant::Ghost)
