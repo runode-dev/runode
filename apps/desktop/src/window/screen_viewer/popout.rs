@@ -50,6 +50,7 @@ pub(super) fn open(
     };
     let opened = cx.open_window(options, |window, cx| {
         cx.new(|cx| {
+            titlebar::keep_traffic_lights(window, cx);
             let events =
                 cx.subscribe_in(&viewer, window, |this: &mut ScreenWindow, _, event, window, cx| match event {
                     ScreenViewerEvent::Close => window.remove_window(),

@@ -66,6 +66,7 @@ pub(super) fn open(
     };
     let opened = cx.open_window(options, |window, cx| {
         cx.new(|cx| {
+            titlebar::keep_traffic_lights(window, cx);
             view.update(cx, |view, cx| view.attach_window(window, cx));
             window.focus(&view.focus_handle(cx), cx);
             // 关窗口就是放回主窗口：主窗口放回去以后不再把它算作单独窗口里的，下面的订阅收到就不会再关一次。

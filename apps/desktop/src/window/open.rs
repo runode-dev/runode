@@ -2,7 +2,13 @@
 
 use gpui::{App, AppContext as _, Bounds, Window, WindowBounds, WindowOptions, px, size};
 
-use super::{WindowView, persist::format::SavedWindow, should_close, titlebar::window_decorations, titlebar_options};
+use super::{
+    WindowView,
+    persist::format::SavedWindow,
+    should_close,
+    titlebar::{keep_traffic_lights, window_decorations},
+    titlebar_options,
+};
 use crate::prespawn::Prespawned;
 
 /// 新窗口的默认选项：屏幕居中的默认大小。
@@ -43,9 +49,12 @@ pub(crate) fn open_window_with(
     let opened = cx.open_window(options, |window, cx| {
         window.on_window_should_close(cx, should_close);
         disable_display_sync(window);
-        cx.new(|cx| match saved {
-            Some(saved) => WindowView::restore(saved, shell, window, cx),
-            None => WindowView::new(shell, window, cx),
+        cx.new(|cx| {
+            keep_traffic_lights(window, cx);
+            match saved {
+                Some(saved) => WindowView::restore(saved, shell, window, cx),
+                None => WindowView::new(shell, window, cx),
+            }
         })
     });
     if let Err(err) = opened {

@@ -82,6 +82,57 @@ pub fn titlebar_options() -> TitlebarOptions {
     }
 }
 
+/// 让窗口的红绿灯一直待在 `titlebar_options` 定的位置，到视图 `V` 释放为止。别的程序单独采集这个窗口（开会时共享它、只录
+/// 它）时，开始和结束 AppKit 都重排标题栏，把红绿灯摆回系统默认的位置；GPUI 只在改标题、改尺寸这些经它手的变化以后补。
+#[cfg(target_os = "macos")]
+pub(super) fn keep_traffic_lights<V: 'static>(window: &Window, cx: &mut Context<V>) {
+    use std::ptr::NonNull;
+
+    use block2::RcBlock;
+    use futures::{StreamExt as _, channel::mpsc::unbounded};
+    use objc2_app_kit::{NSViewFrameDidChangeNotification, NSWindowButton};
+    use objc2_foundation::{NSNotification, NSNotificationCenter};
+
+    let Some(origin) = titlebar_options().traffic_light_position else { return };
+    let close = super::ns_window(window).and_then(|window| window.standardWindowButton(NSWindowButton::CloseButton));
+    // SAFETY: 在主线程上读 AppKit 的视图。
+    let Some(container) = close.and_then(|close| unsafe { close.superview()?.superview() }) else { return };
+    // GPUI 摆红绿灯时把标题栏的容器改成这么高，AppKit 重排时先把它改回系统默认的。
+    let height = container.frame().size.height;
+
+    let (changed, mut changes) = unbounded();
+    let block = RcBlock::new(move |_: NonNull<NSNotification>| {
+        changed.unbounded_send(()).ok();
+    });
+    let center = NSNotificationCenter::defaultCenter();
+    // SAFETY: 通知名是 AppKit 导出的常量；块只往通道里发，在哪个线程上跑都行。
+    let observer = unsafe {
+        center.addObserverForName_object_queue_usingBlock(
+            Some(NSViewFrameDidChangeNotification),
+            Some(&container),
+            None,
+            &block,
+        )
+    };
+    // SAFETY: `observer` 是同一个通知中心的 `addObserverForName:object:queue:usingBlock:` 交回的。
+    cx.on_release(move |_, _| unsafe { center.removeObserver(observer.as_ref()) }).detach();
+
+    // 通知发出时 AppKit 还没排完，到主线程的下一轮再摆。
+    cx.spawn_in(window, async move |_, cx| {
+        while changes.next().await.is_some() {
+            let _ = cx.update(|window, _| {
+                if container.frame().size.height != height {
+                    window.set_traffic_light_position(origin);
+                }
+            });
+        }
+    })
+    .detach();
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(super) fn keep_traffic_lights<V: 'static>(_: &Window, _: &mut Context<V>) {}
+
 /// Linux 上窗口要客户端装饰：标签栏顶到窗口最上面，窗口按钮和四边改尺寸的一圈由 app 自己画，和 Windows
 /// 上一样，不用合成器画的标题栏。合成器不肯时 GPUI 照旧给服务端装饰，实际的看 `Window::window_decorations`。
 pub fn window_decorations() -> Option<WindowDecorations> {
