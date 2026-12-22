@@ -1955,6 +1955,7 @@ onboarding:
   not_bound: "未绑定"
   start: "开始使用 Runode"
 a11y:
+  show_menu: "显示菜单"
   context_menu: "右键菜单"
   action_for: "%{action}：%{title}"
   separator: "，"

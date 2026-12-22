@@ -55,8 +55,8 @@ use std::{cell::RefCell, collections::HashMap, path::PathBuf, rc::Rc, time::Inst
 use futures::future::Shared;
 use gpui::{
     Action, AnyElement, App, Context, Div, Empty, Entity, EntityId, ExternalPaths, FocusHandle, Focusable,
-    KeyDownEvent, MouseButton, Render, Role, ScrollHandle, SharedString, Stateful, StyleRefinement, Subscription, Task,
-    Window, WindowBounds, WindowControlArea, actions, div, prelude::*, px,
+    KeyDownEvent, MouseButton, Pixels, Point, Render, Role, ScrollHandle, SharedString, Stateful, StyleRefinement,
+    Subscription, Task, Window, WindowBounds, WindowControlArea, actions, div, prelude::*, px,
 };
 use runode_config::WindowStyle;
 use runode_types::{
@@ -103,7 +103,7 @@ pub use tasks::{RunTaskKey, TaskKeys};
 pub use titlebar::titlebar_options;
 
 use crate::host_client::hosts::HostId;
-use crate::ui::a11y::{Hide, PressDown};
+use crate::ui::a11y::{A11yPress as _, Hide, PressDown};
 // 关标签、关分屏和放大分屏这几个动作在 `runode_ui::actions`，焦点在预览栏里时由预览栏接住；
 // 标题栏的高度、拖动窗口和标签的关闭按钮也在 `runode_ui`。
 use crate::WorkspaceId;
@@ -116,7 +116,7 @@ pub(crate) use crate::ui::panel::TITLEBAR_HEIGHT;
 use crate::ui::{
     dialog::is_dismiss_key,
     drag_window, inline_edit,
-    menu::{Menu, MenuHost},
+    menu::{Menu, MenuAnchors, MenuHost},
     panel::{DIVIDER_GRAB_WIDTH, PANE_HEADER_HEIGHT},
     tabs::TAB_CLOSE_SIZE,
     theme::{ActiveTheme as _, Theme, ansi_colors},
@@ -798,6 +798,30 @@ impl WindowView {
     ) {
         self.open_dropdown(items, target, select_after, cx);
         self.dropdown = under;
+    }
+
+    /// `title` 那一行、那个标签的右键菜单给辅助工具开的按钮，`open` 在给它的位置弹出菜单。AccessKit 不把系统的
+    /// 「显示菜单」动作交给界面，右键又只有鼠标按得到，所以另摆一个节点。不画东西，也不接鼠标；只占父元素
+    /// 最底下一条，辅助工具按位置查时查到的仍是父元素。
+    fn context_menu_button(
+        title: &str,
+        cx: &mut Context<Self>,
+        open: impl Fn(&mut Self, Point<Pixels>, &mut Window, &mut Context<Self>) + 'static,
+    ) -> Stateful<Div> {
+        let anchor = MenuAnchors::default();
+        div()
+            .id("context-menu")
+            .role(Role::Button)
+            .aria_label(crate::i18n::action_for(&rust_i18n::t!("a11y.show_menu"), title))
+            .absolute()
+            .bottom_0()
+            .left_0()
+            .w_full()
+            .h(px(1.))
+            .child(anchor.track("row"))
+            .on_a11y_press(cx.entity().downgrade(), move |this, window, cx| {
+                open(this, anchor.below("row", window), window, cx);
+            })
     }
 }
 

@@ -799,6 +799,9 @@ impl WindowView {
             .left_0()
             .size_full()
         });
+        let show_menu = Self::context_menu_button(&workspace.name, cx, move |this, position, window, cx| {
+            this.open_workspace_menu(id, position, window, cx);
+        });
         // 悬停时露出的按钮盖在右边那格上，那格至少要有它们那么宽，才不盖到名字。
         let buttons_width = if new_worktree.is_some() { 2. * TAB_CLOSE_SIZE + 2. } else { TAB_CLOSE_SIZE };
         div()
@@ -888,6 +891,7 @@ impl WindowView {
             // 右键菜单从指针处弹出，指针还停在行上，提示会盖住菜单的第一项。
             .when_some(dir.filter(|_| self.menu().is_none()), |row, dir| row.tooltip(tooltip(dir, None)))
             .children(reveal)
+            .child(show_menu)
             .child(status)
             .child(div().flex_1().min_w_0().child(name))
             .child(

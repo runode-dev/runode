@@ -419,6 +419,9 @@ impl WindowView {
         let attention_mark = attention.then(|| {
             status_mark(SharedString::from(format!("{key}-attention")), MarkKind::Waiting { blink: false }, 10., cx)
         });
+        let show_menu = Self::context_menu_button(&name, cx, move |this, position, _, cx| {
+            this.open_project_menu(first, position, cx)
+        });
         div()
             .id(key)
             .role(Role::Button)
@@ -452,6 +455,7 @@ impl WindowView {
                     this.open_project_menu(first, event.position, cx);
                 }),
             )
+            .child(show_menu)
             .child(
                 svg()
                     .path(if collapsed { CHEVRON_RIGHT_ICON } else { CHEVRON_DOWN_ICON })

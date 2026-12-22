@@ -378,6 +378,9 @@ impl WindowView {
             .tooltip(close_tooltip)
             .on_press_down(cx, move |this, window, cx| this.close_tab_by_id(id, window, cx));
         let view = cx.entity().downgrade();
+        let show_menu = Self::context_menu_button(&a11y_label, cx, move |this, position, window, cx| {
+            this.open_tab_menu(id, position, window, cx);
+        });
         div()
             .id(("tab", id))
             .role(Role::Tab)
@@ -456,6 +459,7 @@ impl WindowView {
             .on_drop(cx.listener(move |this, dragged: &DraggedPane, window, cx| {
                 this.drop_pane_on_tab(dragged.pane, id, window, cx);
             }))
+            .child(show_menu)
             .map(|el| match label {
                 Some((name, _)) => {
                     // 卡片样式：状态标记（不是 agent 时是提示符）、靠左的名字（放不下时末尾渐隐），悬停时
@@ -567,6 +571,9 @@ impl WindowView {
             .flatten();
         let dragged = DraggedFileTab { ix, name: tab.name.clone(), width };
         let view = cx.entity().downgrade();
+        let show_menu = Self::context_menu_button(&tab.name, cx, move |this, position, window, cx| {
+            this.open_file_tab_menu(ix, position, window, cx);
+        });
         div()
             .id(SharedString::from(format!("file-tab:{}", tab.key)))
             .role(Role::Tab)
@@ -590,6 +597,7 @@ impl WindowView {
             .px(px(8.))
             .gap(px(5.))
             .map(|el| if active { el.bg(active_bg) } else { el.hover(|el| el.bg(hover_bg)) })
+            .child(show_menu)
             .child(div().flex_none().flex().when(!active, |icon| icon.opacity(0.6)).child(icon))
             .child(
                 div()
