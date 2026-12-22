@@ -11,6 +11,7 @@
         /// 选好的目录和填的名字（可能是空串）。
         let onChoose: (_ dir: String, _ name: String) -> Void
         @Environment(\.themeColors) private var colors
+        @Environment(\.verticalSizeClass) private var verticalSizeClass
         @State private var name = ""
 
         var body: some View {
@@ -105,11 +106,12 @@
                         }
                         .toggleStyle(.button)
                     }
-                    ToolbarItem(placement: .bottomBar) {
+                    // 横着拿手机时只看得到几行，浮在底下的按钮会压住其中一行，放到右上角。
+                    ToolbarItem(placement: verticalSizeClass == .compact ? .confirmationAction : .bottomBar) {
                         Button {
                             if picker.canChoose, let path = picker.path { onChoose(path, name) }
                         } label: {
-                            Text("在这里新建").frame(maxWidth: .infinity)
+                            Text("在这里新建").frame(maxWidth: verticalSizeClass == .compact ? nil : .infinity)
                         }
                         .prominentButtonStyle()
                         .disabled(!picker.canChoose)
