@@ -330,7 +330,8 @@ first line in imperative mood, at most 72 characters, with no trailing period.
 - Optional body: blank line, then short wrapped bullet points or prose explaining WHY.
 - Capture the primary user-visible or developer-visible change.
 - Use only the changes below as context.
-- Do not include \"Co-authored-by\" or other git trailers.
+- Leave out trailers such as Co-authored-by, Fixes or Verified, even if the recent messages have them: the \
+changes below do not show whether they are true.
 
 Branch: {branch}
 
