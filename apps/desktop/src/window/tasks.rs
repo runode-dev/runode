@@ -478,29 +478,46 @@ impl WindowView {
         self.replace_menu_items(items, cx);
     }
 
-    /// 命令菜单里自己加的命令行尾按了删除：先从菜单里拿掉，菜单开着不关，再在后台改文件，改完重列；
-    /// 改不了时记日志，重列后它又回来。绑在它名字上的快捷键一起去掉。
-    pub(super) fn delete_task(&mut self, action: &DeleteTask, _: &mut Window, cx: &mut Context<Self>) {
+    /// 命令菜单里自己加的命令行尾按了删除：先问一句，答应了在后台改文件，改完重列，改不了时弹框说原因。
+    /// 绑在它名字上的快捷键一起去掉。
+    pub(super) fn delete_task(&mut self, action: &DeleteTask, window: &mut Window, cx: &mut Context<Self>) {
         let dir = self.project_dir(cx);
-        let project = &mut self.workspace_mut().project;
-        let sources = project.tasks.iter_mut().flat_map(|(_, sources)| sources.iter_mut());
-        for source in sources.filter(|source| is_custom(source) && source.project == action.project) {
-            source.tasks.retain(|task| task.name != action.name);
-        }
-        let (items, _) = self.tasks_menu_items(cx);
-        self.replace_menu_items(items, cx);
         let id = self.workspace().id;
         let DeleteTask { project, name } = action.clone();
-        let job = cx.background_spawn(async move {
-            let file = Dirs::from_env().tasks_file().ok_or("no home directory")?;
-            runode_tasks::file::write_task(&file, &dir, (project.as_deref(), &name), None, Keys::Keep, &custom::RULES)
-        });
-        cx.spawn(async move |this, cx| {
+        let detail = if project.is_some() {
+            rust_i18n::t!("tasks.delete_detail")
+        } else {
+            rust_i18n::t!("tasks.delete_global_detail")
+        };
+        let answer = crate::prompt::show(
+            window,
+            gpui::PromptLevel::Warning,
+            &rust_i18n::t!("tasks.delete_title", name = name),
+            Some(&detail),
+            &[
+                gpui::PromptButton::new(rust_i18n::t!("tasks.delete_confirm")),
+                gpui::PromptButton::cancel(rust_i18n::t!("tasks.cancel")),
+            ],
+            cx,
+        );
+        let failed = rust_i18n::t!("tasks.delete_failed", name = name);
+        cx.spawn_in(window, async move |this, cx| {
+            if answer.await != Ok(0) {
+                return;
+            }
+            let job = cx.background_spawn(async move {
+                let file = Dirs::from_env().tasks_file().ok_or("no home directory")?;
+                let old = (project.as_deref(), name.as_str());
+                runode_tasks::file::write_task(&file, &dir, old, None, Keys::Keep, &custom::RULES)
+            });
             let deleted = job.await;
-            this.update(cx, |this, cx| {
+            this.update_in(cx, |this, window, cx| {
                 match deleted {
                     Ok(()) => crate::config::reload(cx),
-                    Err(err) => tracing::warn!("could not delete the task: {err}"),
+                    Err(err) => {
+                        let ok = rust_i18n::t!("tasks.ok");
+                        crate::prompt::tell(window, gpui::PromptLevel::Warning, &failed, &err, ok, cx);
+                    }
                 }
                 if let Some(workspace) = this.workspaces.iter_mut().find(|workspace| workspace.id == id) {
                     workspace.project.tasks_stale = true;
@@ -567,7 +584,6 @@ impl WindowView {
                     let bind_button = MenuButton {
                         icon: KEYBOARD_ICON,
                         tooltip: rust_i18n::t!("tasks.bind", key = crate::keybinds::secondary_text("k")).into(),
-                        keep_open: false,
                         secondary_key: Some("k"),
                     };
                     return Some(item.with_button(bind_button, Box::new(bind)));
@@ -582,13 +598,11 @@ impl WindowView {
                 let edit_button = MenuButton {
                     icon: PENCIL_ICON,
                     tooltip: rust_i18n::t!("tasks.edit", key = crate::keybinds::secondary_text("e")).into(),
-                    keep_open: false,
                     secondary_key: Some("e"),
                 };
                 let delete_button = MenuButton {
                     icon: TRASH_ICON,
                     tooltip: rust_i18n::t!("tasks.delete", key = crate::keybinds::secondary_text("backspace")).into(),
-                    keep_open: true,
                     secondary_key: Some("backspace"),
                 };
                 Some(item.with_button(edit_button, Box::new(edit)).with_button(delete_button, Box::new(delete)))

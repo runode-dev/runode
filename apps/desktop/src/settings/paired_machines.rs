@@ -3,8 +3,7 @@
 
 use crate::ui::theme::Theme;
 use gpui::{
-    AppContext as _, Context, Div, Entity, Focusable as _, PromptButton, PromptLevel, Role, Subscription, Window, div,
-    prelude::*, px, svg,
+    AppContext as _, Context, Div, Entity, Focusable as _, Role, Subscription, Window, div, prelude::*, px, svg,
 };
 use runode_remote::client::PairedMachine;
 
@@ -79,7 +78,7 @@ impl SettingsView {
         let forget = if in_use {
             blocked(forget, rust_i18n::t!("paired.in_use").into_owned())
         } else {
-            forget.on_press(cx, move |_, window, cx| confirm_forget(id.clone(), window, cx))
+            forget.on_press(cx, move |this, window, cx| this.confirm_forget(id.clone(), window, cx))
         };
         let name = match renaming {
             Some(renaming) => Input::new(&renaming.field).w(px(240.)).into_any_element(),
@@ -134,20 +133,4 @@ impl SettingsView {
             cx.notify();
         }
     }
-}
-
-/// 解除配对前问一句：解除后两边都忘掉对方，要到那台电脑上重新复制配对链接才能再配。
-fn confirm_forget(host: HostId, window: &mut Window, cx: &mut Context<SettingsView>) {
-    let name = remote_hosts::display_name(&host, cx);
-    let title = rust_i18n::t!("paired.forget_confirm_title", host = name);
-    let detail = rust_i18n::t!("paired.forget_confirm_detail", host = name);
-    let answers =
-        [PromptButton::new(rust_i18n::t!("paired.forget")), PromptButton::cancel(rust_i18n::t!("machine.cancel"))];
-    let answer = crate::prompt::show(window, PromptLevel::Warning, &title, Some(&detail), &answers, cx);
-    cx.spawn(async move |_, cx| {
-        if answer.await == Ok(0) {
-            cx.update(|cx| remote_hosts::forget(&host, cx));
-        }
-    })
-    .detach();
 }

@@ -400,6 +400,12 @@ tasks:
   edit_title: "Edit Task"
   update: "Save"
   delete: "Delete Task (%{key})"
+  delete_title: "Delete the task “%{name}”?"
+  delete_detail: "Any shortcut set for it is deleted too. This can't be undone."
+  delete_global_detail: "It goes away in every directory, and any shortcut set for it is deleted too. This can't be undone."
+  delete_confirm: "Delete"
+  delete_failed: "Couldn't delete the task “%{name}”"
+  ok: "OK"
   add_title: "Add Task"
   name: "Name"
   name_placeholder: "e.g. dev; defaults to the command"
@@ -1001,6 +1007,8 @@ settings:
     connect: Connect
     disconnect: Disconnect
     forget: Forget
+    forget_title: "Forget %{host}?"
+    forget_detail: This closes the connection, if there is one, and stops the ports forwarded from it. To use it again, add it again.
     named: "%{action} %{host}"
     in_use: Workspaces or terminals are still on this host. Close them first to forget it.
     mismatch: "Connected. The host runs another build of Runode (%{build})."

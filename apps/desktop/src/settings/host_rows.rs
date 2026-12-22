@@ -1,6 +1,9 @@
-//! 「SSH 主机」和「配对的电脑」两份列表共用的部分：列表和行的外框、行里的按钮、状态那一行的文字。
+//! 「SSH 主机」和「配对的电脑」两份列表共用的部分：列表和行的外框、行里的按钮、状态那一行的文字、忘掉主机前的
+//! 确认框。
 
-use gpui::{AnyElement, Context, Div, SharedString, Stateful, Svg, div, prelude::*, px};
+use gpui::{
+    AnyElement, Context, Div, PromptButton, PromptLevel, SharedString, Stateful, Svg, Window, div, prelude::*, px,
+};
 
 use super::{SettingsView, controls::Press as _};
 use crate::{
@@ -112,6 +115,41 @@ pub(super) fn connection_buttons(
 pub(super) fn blocked(button: Button, why: String) -> Button {
     // 悬停提示辅助工具读不到，原因另写进说明。
     button.disabled(true).aria_description(why.clone()).tooltip(tooltip(why, None))
+}
+
+impl SettingsView {
+    /// 忘掉主机 `host` 前问一句。配对的电脑是解除配对：两边都忘掉对方，要到那台电脑上重新复制配对链接才能再配。
+    pub(super) fn confirm_forget(&self, host: HostId, window: &mut Window, cx: &mut Context<Self>) {
+        let name = remote_hosts::display_name(&host, cx);
+        let (title, detail, forget) = if matches!(host, HostId::Paired(_)) {
+            (
+                rust_i18n::t!("paired.forget_confirm_title", host = name),
+                rust_i18n::t!("paired.forget_confirm_detail", host = name),
+                rust_i18n::t!("paired.forget"),
+            )
+        } else {
+            (
+                rust_i18n::t!("settings.ssh_hosts.forget_title", host = name),
+                rust_i18n::t!("settings.ssh_hosts.forget_detail"),
+                rust_i18n::t!("settings.ssh_hosts.forget"),
+            )
+        };
+        let answers = [PromptButton::new(forget), PromptButton::cancel(rust_i18n::t!("machine.cancel"))];
+        let answer = crate::prompt::show(window, PromptLevel::Warning, &title, Some(&detail), &answers, cx);
+        // 框开着的时候设置页可能收起，别的窗口里也可能又用上了这台主机。
+        let hosts_in_use = self.hosts_in_use.clone();
+        cx.spawn(async move |_, cx| {
+            if answer.await != Ok(0) {
+                return;
+            }
+            cx.update(|cx| {
+                if !hosts_in_use(cx).contains(&host) {
+                    remote_hosts::forget(&host, cx);
+                }
+            });
+        })
+        .detach();
+    }
 }
 
 /// 一台主机的连接状态；连上的那台是另一个构建时用译文 `mismatch_key`，里面带着它的构建。

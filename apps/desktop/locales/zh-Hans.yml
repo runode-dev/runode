@@ -400,6 +400,12 @@ tasks:
   edit_title: "编辑命令"
   update: "保存"
   delete: "删除命令（%{key}）"
+  delete_title: "删除命令「%{name}」？"
+  delete_detail: "它和绑在它上面的快捷键都会删掉，删了找不回来。"
+  delete_global_detail: "所有目录里都不再有它，绑在它上面的快捷键也会删掉，删了找不回来。"
+  delete_confirm: "删除"
+  delete_failed: "没能删除命令「%{name}」"
+  ok: "好"
   add_title: "添加命令"
   name: "名字"
   name_placeholder: "比如 dev，空着时用命令本身"
@@ -1001,6 +1007,8 @@ settings:
     connect: 连接
     disconnect: 断开
     forget: 忘掉
+    forget_title: "忘掉 %{host}？"
+    forget_detail: 连着的话会断开，转发到本机的端口也会停掉。以后要再用，得重新添加。
     named: "%{action} %{host}"
     in_use: 还有工作区或终端在这台主机上，关掉它们才能忘掉
     mismatch: "已连接，那边的 Runode 是另一个构建（%{build}）"

@@ -89,7 +89,7 @@ impl SettingsView {
         let forget = if in_use {
             blocked(forget, rust_i18n::t!("settings.ssh_hosts.in_use").into_owned())
         } else {
-            forget.on_press(cx, move |_, _, cx| remote_hosts::forget(&id, cx))
+            forget.on_press(cx, move |this, window, cx| this.confirm_forget(id.clone(), window, cx))
         };
         let lines = div()
             .child(heading("name", 3, title).text_size(FontSize::Medium).font_weight(gpui::FontWeight::MEDIUM))

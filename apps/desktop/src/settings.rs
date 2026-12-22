@@ -28,6 +28,7 @@ use crate::ui::theme::ActiveTheme as _;
 use crate::ui::theme::Theme;
 use std::{
     collections::{HashMap, HashSet},
+    rc::Rc,
     sync::Arc,
     time::Duration,
 };
@@ -61,7 +62,7 @@ const NAV_WIDTH: f32 = 220.;
 const COMMIT_DELAY: Duration = Duration::from_millis(700);
 
 /// 问还有工作区、终端用着哪些远端主机。
-type HostsInUse = Box<dyn Fn(&App) -> HashSet<crate::host_client::hosts::HostId>>;
+type HostsInUse = Rc<dyn Fn(&App) -> HashSet<crate::host_client::hosts::HostId>>;
 
 /// 点了关闭、按了 Esc 或关分屏的键：窗口收起设置页。
 pub struct Close;
@@ -174,7 +175,7 @@ impl SettingsView {
             firewall: firewall::State::default(),
             _observe: observe,
             _downloads: cx.observe_global::<crate::dictation::Downloads>(|_, cx| cx.notify()),
-            hosts_in_use: Box::new(hosts_in_use),
+            hosts_in_use: Rc::new(hosts_in_use),
             _hosts: cx.observe_global::<crate::remote_hosts::HostsChanged>(|_, cx| cx.notify()),
             renaming_machine: None,
             agent_filter: None,
@@ -967,5 +968,30 @@ mod tests {
             assert_eq!(text(&input, cx), effective);
             assert!(!view.read_with(cx, |view, _| view.errors.contains_key("background")));
         }
+    }
+
+    /// 确认框开着时设置页收起了，按「忘掉」照样去办。
+    #[test]
+    fn forgetting_a_host_outlives_the_settings_page() {
+        let mut cx = gpui::TestAppContext::single();
+        cx.update(|cx| cx.set_global(AppConfig(Arc::new(Config::default()))));
+        let cx = cx.add_empty_window();
+        let checked = Rc::new(std::cell::Cell::new(false));
+        cx.update(|window, cx| {
+            let host = crate::host_client::hosts::HostId::Ssh("verify.invalid".into());
+            // 忘掉前要先问主机还用没用着，报成还用着：看走没走到这一步，不真去忘。
+            let (checked, used) = (checked.clone(), host.clone());
+            let in_use = move |_: &App| {
+                checked.set(true);
+                HashSet::from([used.clone()])
+            };
+            let view = cx.new(|cx| SettingsView::new(in_use, window, cx));
+            view.update(cx, |view, cx| view.confirm_forget(host, window, cx));
+        });
+        cx.run_until_parked();
+        assert!(!checked.get());
+        cx.simulate_prompt_answer(&tr("settings.ssh_hosts.forget"));
+        cx.run_until_parked();
+        assert!(checked.get());
     }
 }

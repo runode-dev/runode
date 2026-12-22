@@ -88,12 +88,10 @@ pub struct MenuItem {
     submenu: Option<Vec<Option<MenuItem>>>,
 }
 
-/// 菜单项右边的图标按钮：图标和悬停时的说明；`keep_open` 时按了菜单不关、焦点不动；选中这一行时按
-/// Cmd（别的平台是 Ctrl）加 `secondary_key` 也按它。
+/// 菜单项右边的图标按钮：图标和悬停时的说明；选中这一行时按 Cmd（别的平台是 Ctrl）加 `secondary_key` 也按它。
 pub struct MenuButton {
     pub icon: &'static str,
     pub tooltip: SharedString,
-    pub keep_open: bool,
     pub secondary_key: Option<&'static str>,
 }
 
@@ -634,16 +632,10 @@ pub trait MenuHost: Sized + 'static {
         }
     }
 
-    /// 按第 `ix` 项右边的第 `button` 个按钮。
+    /// 按第 `ix` 项右边的第 `button` 个按钮：关掉菜单再派发。
     fn press_menu_button(&mut self, ix: usize, button: usize, window: &mut Window, cx: &mut Context<Self>) {
         let button = self.menu().and_then(|menu| menu.items.get(ix)?.as_ref()?.buttons.get(button));
-        let Some((keep_open, action)) = button.map(|(button, action)| (button.keep_open, action.boxed_clone())) else {
-            return;
-        };
-        if keep_open {
-            window.dispatch_action(action, cx);
-            cx.notify();
-        } else {
+        if let Some(action) = button.map(|(_, action)| action.boxed_clone()) {
             self.run_menu_action(action.as_ref(), window, cx);
         }
     }
@@ -1000,7 +992,7 @@ mod tests {
     /// 原来那项挪下去时，不选到挪到它原来位置上的另一项。字改了也先认按钮；按钮也对不上时只比整行的动作。
     #[test]
     fn tells_apart_items_with_the_same_action() {
-        let button = || MenuButton { icon: "", tooltip: SharedString::default(), keep_open: true, secondary_key: None };
+        let button = || MenuButton { icon: "", tooltip: SharedString::default(), secondary_key: None };
         let task = |name: &str, delete: Box<dyn Action>| {
             Some(MenuItem::label(name.to_owned(), None, Some(Box::new(First))).with_button(button(), delete))
         };
