@@ -30,6 +30,7 @@ use iroh::{
 };
 use runode_paths::Dirs;
 use runode_protocol::remote::{GATE_TIMEOUT, TUNNEL_ALPN};
+use runode_types::random::random_bytes;
 use tokio::{
     io::AsyncWriteExt as _,
     net::TcpSocket,
@@ -38,7 +39,7 @@ use tokio::{
 };
 
 use crate::{
-    files::{no_home, random, read_optional},
+    files::{no_home, read_optional},
     limit::{RateLimiter, Source},
     listener::{MAX_CONNECTIONS, MAX_GATING_PER_GROUP, MAX_GATING_PER_SOURCE},
 };
@@ -397,7 +398,7 @@ fn secret_key(dirs: &Dirs) -> io::Result<SecretKey> {
             .try_into()
             .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, format!("{} is not a key", path.display())))?,
         None => {
-            let bytes = random::<32>()?;
+            let bytes = random_bytes::<32>()?;
             runode_paths::replace_private(&path, &bytes)?;
             bytes
         }

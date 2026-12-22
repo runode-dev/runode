@@ -846,7 +846,7 @@ impl Builder<'_> {
             "br" => {
                 self.image_run = false;
                 if self.open.is_some() {
-                    self.trim_end();
+                    self.trim_end(&[' ']);
                     // 前面还没有文字时（比如紧跟在标题里的 logo 后面）不换行，不然首行是空的。
                     if !self.inlines.is_empty() {
                         self.push_text("\n", false);
@@ -860,7 +860,7 @@ impl Builder<'_> {
                     // HTML 开的标题里的图片（README 顶上标题里的 logo）像段落里那样单独成块：前面的文字先收成
                     // 标题，图片推出去，标题接着收后面的文字。
                     if block && let Some(Open::Heading(level)) = self.open {
-                        self.trim_end();
+                        self.trim_end(&[' ']);
                         if self.inlines.is_empty() {
                             self.open = None;
                         } else {
@@ -961,13 +961,7 @@ impl Builder<'_> {
             if let Some(saved) = saved {
                 self.rewind_inline_state(saved);
             }
-            while let Some(last) = self.inlines.last_mut() {
-                last.text.truncate(last.text.trim_end_matches([' ', '\n']).len());
-                if !last.text.is_empty() {
-                    break;
-                }
-                self.inlines.pop();
-            }
+            self.trim_end(&[' ', '\n']);
             // 只放了图片的标题，图片已经单独成块，不再留一个空标题。
             if self.inlines.is_empty() && matches!(self.open, Some(Open::Heading(_))) {
                 self.open = None;
@@ -976,10 +970,10 @@ impl Builder<'_> {
         }
     }
 
-    /// 去掉已收文字末尾的空格（HTML 里块结束处和 `<br>` 前的空格不显示）。
-    fn trim_end(&mut self) {
+    /// 去掉已收文字末尾的 `chars`，去空了的片段一起丢掉：HTML 里块结束处和 `<br>` 前的空格不显示。
+    fn trim_end(&mut self, chars: &[char]) {
         while let Some(last) = self.inlines.last_mut() {
-            last.text.truncate(last.text.trim_end_matches(' ').len());
+            last.text.truncate(last.text.trim_end_matches(chars).len());
             if !last.text.is_empty() {
                 break;
             }

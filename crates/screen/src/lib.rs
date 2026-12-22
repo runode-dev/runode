@@ -154,8 +154,8 @@ impl Display {
         platform::displays()
     }
 
-    /// 主屏（任务栏所在的那块）。
-    #[cfg(windows)]
+    /// 主屏（Windows 上是任务栏所在的那块）。
+    #[cfg(any(windows, target_os = "linux"))]
     pub fn main() -> Self {
         Self::all().swap_remove(0)
     }
@@ -164,12 +164,6 @@ impl Display {
     #[cfg(windows)]
     pub fn all() -> Vec<Self> {
         platform::displays()
-    }
-
-    /// 主屏。
-    #[cfg(target_os = "linux")]
-    pub fn main() -> Self {
-        Self::all().swap_remove(0)
     }
 
     /// 开着的各块屏幕，主屏排第一；列不出时是凑的一块 1920×1080，开始采集时再报错。
@@ -257,20 +251,9 @@ pub fn display_mode_changed(id: u32) -> bool {
     ORIGINAL_MODES.lock().unwrap_or_else(PoisonError::into_inner).as_ref().is_some_and(|map| map.contains_key(&id))
 }
 
-/// 电脑现在是不是锁着屏（登录窗口挡着桌面）。拿不到会话信息时当成没锁：这时也注入不了按键。
-#[cfg(target_os = "macos")]
-pub fn screen_locked() -> bool {
-    platform::screen_locked()
-}
-
-/// 电脑现在是不是锁着屏（锁屏界面在安全桌面上，采不到也注入不了）。查不到时当成没锁。
-#[cfg(windows)]
-pub fn screen_locked() -> bool {
-    platform::screen_locked()
-}
-
-/// 图形会话是不是锁着屏（logind 的 `LockedHint`）。查不到时当成没锁。
-#[cfg(target_os = "linux")]
+/// 电脑现在是不是锁着屏，查不到时当成没锁。macOS 上是登录窗口挡着桌面；Windows 上锁屏界面在安全桌面上，
+/// 采不到也注入不了；Linux 上看 logind 的 `LockedHint`。
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 pub fn screen_locked() -> bool {
     platform::screen_locked()
 }

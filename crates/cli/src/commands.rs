@@ -602,7 +602,7 @@ fn screen_keeping_events(
     let reply = connection.reply_before(deadline).map_err(|err| expired(err, deadline))?;
     // 宿主摘掉了订阅（这边读得太慢）：之后会话结束了也收不到 `Exited`，读下去只会等到超时。
     if connection.lost(id) && !connection.exited(id) {
-        return Err(anyhow!("lost track of the session").into());
+        return Err(lost_track());
     }
     match reply {
         HostMsg::ScreenText { text, .. } => Ok(text),
@@ -622,13 +622,23 @@ fn pause(connection: &Connection, id: SessionId, deadline: Option<Instant>) -> R
     let wake = deadline.map_or(now + POLL_INTERVAL, |at| at.min(now + POLL_INTERVAL));
     // 期间来的事件也看一眼：会话结束了不必等到下次读屏幕。
     while let Some(message) = connection.next(Some(wake))? {
-        match message {
-            HostMsg::Exited { id: exited, .. } if exited == id => return Err(Failure::Exited),
-            HostMsg::Resync { id: lost, .. } if lost == id => return Err(anyhow!("lost track of the session").into()),
-            _ => {}
-        }
+        gone(&message, id)?;
     }
     Ok(())
+}
+
+fn lost_track() -> Failure {
+    anyhow!("lost track of the session").into()
+}
+
+/// `message` 说会话 `id` 结束了、或者宿主摘掉了订阅（这边读得太慢，之后的状态都收不到了，等下去只会等到超时）
+/// 时失败。
+fn gone(message: &HostMsg, id: SessionId) -> Result<(), Failure> {
+    match message {
+        HostMsg::Exited { id: exited, .. } if *exited == id => Err(Failure::Exited),
+        HostMsg::Resync { id: lost, .. } if *lost == id => Err(lost_track()),
+        _ => Ok(()),
+    }
 }
 
 /// 等回话失败了：已经过了 `deadline` 时是超时，不然是 `err`。
@@ -669,11 +679,7 @@ fn wait_for_command(
                     }
                 };
             }
-            Some(HostMsg::Exited { id: exited, .. }) if exited == id => return Err(Failure::Exited),
-            Some(HostMsg::Resync { id: lost, .. }) if lost == id => {
-                return Err(anyhow!("lost track of the session").into());
-            }
-            Some(_) => {}
+            Some(other) => gone(&other, id)?,
         }
     }
 }
@@ -752,11 +758,7 @@ fn wait_for_agent(
             }
             None => return Err(Failure::Timeout),
             Some(HostMsg::Meta { id: changed, meta, .. }) if changed == id => agent = meta.agent,
-            Some(HostMsg::Exited { id: exited, .. }) if exited == id => return Err(Failure::Exited),
-            Some(HostMsg::Resync { id: lost, .. }) if lost == id => {
-                return Err(anyhow!("lost track of the session").into());
-            }
-            Some(_) => {}
+            Some(other) => gone(&other, id)?,
         }
     }
 }
@@ -770,12 +772,7 @@ fn wait_for_prompt(connection: &Connection, id: SessionId, mut meta: SessionMeta
         match connection.next(Some(deadline))? {
             None => break,
             Some(HostMsg::Meta { id: changed, meta: changed_meta, .. }) if changed == id => meta = changed_meta,
-            Some(HostMsg::Exited { id: exited, .. }) if exited == id => return Err(Failure::Exited),
-            // 宿主摘掉了订阅（这边读得太慢）：之后的状态都收不到了，等下去只会等到超时。
-            Some(HostMsg::Resync { id: lost, .. }) if lost == id => {
-                return Err(anyhow!("lost track of the session").into());
-            }
-            Some(_) => {}
+            Some(other) => gone(&other, id)?,
         }
     }
     Ok(meta)

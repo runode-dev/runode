@@ -356,7 +356,7 @@ fn ask(
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
     // 自成一个进程组：包装脚本（npx、node）拉起的真 agent 也在组里，完了一起杀掉。
-    crate::process::isolate(&mut command);
+    runode_subprocess::isolate(&mut command);
     if let Some(path) = path {
         command.env("PATH", path);
     }
@@ -365,7 +365,7 @@ fn ask(
         _ => Unanswered::NoAnswer,
     })?;
     let group = child.id();
-    let kill_group = move || crate::process::kill_tree(group);
+    let kill_group = move || runode_subprocess::kill_tree(group);
     let (done, timer) = mpsc::channel::<()>();
     // 到时限杀掉整组，读着的标准输出跟着到头。
     let watchdog = std::thread::spawn(move || {
@@ -486,6 +486,11 @@ fn strings(value: &Value) -> Vec<String> {
     value.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect()
 }
 
+/// 对象数组里每项的 `key` 字段，不是字符串的跳过。
+fn fields(value: &Value, key: &str) -> Vec<String> {
+    value.as_array().into_iter().flatten().filter_map(|item| item[key].as_str()).map(str::to_owned).collect()
+}
+
 /// 能放进命令的模型名、强度：单引号放不进 `quote` 加的单引号里，反斜杠在 fish 的单引号里还是转义符，控制字符
 /// 宿主不收。
 fn usable(word: &str) -> bool {
@@ -534,12 +539,7 @@ fn codex_catalog_of(line: &str) -> Option<Catalog> {
     // shortcut: 只读第一页（`nextCursor` 不跟），模型多到要翻页时再跟。
     for model in message["result"]["data"].as_array().into_iter().flatten() {
         let Some(id) = model["model"].as_str() else { continue };
-        let efforts: Vec<String> = model["supportedReasoningEfforts"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|effort| effort["reasoningEffort"].as_str().map(str::to_owned))
-            .collect();
+        let efforts = fields(&model["supportedReasoningEfforts"], "reasoningEffort");
         if model["isDefault"] == true {
             catalog.default_efforts.clone_from(&efforts);
         }
@@ -634,14 +634,8 @@ fn opencode2_catalog(line: &str) -> Reply {
         if id.contains('#') {
             continue;
         }
-        let efforts = model["variants"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|variant| variant["id"].as_str().map(str::to_owned))
-            .collect();
         let label = format!("{provider} · {}", model["name"].as_str().unwrap_or(&id));
-        catalog.models.push(Model { id, label, efforts });
+        catalog.models.push(Model { id, label, efforts: fields(&model["variants"], "id") });
     }
     Reply::Done(catalog)
 }
@@ -740,12 +734,7 @@ fn muse_catalog(line: &str) -> Reply {
     let mut catalog = Catalog::default();
     for model in message["result"]["models"].as_array().into_iter().flatten() {
         let Some(id) = model["modelId"].as_str() else { continue };
-        let tiers: Vec<String> = model["reasoningEffortVariants"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|variant| variant["tier"].as_str().map(str::to_owned))
-            .collect();
+        let tiers = fields(&model["reasoningEffortVariants"], "tier");
         let efforts = if tiers.is_empty() { strings(&model["variants"]) } else { tiers };
         if model["isDefault"] == true {
             catalog.default_efforts.clone_from(&efforts);

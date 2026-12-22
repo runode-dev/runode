@@ -10,6 +10,8 @@ use std::{
     sync::{Arc, OnceLock},
 };
 
+use runode_subprocess::curl_config_quoted as quoted;
+
 /// 一个请求最多等这么多秒（curl 的 `--max-time`）。
 const MAX_TIME_SECS: &str = "15";
 
@@ -144,26 +146,6 @@ fn config(request: &Request) -> String {
         // `data-raw` 不把开头的 `@` 当成文件名。
         out.push_str(&format!("data-raw = {}\n", quoted(&String::from_utf8_lossy(body))));
     }
-    out
-}
-
-/// curl 配置里带引号的字符串：反斜杠、引号和控制字符转义。JSON 请求体里没有原样的换行，引号和反斜杠
-/// 却很多。
-fn quoted(text: &str) -> String {
-    let mut out = String::with_capacity(text.len() + 2);
-    out.push('"');
-    for c in text.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            '\u{0b}' => out.push_str("\\v"),
-            _ => out.push(c),
-        }
-    }
-    out.push('"');
     out
 }
 

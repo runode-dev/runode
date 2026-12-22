@@ -4,14 +4,12 @@ use std::{
     collections::HashMap,
     fs::File,
     io,
-    net::Shutdown,
     os::{
         fd::OwnedFd,
         unix::net::{UnixListener, UnixStream},
     },
     path::{Path, PathBuf},
     sync::{Arc, mpsc},
-    thread,
     time::{Duration, Instant},
 };
 
@@ -25,13 +23,9 @@ use runode_terminal::{
     host_session::{RedactorState, SessionExport},
     pty::PtyHandoff,
 };
-use runode_types::{
-    clipboard::ClipboardAccess,
-    settings::TermSettings,
-    shell::{FinishedCommand, IntegrationMode},
-};
+use runode_types::{clipboard::ClipboardAccess, settings::TermSettings, shell::FinishedCommand};
 
-use super::{TakeOverError, TakeOverOptions, TakeOverReport, exits_in_grace, ms, peer_pid};
+use super::{TakeOverError, TakeOverOptions, TakeOverReport, Watchdog, exits_in_grace, ms, peer_pid};
 use crate::{
     Host, Shared, SpawnOptions,
     server::{ListenControl, Phase},
@@ -409,15 +403,8 @@ fn receive_session(
         if !fds.is_empty() {
             return Err(format!("session {id} has not started but came with a pty"));
         }
-        let options = SpawnOptions {
-            size,
-            cwd: start_dir,
-            integration: IntegrationMode::Off,
-            start: false,
-            shell,
-            settings: None,
-        };
-        let handle = session::spawn(setup, options).map_err(|err| format!("cannot rebuild session {id}: {err:#}"))?;
+        let handle = session::spawn(setup, SpawnOptions::unstarted(size, start_dir, shell))
+            .map_err(|err| format!("cannot rebuild session {id}: {err:#}"))?;
         received.rebuilt.push((id, handle));
         return Ok(());
     }
@@ -524,22 +511,11 @@ fn unwritten(pending_input: Vec<SessionId>, at_prompt: &[AtPrompt], blocks: &[&[
 fn receive_commit(stream: &UnixStream) -> io::Result<(Vec<u8>, Vec<OwnedFd>)> {
     let until = Instant::now() + COMMIT_TIMEOUT;
     stream.set_read_timeout(Some(COMMIT_TIMEOUT))?;
-    let (finished, wait) = mpsc::channel::<()>();
-    let watchdog = stream.try_clone().and_then(|watched| {
-        thread::Builder::new().name("handoff-commit-watchdog".into()).spawn(move || {
-            match wait.recv_timeout(until.saturating_duration_since(Instant::now())) {
-                Err(mpsc::RecvTimeoutError::Timeout) => {
-                    let _ = watched.shutdown(Shutdown::Both);
-                    true
-                }
-                Ok(()) | Err(mpsc::RecvTimeoutError::Disconnected) => false,
-            }
-        })
-    });
-    let watchdog = watchdog.inspect_err(|err| tracing::warn!("cannot watch the wait for the commit: {err}")).ok();
+    let watchdog = Watchdog::arm(stream, until, |_| {})
+        .inspect_err(|err| tracing::warn!("cannot watch the wait for the commit: {err}"))
+        .ok();
     let received = fd_passing::recv_with_fds(stream);
-    drop(finished);
-    if watchdog.is_some_and(|watchdog| watchdog.join().unwrap_or(true)) {
+    if watchdog.is_some_and(Watchdog::disarm) {
         return Err(io::Error::new(io::ErrorKind::TimedOut, format!("no commit within {COMMIT_TIMEOUT:?}")));
     }
     received

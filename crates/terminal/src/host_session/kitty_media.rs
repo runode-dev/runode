@@ -8,7 +8,9 @@ mod tests;
 
 use std::time::Instant;
 
-use crate::vt::{KITTY_CHUNK_BYTES, decode_base64, encode_base64};
+use runode_types::base64;
+
+use crate::vt::{KITTY_CHUNK_BYTES, decode_base64};
 
 const ESC: u8 = 0x1b;
 /// 取消正在进行的序列的两个 C0 控制字符。
@@ -113,8 +115,7 @@ fn decimal(value: &[u8]) -> Option<u64> {
 /// shortcut: 程序把一次分块直接传扔在半路、接着按文件传时，改写出的命令会被 VT 当成那次加载的续块；
 /// 遇到真有程序这样做时，在改写结果前补一条放弃那次加载的命令。
 pub(super) fn rewrite(control: &Control, data: &[u8]) -> Vec<u8> {
-    let mut encoded = Vec::with_capacity(data.len().div_ceil(3) * 4);
-    encode_base64(data, &mut encoded);
+    let encoded = base64::encode(data).into_bytes();
     let count = encoded.len().div_ceil(KITTY_CHUNK_BYTES);
     let mut out = Vec::with_capacity(control.kept.len() + encoded.len() + count * 16 + 8);
     out.push(b'G');

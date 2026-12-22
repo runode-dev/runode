@@ -133,7 +133,7 @@ fn text_chunks(text: &str) -> Vec<TextChunk> {
         }
         let mut buf = [0; 2];
         let units = c.encode_utf16(&mut buf);
-        let key = crate::keys::key_stroke(c).and_then(|(key, shift)| key_code(key).map(|code| (code, shift)));
+        let key = Key::from_us_char(c).and_then(|(key, shift)| key_code(key).map(|code| (code, shift)));
         match chunks.last_mut() {
             Some(chunk) if key.is_none() && chunk.key.is_none() && chunk.units.len() + units.len() <= TEXT_CHUNK => {
                 chunk.units.extend_from_slice(units)

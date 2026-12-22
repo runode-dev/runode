@@ -11,13 +11,10 @@ use std::{
     os::windows::process::CommandExt,
     path::{Path, PathBuf},
     process::Command,
-    time::Duration,
 };
 
-use crate::{Error, Release, authenticode};
+use crate::{DOWNLOAD_TIMEOUT, Error, Release, authenticode, io};
 
-/// 下载安装包最多等这么久。
-const ARCHIVE_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 const SETUP_NAME: &str = "Runode-setup.exe";
 const DETACHED_PROCESS: u32 = 0x0000_0008;
 const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
@@ -41,7 +38,7 @@ impl Installation {
         Ok(Self { exe, thumbprint: signed.thumbprint })
     }
 
-    /// 把 `release` 的安装包下载到暂存目录并核对。会阻塞到下完，最多 `ARCHIVE_TIMEOUT`。没成时删掉
+    /// 把 `release` 的安装包下载到暂存目录并核对。会阻塞到下完，最多 `DOWNLOAD_TIMEOUT`。没成时删掉
     /// 暂存目录。下载期间不断调 `progress(已收到的字节, 总字节)`，总字节未知（0）。
     pub fn stage(&self, release: &Release, progress: &dyn Fn(u64, u64)) -> Result<Staged, Error> {
         let url = release.archive().ok_or(Error::NoArchive)?;
@@ -60,7 +57,7 @@ impl Installation {
         }
         fs::create_dir(dir).map_err(|err| io(dir, err))?;
         let setup = dir.join(SETUP_NAME);
-        crate::fetch::download(url, &setup, ARCHIVE_TIMEOUT, progress)?;
+        crate::fetch::download(url, &setup, DOWNLOAD_TIMEOUT, progress)?;
         verify(&setup, &self.thumbprint, version)?;
         tracing::info!("staged Runode {version} at {}", setup.display());
         Ok(Staged {
@@ -186,10 +183,6 @@ fn signature(file: &Path) -> Result<authenticode::Signed, String> {
         return Err(String::from_utf8_lossy(&out.stderr).trim().to_owned());
     }
     authenticode::check(&String::from_utf8_lossy(&out.stdout))
-}
-
-fn io(path: &Path, err: std::io::Error) -> Error {
-    Error::Io(format!("{}: {err}", path.display()))
 }
 
 #[cfg(test)]

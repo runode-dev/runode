@@ -249,15 +249,7 @@ impl Latest {
             self.encoder.encode(&image, pts);
             *last = Some((image, pts));
         }
-        let now = Instant::now();
-        let wait = {
-            let mut refiner = self.refiner.lock().unwrap_or_else(PoisonError::into_inner);
-            refiner.changed(now);
-            refiner.wait(now)
-        };
-        if let Some(wait) = wait {
-            self.schedule_refine(wait);
-        }
+        self.refine_after_change();
     }
 
     /// 屏幕静止时 ScreenCaptureKit 不出新帧，要的关键帧还没出时把最近一张再编一次。
@@ -269,15 +261,7 @@ impl Latest {
         self.encoder.boost(false);
         self.encode_last();
         // 这一帧按原来的码率编，补清楚的画面又糊了，和新画面一样停下以后重新补。
-        let now = Instant::now();
-        let wait = {
-            let mut refiner = self.refiner.lock().unwrap_or_else(PoisonError::into_inner);
-            refiner.changed(now);
-            refiner.wait(now)
-        };
-        if let Some(wait) = wait {
-            self.schedule_refine(wait);
-        }
+        self.refine_after_change();
     }
 
     /// 把最近一张再编一次，时间戳是现在：观看端按时间戳和到达的时刻估网络排队，重编的帧不能显得晚到了。
@@ -287,6 +271,19 @@ impl Latest {
             // SAFETY: 读主机时钟（ScreenCaptureKit 的时间戳也按它），时间戳的算术。
             *pts = unsafe { CMClock::host_time_clock().time().maximum(after(*pts)) };
             self.encoder.encode(image, *pts);
+        }
+    }
+
+    /// 画面变了：重新算停下多久以后补清楚，要补就排上。
+    fn refine_after_change(self: &Arc<Self>) {
+        let now = Instant::now();
+        let wait = {
+            let mut refiner = self.refiner.lock().unwrap_or_else(PoisonError::into_inner);
+            refiner.changed(now);
+            refiner.wait(now)
+        };
+        if let Some(wait) = wait {
+            self.schedule_refine(wait);
         }
     }
 

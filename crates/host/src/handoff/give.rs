@@ -12,7 +12,6 @@ use std::{
     },
     path::PathBuf,
     sync::{Arc, PoisonError, mpsc},
-    thread,
     time::{Duration, Instant},
 };
 
@@ -21,9 +20,8 @@ use runode_protocol::{
     HandoffRefusal, HostMsg, ReportToken, RunningCommand, SessionId, encode_part, read_frame,
 };
 use runode_terminal::{fd_passing, host_session::SessionExport, pty::PtyHandoff};
-use runode_types::shell::IntegrationMode;
 
-use super::{exits_in_grace, kill_peer, ms, peer_pid, running};
+use super::{Watchdog, exits_in_grace, kill_peer, ms, peer_pid, running};
 use crate::{
     Shared, SpawnOptions, Stopped,
     server::{ListenControl, Outbox, Phase},
@@ -97,7 +95,7 @@ pub(crate) fn give(
     // 每次读都不超时，所以由看门狗管整段，到期时杀掉它、断开连接，发送或者读随之失败。
     let deadline = *shared.handoff_deadline.lock().unwrap_or_else(PoisonError::into_inner);
     let until = Instant::now() + deadline;
-    let watchdog = match Watchdog::arm(stream, until) {
+    let watchdog = match Watchdog::arm(stream, until, kill_peer) {
         Ok(watchdog) => watchdog,
         Err(err) => {
             giving.roll_back(shared, started, &format!("failed to send the sessions: {err}"));
@@ -433,36 +431,6 @@ fn wait_for_ready(stream: &UnixStream, reader: &mut BufReader<&UnixStream>, unti
     }
 }
 
-/// 看门狗：到 `until` 还没撤掉就杀掉连接对面的新宿主、断开连接，卡在这条连接上发或者读的那边随之失败。
-struct Watchdog {
-    disarm: mpsc::Sender<()>,
-    thread: thread::JoinHandle<bool>,
-}
-
-impl Watchdog {
-    fn arm(stream: &UnixStream, until: Instant) -> io::Result<Self> {
-        let stream = stream.try_clone()?;
-        let (disarm, disarmed) = mpsc::channel();
-        let thread = thread::Builder::new().name("handoff-watchdog".into()).spawn(move || {
-            match disarmed.recv_timeout(until.saturating_duration_since(Instant::now())) {
-                Err(mpsc::RecvTimeoutError::Timeout) => {
-                    kill_peer(&stream);
-                    let _ = stream.shutdown(std::net::Shutdown::Both);
-                    true
-                }
-                Ok(()) | Err(mpsc::RecvTimeoutError::Disconnected) => false,
-            }
-        })?;
-        Ok(Self { disarm, thread })
-    }
-
-    /// 撤掉，返回它是不是已经到期动手了。
-    fn disarm(self) -> bool {
-        let _ = self.disarm.send(());
-        self.thread.join().unwrap_or(true)
-    }
-}
-
 /// 等会话交出 PTY 的回话：交出时没写进 PTY 的输入。
 type ReleaseReply = mpsc::Receiver<Unwritten>;
 
@@ -507,7 +475,7 @@ fn release(handles: &[(SessionId, Handle)], handed: &[SessionId], within: Durati
 /// `SO_RCVTIMEO` 每次都不超时，所以整段由看门狗管；它动过手的话收到了也是 false：新宿主已经被杀了，会话要
 /// 接回来。起不了看门狗时只靠 `SO_RCVTIMEO`：`Commit` 已经发出，不为这个杀掉可能好好的新宿主。
 fn wait_for_done(stream: &UnixStream, reader: &mut BufReader<&UnixStream>) -> bool {
-    let watchdog = Watchdog::arm(stream, Instant::now() + DONE_TIMEOUT)
+    let watchdog = Watchdog::arm(stream, Instant::now() + DONE_TIMEOUT, kill_peer)
         .inspect_err(|err| tracing::warn!("cannot watch the wait for the new host's confirmation: {err}"))
         .ok();
     let done = match read_frame(reader) {
@@ -610,15 +578,7 @@ fn take_back(shared: &Shared, id: SessionId, exported: Exported) -> anyhow::Resu
     let Exported { export, master, pid, snapshot, replay, redactor, shell } = exported;
     let setup = shared.setup(id, export.settings.clone());
     let (Some(master), Some(pid)) = (master, pid) else {
-        let options = SpawnOptions {
-            size: export.size,
-            cwd: export.start_dir,
-            integration: IntegrationMode::Off,
-            start: false,
-            shell,
-            settings: None,
-        };
-        return session::spawn(setup, options);
+        return session::spawn(setup, SpawnOptions::unstarted(export.size, export.start_dir, shell));
     };
     let handoff = PtyHandoff {
         master,
@@ -633,6 +593,8 @@ fn take_back(shared: &Shared, id: SessionId, exported: Exported) -> anyhow::Resu
 
 #[cfg(test)]
 mod tests {
+    use std::thread;
+
     use super::*;
 
     /// 没写进 PTY 的输入：`now` 当场写，`at_prompt` 是还在等提示符的。

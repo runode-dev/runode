@@ -48,6 +48,9 @@ pub const ENV_SESSION: &str = "RUNODE_SESSION";
 /// 目录约定去找。
 pub const ENV_SOCKET: &str = "RUNODE_SOCKET";
 
+/// 桌面 app 给 shell 设的环境变量：runode 可执行文件的路径，没把它放进 PATH 时也能调用命令行。
+pub const ENV_BIN: &str = "RUNODE_BIN";
+
 /// 协议的版本。消息的含义或帧格式变了、旧的一方读不懂时加一；只是加了新的消息种类或带默认值的
 /// 字段不用加。交接要用的格式冻结着，加版本号也不能改。
 pub const PROTOCOL_VERSION: u32 = 4;

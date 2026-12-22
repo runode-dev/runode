@@ -11,6 +11,8 @@ use std::{
 
 use serde_json::{Map, Value};
 
+use crate::deepest;
+
 /// 改 `tasks.json` 时要调用方回答的两件事。
 pub struct Rules {
     /// 两种写法是不是同一个键。
@@ -69,7 +71,9 @@ pub fn task_project(file: &Path, dir: &Path, rules: &Rules) -> PathBuf {
         fs::read_to_string(file).ok()
     };
     let json = text.and_then(|text| serde_json::from_str::<Value>(&text).ok());
-    json.as_ref().and_then(|json| deepest(json.get("projects"), dir)).unwrap_or_else(|| (rules.project_of)(dir))
+    json.as_ref()
+        .and_then(|json| deepest(json.get("projects"), dir))
+        .map_or_else(|| (rules.project_of)(dir), |(at, _)| PathBuf::from(at))
 }
 
 /// 改命令文件 `file`：文件和它的目录不在时建出来，没有文件、改完也是空的（比如删除）时不建；读不懂原来的
@@ -191,13 +195,7 @@ fn key_table<'a>(
 fn key_project(root: &Map<String, Value>, dir: &Path, rules: &Rules) -> PathBuf {
     deepest(root.get("keys").and_then(|keys| keys.get("projects")), dir)
         .or_else(|| deepest(root.get("projects"), dir))
-        .unwrap_or_else(|| (rules.project_of)(dir))
-}
-
-/// 按目录分份的表 `table` 里，`dir` 自己或上级的、最深的那份的目录。
-fn deepest(table: Option<&Value>, dir: &Path) -> Option<PathBuf> {
-    let dirs = table.and_then(Value::as_object).into_iter().flatten().map(|(at, _)| Path::new(at));
-    dirs.filter(|at| dir.starts_with(at)).max_by_key(|at| at.components().count()).map(Path::to_path_buf)
+        .map_or_else(|| (rules.project_of)(dir), |(at, _)| PathBuf::from(at))
 }
 
 /// `project` 那一份（为空时是通用的）的命令表，没有时建出来。

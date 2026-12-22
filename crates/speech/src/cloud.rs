@@ -4,6 +4,7 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, bail};
+use runode_types::base64;
 use serde_json::{Value, json};
 
 use crate::{
@@ -109,7 +110,7 @@ fn doubao_body(audio: &[u8], words: &[String]) -> Value {
     json!({
         "user": {"uid": "runode"},
         "audio": {
-            "data": audio::base64(audio),
+            "data": base64::encode(audio),
             "format": "wav",
             "rate": SAMPLE_RATE,
             "bits": 16,

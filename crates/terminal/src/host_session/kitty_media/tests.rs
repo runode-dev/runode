@@ -6,12 +6,6 @@ fn control(keys: &str) -> Option<Control> {
     parse_control(keys.as_bytes())
 }
 
-fn base64(data: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    encode_base64(data, &mut out);
-    out
-}
-
 #[test]
 fn control_keys_parse_when_rewritable() {
     let parsed = control("a=T,t=f,f=100,S=10,O=3,q=2,i=7,m=0").unwrap();
@@ -71,7 +65,7 @@ fn a_single_chunk_drops_the_file_keys() {
     // 正好一块也不写 `m`。
     let data = vec![7; KITTY_CHUNK_BYTES / 4 * 3];
     let mut expected = b"Ga=T,f=100,q=2,i=7;".to_vec();
-    expected.extend_from_slice(&base64(&data));
+    base64::encode_into(&data, &mut expected);
     assert_eq!(rewrite(&parsed, &data), expected);
     assert_eq!(rewrite(&control("t=t").unwrap(), b""), b"G;");
 }
@@ -79,7 +73,7 @@ fn a_single_chunk_drops_the_file_keys() {
 #[test]
 fn several_chunks_carry_m_and_q() {
     let data: Vec<u8> = (0..KITTY_CHUNK_BYTES / 4 * 3 * 2 + 3).map(|n| n as u8).collect();
-    let encoded = base64(&data);
+    let encoded = base64::encode(&data).into_bytes();
     let (a, b, c) = (
         &encoded[..KITTY_CHUNK_BYTES],
         &encoded[KITTY_CHUNK_BYTES..2 * KITTY_CHUNK_BYTES],
@@ -238,7 +232,7 @@ mod files {
     }
 
     fn apc(keys: &str, path: &Path, end: &[u8]) -> Vec<u8> {
-        [format!("G{keys};").as_bytes(), &base64(bytes(path)), end].concat()
+        [format!("G{keys};").as_bytes(), base64::encode(bytes(path)).as_bytes(), end].concat()
     }
 
     #[test]

@@ -22,6 +22,7 @@ use libghostty_vt::{
     snapshot::Decoder,
 };
 use runode_types::{
+    base64,
     color::TerminalColor,
     grid::GridSize,
     settings::{self, DEFAULT_SCROLLBACK_LIMIT, TermSettings},
@@ -360,10 +361,9 @@ pub(crate) const KITTY_CHUNK_BYTES: usize = 4096;
 
 /// 用 Kitty 图形协议把 `rgba` 当 `id` 号图片传过去（`a=t`，不放出来），按协议的上限分块。
 fn transmit_image(id: u32, width: u32, height: u32, rgba: &[u8], out: &mut Vec<u8>) {
-    let mut encoded = Vec::with_capacity(rgba.len().div_ceil(3) * 4);
-    encode_base64(rgba, &mut encoded);
+    let encoded = base64::encode(rgba);
     let count = encoded.len().div_ceil(KITTY_CHUNK_BYTES);
-    for (n, chunk) in encoded.chunks(KITTY_CHUNK_BYTES).enumerate() {
+    for (n, chunk) in encoded.as_bytes().chunks(KITTY_CHUNK_BYTES).enumerate() {
         let more = u8::from(n + 1 < count);
         if n == 0 {
             out.extend_from_slice(format!("\x1b_Ga=t,f=32,i={id},s={width},v={height},m={more},q=2;").as_bytes());
@@ -387,19 +387,6 @@ pub(crate) fn image_rgba<'t>(image: &Image<'t>) -> Option<Cow<'t, [u8]>> {
         _ => return None,
     };
     (rgba.len() == width as usize * height as usize * 4).then_some(rgba)
-}
-
-/// 标准 base64（带 `=` 补齐）编码，接在 `out` 后面。
-pub(crate) fn encode_base64(data: &[u8], out: &mut Vec<u8>) {
-    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    for chunk in data.chunks(3) {
-        let b = [chunk[0], chunk.get(1).copied().unwrap_or(0), chunk.get(2).copied().unwrap_or(0)];
-        let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
-        let digits = [(n >> 18) & 63, (n >> 12) & 63, (n >> 6) & 63, n & 63];
-        for (k, digit) in digits.iter().enumerate() {
-            out.push(if k <= chunk.len() { ALPHABET[*digit as usize] } else { b'=' });
-        }
-    }
 }
 
 /// 标准 base64 解码，末尾的 `=` 补齐可有可无；有别的字符、长度不对或补齐不对时是 `None`。

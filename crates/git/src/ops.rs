@@ -285,9 +285,8 @@ impl Repo {
         } else if has_head(&self.root) {
             diff("HEAD")?
         } else {
-            // 还没有提交时和空树比，暂存了的新文件也算进来；空树的对象号随仓库的哈希算法，问 git 要。
-            let empty = run(&self.root, ["hash-object", "-t", "tree", "--stdin"], Some(b""))?;
-            diff(String::from_utf8_lossy(&empty).trim())?
+            // 还没有提交时和空树比，暂存了的新文件也算进来。
+            diff(&self.empty_tree()?)?
         };
         let mut text = String::from_utf8_lossy(&diff).into_owned();
         if !staged {
@@ -297,6 +296,12 @@ impl Repo {
             }
         }
         Ok(text)
+    }
+
+    /// 空树的对象号；它随仓库的哈希算法，问 git 要。
+    pub(crate) fn empty_tree(&self) -> Result<String> {
+        let tree = run(&self.root, ["hash-object", "-t", "tree", "--stdin"], Some(b""))?;
+        Ok(String::from_utf8_lossy(&tree).trim().to_owned())
     }
 
     /// 最近 `limit` 个提交的完整说明，新的在前；还没有提交时为空。

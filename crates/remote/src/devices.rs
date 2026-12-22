@@ -12,7 +12,7 @@
 use std::{io, net::IpAddr, path::PathBuf};
 
 use iroh::EndpointId;
-use runode_paths::Dirs;
+use runode_paths::{Dirs, private_options};
 use runode_protocol::{
     push::{ApnsEnv, PushService},
     remote::{Bytes, DeviceId, DeviceKind},
@@ -20,7 +20,7 @@ use runode_protocol::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    files::{no_home, private_options, read_json, write_json},
+    files::{no_home, read_json, write_json},
     limit::Source,
 };
 

@@ -175,8 +175,9 @@ fn kill_group(child: &mut Child) {
         }
         signal_group(child, libc::SIGKILL);
     }
+    // Windows 没有 TERM，连同子孙进程一起强杀。
     #[cfg(windows)]
-    kill_tree(child);
+    runode_subprocess::kill_tree(child.id());
     let _ = child.kill();
     let _ = child.wait();
 }
@@ -199,15 +200,6 @@ fn left_lock(dir: &Path, started: std::time::SystemTime) -> Option<std::path::Pa
     let lock = dir.join(crate::os_str(path.trim_ascii()));
     let modified = std::fs::metadata(&lock).and_then(|meta| meta.modified()).ok()?;
     (modified >= started).then_some(lock)
-}
-
-/// Windows 没有 TERM，连同子孙进程一起强杀（`taskkill /T /F`）。
-#[cfg(windows)]
-fn kill_tree(child: &Child) {
-    let mut command = Command::new("taskkill");
-    command.args(["/T", "/F", "/PID", &child.id().to_string()]).stdin(Stdio::null()).stdout(Stdio::null());
-    crate::hide_window(&mut command);
-    let _ = command.stderr(Stdio::null()).status();
 }
 
 /// git 退出以后，成功时是标准输出，失败时把标准错误（没有就用标准输出）整理成错误。

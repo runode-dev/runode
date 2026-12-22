@@ -153,11 +153,7 @@ fn write_token_file(dirs: &runode_paths::Dirs, token: &str) -> io::Result<PathBu
     let dir = dirs.create_runtime_dir()?;
     remove_stale_token_files(&dir);
     let path = dir.join(format!("report-token-{name}"));
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    let mut file = options.open(&path)?;
+    let mut file = runode_paths::private_options().write(true).create_new(true).open(&path)?;
     if let Err(err) = writeln!(file, "{token}") {
         let _ = std::fs::remove_file(&path);
         return Err(err);

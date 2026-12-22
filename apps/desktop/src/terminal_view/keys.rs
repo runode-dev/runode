@@ -176,32 +176,11 @@ pub(crate) fn key_code(name: &str) -> Option<(Key, char)> {
     let (Some(c), None) = (chars.next(), chars.next()) else {
         return None;
     };
-    let base = match c {
-        ')' => '0',
-        '!' => '1',
-        '@' => '2',
-        '#' => '3',
-        '$' => '4',
-        '%' => '5',
-        '^' => '6',
-        '&' => '7',
-        '*' => '8',
-        '(' => '9',
-        '_' => '-',
-        '+' => '=',
-        '{' => '[',
-        '}' => ']',
-        '|' => '\\',
-        ':' => ';',
-        '"' => '\'',
-        '<' => ',',
-        '>' => '.',
-        '?' => '/',
-        '~' => '`',
-        other => other,
-    };
-    // 非美式布局的键：没有键码，但编码器仍会发送它的文本。
-    Some(plain_key(base.encode_utf8(&mut [0; 4])).map_or((Key::Unidentified, c), |key| (key, base)))
+    Some(match Key::from_us_char(c) {
+        Some((key, true)) => (key, key.unshifted_char().unwrap_or('\0')),
+        // 非美式布局的键：没有键码，但编码器仍会发送它的文本。
+        _ => (Key::Unidentified, c),
+    })
 }
 
 /// 不带修饰键的键名对应的键。

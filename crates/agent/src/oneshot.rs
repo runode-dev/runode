@@ -198,13 +198,13 @@ pub fn run_command(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     // 包装脚本拉起的真程序、后台的 helper 到时限时一起杀掉。
-    crate::process::isolate(&mut command);
+    runode_subprocess::isolate(&mut command);
     let mut child = command.spawn().map_err(|err| match err.kind() {
         ErrorKind::NotFound => RunError::Missing,
         _ => RunError::Io(err),
     })?;
     let group = child.id();
-    let kill_group = || crate::process::kill_tree(group);
+    let kill_group = || runode_subprocess::kill_tree(group);
     // 标准输入和输出都可能比管道的缓冲大，一边等命令退出一边写、读，不然两边都停下来等对方。
     let mut pipes = match Pipes::new(&mut child, stdin, limit) {
         Ok(pipes) => pipes,

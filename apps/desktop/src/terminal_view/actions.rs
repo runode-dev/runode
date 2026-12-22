@@ -241,11 +241,8 @@ fn write_screen_file(text: &str) -> std::io::Result<std::path::PathBuf> {
     let stamp = now.duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis();
     let path = dir.join(format!("screen-{}-{stamp}.txt", std::process::id()));
     // 屏幕上可能有密钥之类的内容，只让自己读写。
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    std::io::Write::write_all(&mut options.open(&path)?, text.as_bytes())?;
+    let mut file = runode_paths::private_options().write(true).create_new(true).open(&path)?;
+    std::io::Write::write_all(&mut file, text.as_bytes())?;
     Ok(path)
 }
 

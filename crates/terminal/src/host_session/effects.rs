@@ -354,9 +354,8 @@ mod tests {
 
         let path = std::env::temp_dir().join(format!("runode-kitty-budget-{}.png", std::process::id()));
         std::fs::File::create(&path).unwrap().set_len(IMAGE_FILE_MAX_BYTES / 8 * 3).unwrap();
-        let mut encoded = Vec::new();
-        crate::vt::encode_base64(path.to_str().unwrap().as_bytes(), &mut encoded);
-        let command = |id: u32| [format!("\x1b_Ga=t,t=f,f=100,i={id},q=2;").as_bytes(), &encoded, b"\x1b\\"].concat();
+        let encoded = runode_types::base64::encode(path.to_str().unwrap().as_bytes());
+        let command = |id: u32| format!("\x1b_Ga=t,t=f,f=100,i={id},q=2;{encoded}\x1b\\").into_bytes();
         let commands: Vec<_> = (1..=3).map(command).collect();
 
         let mut session = idle_host();
@@ -371,7 +370,7 @@ mod tests {
 
         let later = session.write_vt(&commands[2], now + std::time::Duration::from_secs(1));
         std::fs::remove_file(&path).unwrap();
-        assert!(later.is_some_and(|bytes| memchr::memmem::find(&bytes, &encoded).is_none()));
+        assert!(later.is_some_and(|bytes| memchr::memmem::find(&bytes, encoded.as_bytes()).is_none()));
     }
 
     #[test]

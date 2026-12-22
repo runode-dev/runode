@@ -69,7 +69,10 @@ pub(crate) fn post(
     }
     command.arg("--url").arg(url).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = command.spawn().context("cannot run curl")?;
-    let config: String = secret_headers.iter().map(|header| format!("header = \"{}\"\n", quote(header))).collect();
+    let config: String = secret_headers
+        .iter()
+        .map(|header| format!("header = {}\n", runode_subprocess::curl_config_quoted(header)))
+        .collect();
     child.stdin.take().context("no stdin for curl")?.write_all(config.as_bytes())?;
     let output = child.wait_with_output()?;
     if !output.status.success() {
@@ -100,11 +103,6 @@ fn parse(stdout: &str, headers: &str) -> anyhow::Result<Response> {
         .find(|(name, _)| name.trim().eq_ignore_ascii_case("x-api-status-code"))
         .map_or("", |(_, value)| value.trim());
     Ok(Response { status: status.trim().parse()?, api_status: api_status.to_owned(), body: body.to_owned() })
-}
-
-/// curl 配置文件里双引号内的写法：反斜杠和双引号前面加反斜杠，换行写成 `\n`。
-fn quote(value: &str) -> String {
-    value.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n").replace('\r', "\\r")
 }
 
 /// 一次请求用的临时目录，只有自己能进，丢掉时删掉。Linux 的临时目录是大家共用的，所以目录要新建，
@@ -159,11 +157,6 @@ mod tests {
         assert_eq!(parse("{}\n200", headers).unwrap().api_status, "20000000");
         let headers = "HTTP/1.1 200 OK\r\nX-Api-Status-Code: 20000000\r\nX-Debug: HTTP/1.1\r\n\r\n";
         assert_eq!(parse("{}\n200", headers).unwrap().api_status, "20000000");
-    }
-
-    #[test]
-    fn config_values_are_quoted() {
-        assert_eq!(quote(r#"Authorization: Bearer a"b\c"#), r#"Authorization: Bearer a\"b\\c"#);
     }
 
     /// 锁定密钥头经标准输入交给 curl 后确实发了出去，表单字段和文件也在请求里。

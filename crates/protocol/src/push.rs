@@ -181,9 +181,18 @@ pub fn apns_jwt<E>(
     iat: u64,
     sign: impl FnOnce(&[u8]) -> Result<Vec<u8>, E>,
 ) -> Result<String, E> {
-    use crate::remote::encode_base64url;
     let header = serde_json::json!({ "alg": "ES256", "kid": key_id });
     let claims = serde_json::json!({ "iss": team_id, "iat": iat });
+    jwt(&header, &claims, sign)
+}
+
+/// JWT 的紧凑写法：`header.claims` 交给 `sign` 签，再拼上签名。
+fn jwt<E>(
+    header: &serde_json::Value,
+    claims: &serde_json::Value,
+    sign: impl FnOnce(&[u8]) -> Result<Vec<u8>, E>,
+) -> Result<String, E> {
+    use crate::remote::encode_base64url;
     let input = format!(
         "{}.{}",
         encode_base64url(header.to_string().as_bytes()),
@@ -435,7 +444,6 @@ pub fn fcm_assertion<E>(
     iat: u64,
     sign: impl FnOnce(&[u8]) -> Result<Vec<u8>, E>,
 ) -> Result<String, E> {
-    use crate::remote::encode_base64url;
     let header = serde_json::json!({ "alg": "RS256", "typ": "JWT" });
     let claims = serde_json::json!({
         "iss": client_email,
@@ -444,13 +452,7 @@ pub fn fcm_assertion<E>(
         "iat": iat,
         "exp": iat + JWT_LIFETIME,
     });
-    let input = format!(
-        "{}.{}",
-        encode_base64url(header.to_string().as_bytes()),
-        encode_base64url(claims.to_string().as_bytes())
-    );
-    let signature = sign(input.as_bytes())?;
-    Ok(format!("{input}.{}", encode_base64url(&signature)))
+    jwt(&header, &claims, sign)
 }
 
 /// 拿 `fcm_assertion` 签的 JWT 换 access token 的请求体（`application/x-www-form-urlencoded`，`POST` 到

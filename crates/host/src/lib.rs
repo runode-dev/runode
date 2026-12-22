@@ -88,6 +88,12 @@ impl SpawnOptions {
     pub(crate) fn headless(cwd: Option<PathBuf>) -> Self {
         Self { size: SPAWN_SIZE, cwd, integration: IntegrationMode::Detect, start: true, shell: None, settings: None }
     }
+
+    /// 交接时原样重开还没启动 shell 的会话：等 `ClientMsg::Start`，用哪种集成由它说。
+    #[cfg(unix)]
+    pub(crate) fn unstarted(size: GridSize, cwd: Option<PathBuf>, shell: Option<String>) -> Self {
+        Self { size, cwd, integration: IntegrationMode::Off, start: false, shell, settings: None }
+    }
 }
 
 /// 宿主本身。可以随意克隆，各份是同一个宿主。

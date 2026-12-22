@@ -26,6 +26,7 @@ mod bonjour;
 mod bridge;
 pub mod client;
 pub mod datagram;
+mod deadline;
 mod devices;
 mod files;
 mod gate;

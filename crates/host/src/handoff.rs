@@ -19,9 +19,11 @@ mod give;
 mod take;
 
 use std::{
-    fmt,
+    fmt, io,
+    net::Shutdown,
     os::{fd::AsRawFd as _, unix::net::UnixStream},
-    sync::Arc,
+    sync::{Arc, mpsc},
+    thread,
     time::{Duration, Instant},
 };
 
@@ -157,6 +159,40 @@ fn kill_peer(stream: &UnixStream) {
             }
         }
         _ => tracing::warn!("cannot tell which process the stuck new host is"),
+    }
+}
+
+/// 看门狗：到 `until` 还没撤掉就先做 `expired`、再断开连接，卡在这条连接上发或者读的那边随之失败。
+struct Watchdog {
+    disarm: mpsc::Sender<()>,
+    thread: thread::JoinHandle<bool>,
+}
+
+impl Watchdog {
+    fn arm(
+        stream: &UnixStream,
+        until: Instant,
+        expired: impl FnOnce(&UnixStream) + Send + 'static,
+    ) -> io::Result<Self> {
+        let stream = stream.try_clone()?;
+        let (disarm, disarmed) = mpsc::channel();
+        let thread = thread::Builder::new().name("handoff-watchdog".into()).spawn(move || {
+            match disarmed.recv_timeout(until.saturating_duration_since(Instant::now())) {
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    expired(&stream);
+                    let _ = stream.shutdown(Shutdown::Both);
+                    true
+                }
+                Ok(()) | Err(mpsc::RecvTimeoutError::Disconnected) => false,
+            }
+        })?;
+        Ok(Self { disarm, thread })
+    }
+
+    /// 撤掉，返回它是不是已经到期动手了。
+    fn disarm(self) -> bool {
+        let _ = self.disarm.send(());
+        self.thread.join().unwrap_or(true)
     }
 }
 

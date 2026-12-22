@@ -7,12 +7,15 @@ use std::{
     ffi::OsString,
     path::{Path, PathBuf},
     process::Command,
-    sync::{Arc, OnceLock, PoisonError},
+    sync::{Arc, PoisonError},
     time::Duration,
 };
 
-use runode_agent::oneshot::{RunError, login_shell_path, run_command};
-use runode_protocol::todo::{DEFAULT_RUN_TIMEOUT, RunOutcome, Schedule, ScheduleRun, TodoSpec, When};
+use runode_agent::oneshot::{RunError, run_command};
+use runode_protocol::{
+    ENV_BIN,
+    todo::{DEFAULT_RUN_TIMEOUT, RunOutcome, Schedule, ScheduleRun, TodoSpec, When},
+};
 
 use super::{
     State, Todos,
@@ -26,9 +29,6 @@ const RUN_OUTPUT_LIMIT: usize = 2000;
 
 /// 命令的环境里叫它跑的定时的标识（`Schedule::id`）。
 const ENV_SCHEDULE: &str = "RUNODE_SCHEDULE";
-
-/// 桌面经 `Host::set_env` 交给宿主的 runode 可执行文件的路径（`runode_cli::ENV_BIN`）。
-const ENV_BIN: &str = "RUNODE_BIN";
 
 /// 跑命令的解释器，报找不到时用。
 #[cfg(unix)]
@@ -295,18 +295,13 @@ fn shell_command(run: &str) -> Command {
     command
 }
 
-/// 登录 shell 配好的 PATH，问一次、记住，问不到时为空。问到时也交给 `runode_git::set_path`：从访达打开的 app
-/// 拉起的宿主继承的 PATH 里没有 brew 这类目录，git 拉起的 git-lfs 和钩子在那里找不到。第一次问要起一个交互的
-/// shell，会卡住，不在要马上回话的地方第一个调。
+/// 登录 shell 配好的 PATH，问不到时为空。问到时也交给 `runode_git::set_path`：从访达打开的 app 拉起的宿主继承的
+/// PATH 里没有 brew 这类目录，git 拉起的 git-lfs 和钩子在那里找不到。第一次问要起一个交互的 shell，会卡住，
+/// 不在要马上回话的地方第一个调。
 pub(super) fn login_path() -> Option<OsString> {
-    static LOGIN: OnceLock<Option<OsString>> = OnceLock::new();
-    LOGIN
-        .get_or_init(|| {
-            let path = login_shell_path(&runode_terminal::pty::default_shell(), Path::new("/"))?;
-            runode_git::set_path(path.clone());
-            Some(path)
-        })
-        .clone()
+    let path = runode_terminal::shells::login_path()?;
+    runode_git::set_path(path.clone());
+    Some(path)
 }
 
 /// 命令的 PATH：`login_path`，后面接上 `env` 里 `ENV_BIN` 所在的目录，命令里能直接敲 `runode`。问不到时为空，

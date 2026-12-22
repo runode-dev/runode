@@ -83,16 +83,8 @@ impl Shared {
             }
         };
         for todo in todos.iter().filter(|todo| todo.session.is_some_and(|session| settled.contains(&session))) {
-            // 正在开始、清工作树或者用户正在改的下一轮再看；占住以后重读，读出列表以后它可能被改过。
-            let Some(claim) = self.todos.claim(&todo.id) else { continue };
-            let todo = match self.todos.with_db(|db| db.todo_by_id(&todo.id)) {
-                Ok(Some(todo)) => todo,
-                Ok(None) => continue,
-                Err(err) => {
-                    tracing::warn!("cannot read todo {}: {err}", todo.id);
-                    continue;
-                }
-            };
+            // 正在开始、清工作树或者用户正在改的下一轮再看。
+            let Some((claim, todo)) = self.claim_fresh(&todo.id) else { continue };
             let Some(session) = todo.session else { continue };
             // 报了没做成的留给用户，这次干活不再看。
             if todo.outcome == Some(Outcome::Failed) {
@@ -180,15 +172,7 @@ impl Shared {
             })
         };
         for todo in todos.iter().filter(|todo| why(todo, unix_now()).is_some()) {
-            let Some(claim) = self.todos.claim(&todo.id) else { continue };
-            let todo = match self.todos.with_db(|db| db.todo_by_id(&todo.id)) {
-                Ok(Some(todo)) => todo,
-                Ok(None) => continue,
-                Err(err) => {
-                    tracing::warn!("cannot read todo {}: {err}", todo.id);
-                    continue;
-                }
-            };
+            let Some((claim, todo)) = self.claim_fresh(&todo.id) else { continue };
             let (Some(reason), Some(session)) = (why(&todo, unix_now()), todo.session) else { continue };
             if !self.running(session) {
                 continue;

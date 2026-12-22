@@ -7809,6 +7809,7 @@ name = "runode-ssh"
 version = "0.3.0"
 dependencies = [
  "runode-subprocess",
+ "runode-types",
  "uds_windows",
  "windows-sys 0.61.2",
 ]
@@ -7816,6 +7817,9 @@ dependencies = [
 [[package]]
 name = "runode-subprocess"
 version = "0.3.0"
+dependencies = [
+ "libc",
+]
 
 [[package]]
 name = "runode-tasks"

@@ -138,9 +138,9 @@ mod files {
         SnapshotError,
         host_session::{HostSession, ReportRedactor},
     };
+    use runode_types::base64;
 
     use super::*;
-    use crate::common::base64;
 
     /// 把 `PIXELS` 按文件传、当 1 号图片铺在光标处 2 列 1 行的控制键。
     const PLACE_KEYS: &str = "a=T,t=f,f=32,i=1,s=2,v=2,c=2,r=1,q=2";
@@ -153,8 +153,8 @@ mod files {
         let fed = host.feed_output(&file_command(PLACE_KEYS, &path));
         std::fs::remove_file(&path).unwrap();
         let forwarded = fed.rewritten.expect("the command is rewritten");
-        assert!(!contains(&forwarded, base64(path.to_str().unwrap().as_bytes()).as_bytes()));
-        assert!(contains(&forwarded, base64(PIXELS).as_bytes()));
+        assert!(!contains(&forwarded, base64::encode(path.to_str().unwrap().as_bytes()).as_bytes()));
+        assert!(contains(&forwarded, base64::encode(PIXELS).as_bytes()));
 
         let mut session = idle_session();
         session.feed(&forwarded);
@@ -173,7 +173,7 @@ mod files {
         let command = [&b"ab"[..], &file_command(PLACE_KEYS, &path), b"cd"].concat();
         let mut host = idle_host();
         let whole = forwarded(&mut host, &command);
-        assert!(contains(&whole, base64(PIXELS).as_bytes()));
+        assert!(contains(&whole, base64::encode(PIXELS).as_bytes()));
         for cut in 0..=command.len() {
             let (head, tail) = command.split_at(cut);
             let mut out = forwarded(&mut host, head);
@@ -190,7 +190,7 @@ mod files {
         let mut host = idle_host();
         let fed = host.feed_output(&file_command("a=T,t=t,f=32,i=1,s=2,v=2,q=2", &path));
         assert!(!path.exists());
-        assert!(contains(&fed.rewritten.unwrap(), base64(PIXELS).as_bytes()));
+        assert!(contains(&fed.rewritten.unwrap(), base64::encode(PIXELS).as_bytes()));
     }
 
     /// 读不成的原样交给 VT，它回不支持（`q=1` 只回错误）；读成了的 `q=1` 不回话。

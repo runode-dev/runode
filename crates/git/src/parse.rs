@@ -13,25 +13,14 @@ use crate::{FileDiff, FileStatus, Hunk, Line, LineKind, snapshot::MAX_FILE_LINES
 pub(crate) fn parse_status(output: &[u8]) -> (HashMap<PathBuf, FileStatus>, Vec<PathBuf>) {
     let mut statuses = HashMap::new();
     let mut ignored = Vec::new();
-    let mut fields = output.split(|b| *b == 0).filter(|field| !field.is_empty());
-    while let Some(field) = fields.next() {
-        if field.len() < 4 || field.starts_with(b"## ") {
-            continue;
-        }
-        let (x, y) = (field[0], field[1]);
-        // 按原来的字节，不是 UTF-8 的文件名也原样留着，暂存、丢弃时才找得到它。
-        let path = PathBuf::from(&crate::os_str(field[3..].strip_suffix(b"/").unwrap_or(&field[3..])));
-        // 改名和复制后面跟着原来的路径，单独占一项。
-        if matches!(x, b'R' | b'C') || matches!(y, b'R' | b'C') {
-            fields.next();
-        }
+    for (x, y, path, _) in status_entries(output) {
         let status = match (x, y) {
             (b'!', b'!') => {
                 ignored.push(path);
                 continue;
             }
             (b'?', b'?') => FileStatus::Untracked,
-            (b'U', _) | (_, b'U') | (b'A', b'A') | (b'D', b'D') => FileStatus::Conflicted,
+            _ if conflicted(x, y) => FileStatus::Conflicted,
             (b'D', _) | (_, b'D') => FileStatus::Deleted,
             (b'R', _) | (_, b'R') => FileStatus::Renamed,
             (b'A', _) => FileStatus::Added,
@@ -54,35 +43,41 @@ pub(crate) fn status_sections(output: &[u8]) -> (Vec<FileDiff>, Vec<FileDiff>) {
         _ => Some(FileStatus::Modified),
     };
     let (mut staged, mut unstaged) = (Vec::new(), Vec::new());
-    let mut fields = output.split(|b| *b == 0).filter(|field| !field.is_empty());
-    while let Some(field) = fields.next() {
-        if field.len() < 4 || field.starts_with(b"## ") {
+    for (x, y, path, old) in status_entries(output) {
+        if conflicted(x, y) {
             continue;
         }
-        let (x, y) = (field[0], field[1]);
-        let path = PathBuf::from(&crate::os_str(field[3..].strip_suffix(b"/").unwrap_or(&field[3..])));
-        let old_path = (matches!(x, b'R' | b'C') || matches!(y, b'R' | b'C'))
-            .then(|| fields.next().map(|old| PathBuf::from(&crate::os_str(old))))
-            .flatten();
-        if matches!((x, y), (b'U', _) | (_, b'U') | (b'A', b'A') | (b'D', b'D')) {
-            continue;
-        }
+        let old_path = old.map(|old| PathBuf::from(&crate::os_str(old)));
         for (code, files) in [(x, &mut staged), (y, &mut unstaged)] {
             let Some(status) = side(code) else { continue };
             files.push(FileDiff {
-                path: path.clone(),
                 old_path: old_path.clone().filter(|_| status == FileStatus::Renamed),
-                status,
-                added: 0,
-                removed: 0,
-                hunks: Vec::new(),
-                binary: false,
                 truncated: true,
-                gitlink: false,
+                ..FileDiff::new(path.clone(), status)
             });
         }
     }
     (staged, unstaged)
+}
+
+/// `git status --porcelain=v1 -z` 的输出里每个文件一项：暂存区和工作区两位状态码、路径，改名和复制的另有
+/// 原来的路径。
+fn status_entries(output: &[u8]) -> impl Iterator<Item = (u8, u8, PathBuf, Option<&[u8]>)> {
+    let mut fields = output.split(|b| *b == 0).filter(|field| !field.is_empty());
+    std::iter::from_fn(move || {
+        let field = fields.find(|field| field.len() >= 4 && !field.starts_with(b"## "))?;
+        let (x, y) = (field[0], field[1]);
+        // 按原来的字节，不是 UTF-8 的文件名也原样留着，暂存、丢弃时才找得到它。
+        let path = PathBuf::from(&crate::os_str(field[3..].strip_suffix(b"/").unwrap_or(&field[3..])));
+        // 改名和复制后面跟着原来的路径，单独占一项。
+        let old = if matches!(x, b'R' | b'C') || matches!(y, b'R' | b'C') { fields.next() } else { None };
+        Some((x, y, path, old))
+    })
+}
+
+/// 两位状态码说的是冲突。
+fn conflicted(x: u8, y: u8) -> bool {
+    matches!((x, y), (b'U', _) | (_, b'U') | (b'A', b'A') | (b'D', b'D'))
 }
 
 /// 解析 `git diff` 的统一格式输出。
@@ -102,17 +97,7 @@ pub(crate) fn parse_diff(text: &str) -> Vec<FileDiff> {
         }
         if let Some(header) = line.strip_prefix("diff --git ") {
             skipping = false;
-            files.push(FileDiff {
-                path: header_path(header).unwrap_or_default(),
-                old_path: None,
-                status: FileStatus::Modified,
-                added: 0,
-                removed: 0,
-                hunks: Vec::new(),
-                binary: false,
-                truncated: false,
-                gitlink: false,
-            });
+            files.push(FileDiff::new(header_path(header).unwrap_or_default(), FileStatus::Modified));
             in_hunk = false;
             continue;
         }

@@ -3,7 +3,8 @@
 
 mod common;
 
-use common::{base64, file_command, idle_host, idle_session};
+use common::{file_command, idle_host, idle_session};
+use runode_types::base64;
 
 /// 1×1 的不透明红色 PNG。
 const RED_PNG: &[u8] = b"\x89PNG\x0d\x0a\x1a\x0a\x00\x00\x00\x0dIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\x0dIDATx\x9cc\xf8\xcf\xc0\xf0\x1f\x00\x05\x00\x01\xff\x89\x99=\x1d\x00\x00\x00\x00IEND\xaeB`\x82";
@@ -13,7 +14,7 @@ fn png_images_are_decoded_once_the_decoder_is_installed() {
     // SAFETY: 这个进程里只有这一个测试，还没建过 VT。
     unsafe { runode_terminal::install_png_decoder() };
     let mut session = idle_session();
-    session.feed(format!("\x1b_Ga=T,f=100,i=1,q=2;{}\x1b\\", base64(RED_PNG)).as_bytes());
+    session.feed(format!("\x1b_Ga=T,f=100,i=1,q=2;{}\x1b\\", base64::encode(RED_PNG)).as_bytes());
     let [image] = session.frame().images.clone().try_into().unwrap();
     assert_eq!(session.image_rgba(image.id, image.generation), Some((1, 1, vec![255, 0, 0, 255])));
 

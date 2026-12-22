@@ -1,7 +1,5 @@
 //! 发给程序的输入：按键、输入法上屏的文字、粘贴、改写正在编辑的输入、重新载入 shell，以及清屏。
 
-use std::time::Instant;
-
 use libghostty_vt::{key, key::OptionAsAlt, mode::Mode, paste, screen::Screen, terminal::ScrollViewport};
 use runode_types::{input::KeyInput, settings};
 
@@ -13,11 +11,6 @@ use crate::{
 };
 
 impl Session {
-    /// 最近一次向程序发输入（按键、文本、粘贴等）的时刻；从没发过时为 `None`。
-    pub fn last_input(&self) -> Option<Instant> {
-        self.input_at
-    }
-
     /// 经 libghostty 编码一次按键，它会遵守运行中程序要求的模式（应用光标键、
     /// Kitty 键盘协议、modifyOtherKeys 等）。按键没有产生字节时返回 false，
     /// 调用方可以交给平台处理。
@@ -180,9 +173,8 @@ impl Session {
         self.send_input(bytes.to_vec());
     }
 
-    /// 向程序发输入之前：记下时刻，回到最底部，并清掉选区。
+    /// 向程序发输入之前：回到最底部，并清掉选区。
     pub(super) fn before_input(&mut self) {
-        self.input_at = Some(Instant::now());
         self.clear_selection();
         if !self.terminal.viewport_active().unwrap_or(true) {
             self.terminal.scroll_viewport(ScrollViewport::Bottom);

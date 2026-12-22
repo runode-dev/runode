@@ -700,24 +700,10 @@ impl Connection {
         match self.shared.send_to_ui(preferred, asker, request) {
             ToUi::Sent(_) => {}
             ToUi::NoDesktop(request) => self.headless(req, *request),
-            ToUi::Busy(Asker::Client { origin, req, .. }) => {
-                origin.control(&HostMsg::Error {
-                    req: Some(req),
-                    id: None,
-                    message: ERROR_WINDOW_BUSY.into(),
-                    reason: None,
-                });
-            }
-            ToUi::Busy(_) => {}
-            ToUi::Gone(Some(Asker::Client { origin, req, .. })) => {
-                origin.control(&HostMsg::Error {
-                    req: Some(req),
-                    id: None,
-                    message: ERROR_WINDOW_GONE.into(),
-                    reason: None,
-                });
-            }
-            ToUi::Gone(_) => {}
+            ToUi::Busy => self.error(Some(req), None, ERROR_WINDOW_BUSY.into()),
+            ToUi::Gone(Some(_)) => self.error(Some(req), None, ERROR_WINDOW_GONE.into()),
+            // 界面的读线程已经替它回过话。
+            ToUi::Gone(None) => {}
         }
     }
 
@@ -731,13 +717,12 @@ impl Connection {
                 self.out.control(&HostMsg::Layout { req, windows: shared.held_layout() });
             }
             ClientMsg::RenameWorkspace { req, window, workspace, name } => {
-                let reply = shared.rename_workspace(req, window, workspace, &name);
-                self.out.control(&reply.unwrap_or_else(|message| HostMsg::Error {
-                    req: Some(req),
-                    id: None,
-                    message,
-                    reason: None,
-                }));
+                match shared.rename_workspace(req, window, workspace, &name) {
+                    Ok(reply) => {
+                        self.out.control(&reply);
+                    }
+                    Err(message) => self.error(Some(req), None, message),
+                }
             }
             ClientMsg::OpenWorkspace { req, dir, name, .. } => {
                 self.read_files(req, "host-open-workspace", move || shared.open_workspace(req, dir, name));

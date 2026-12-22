@@ -8,6 +8,7 @@ publish.workspace = true
 
 [dependencies]
 runode-subprocess.workspace = true
+runode-types.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 # askpass 经 AF_UNIX 的 socket 问桌面。

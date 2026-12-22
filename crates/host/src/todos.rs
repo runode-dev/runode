@@ -709,17 +709,9 @@ impl Shared {
             }
         };
         for todo in &done {
-            // 正在开始的下一轮再看；占住以后重读，读出列表以后它可能被取消完成、又开始过。
-            let Some(_claim) = self.todos.claim(&todo.id) else { continue };
-            let todo = match self.todos.with_db(|db| db.todo_by_id(&todo.id)) {
-                Ok(Some(todo)) if todo.done_at.is_some() && todo.worktree_dir.is_some() => todo,
-                Ok(_) => continue,
-                Err(err) => {
-                    tracing::warn!("cannot read todo {}: {err}", todo.id);
-                    continue;
-                }
-            };
-            if self.in_use(&todo) {
+            // 正在开始的下一轮再看；读出列表以后它可能被取消完成、又开始过。
+            let Some((_claim, todo)) = self.claim_fresh(&todo.id) else { continue };
+            if todo.done_at.is_none() || todo.worktree_dir.is_none() || self.in_use(&todo) {
                 continue;
             }
             let (worktree_gone, branch_gone) = clean_worktree(&todo);
@@ -742,6 +734,18 @@ impl Shared {
     /// 占住任务 `id`，占不住时回一句让前端再试。
     fn claim_todo(&self, id: &str) -> Result<Claim<'_>, String> {
         self.todos.claim(id).ok_or_else(|| format!("todo {id} is starting or being cleaned up; try again"))
+    }
+
+    /// 占住任务 `id` 再重读它：先前读出的那份可能已经过时。占不住、任务没了、读不了时为空。
+    fn claim_fresh(&self, id: &str) -> Option<(Claim<'_>, Todo)> {
+        let claim = self.todos.claim(id)?;
+        match self.todos.with_db(|db| db.todo_by_id(id)) {
+            Ok(todo) => todo.map(|todo| (claim, todo)),
+            Err(err) => {
+                tracing::warn!("cannot read todo {id}: {err}");
+                None
+            }
+        }
     }
 
     /// 前端写的任务（标识，或者 `5`、`#5` 这样的编号）的标识。

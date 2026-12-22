@@ -190,19 +190,12 @@ fn download_once(
 #[cfg(not(target_os = "macos"))]
 fn retry_unrevoked<T>(url: &str, mut run: impl FnMut(bool) -> Result<T, Error>) -> Result<T, Error> {
     match run(false) {
-        Err(Error::Network(reason)) if cfg!(windows) && revocation_unchecked(&reason) => {
+        Err(Error::Network(reason)) if cfg!(windows) && runode_subprocess::revocation_unchecked(&reason) => {
             tracing::info!("retrying {url} without the certificate revocation check: {reason}");
             run(true)
         }
         result => result,
     }
-}
-
-/// Schannel 查不到吊销状态的报错：`CRYPT_E_NO_REVOCATION_CHECK`、`CRYPT_E_REVOCATION_OFFLINE`。
-#[cfg(not(target_os = "macos"))]
-fn revocation_unchecked(error: &str) -> bool {
-    let error = error.to_ascii_lowercase();
-    ["0x80092012", "0x80092013"].iter().any(|code| error.contains(code))
 }
 
 /// 不加 `-q`：照用户 `~/.curlrc` 里的代理走。

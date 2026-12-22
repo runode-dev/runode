@@ -11,6 +11,8 @@
 //! `-EncodedCommand` 传，不用引号；stdin 还要交给后面的程序时，它的 stdin 接到 `nul`。cmd 一行最长 `CMD_LINE_MAX` 个字符，
 //! 编码后的脚本是原文的两倍多，脚本要写得紧：`-ErrorAction` 一律写成 `-EA`，`SilentlyContinue` 写成 `0`。
 
+use runode_types::base64;
+
 use super::{
     BIN_DIR, BUILD_KEEP_DAYS, Entry, PART_KEEP_DAYS, PROBE_EXIT, PRUNED, SUMS_FILE, UPLOADED, UPLOADS_DIR,
     install_dir_name,
@@ -237,24 +239,12 @@ fn powershell(script: &str) -> String {
 /// PowerShell 的 `-EncodedCommand` 的参数：`script` 按 UTF-16LE 编成 base64，不经任何 shell 的引号和展开。
 pub fn encoded_command(script: &str) -> String {
     let bytes: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
-    base64(&bytes)
-}
-
-fn base64(bytes: &[u8]) -> String {
-    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for chunk in bytes.chunks(3) {
-        let n = chunk.iter().enumerate().fold(0u32, |n, (ix, &byte)| n | u32::from(byte) << (16 - 8 * ix));
-        for ix in 0..4 {
-            out.push(if ix <= chunk.len() { char::from(ALPHABET[(n >> (18 - 6 * ix)) as usize & 63]) } else { '=' });
-        }
-    }
-    out
+    base64::encode(&bytes)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{CMD_LINE_MAX, CMD_LINE_ROOM, base64, encoded_command, install_command, preamble};
+    use super::{CMD_LINE_MAX, CMD_LINE_ROOM, encoded_command, install_command, preamble};
 
     /// `encoded_command` 的逆：base64 解回 UTF-16LE 再解成文字。
     fn decode(encoded: &str) -> String {
@@ -311,14 +301,5 @@ mod tests {
         let many: Vec<_> = (0..60).map(|n| (format!("file-{n}.dll"), sum.clone())).chain(sums).collect();
         let err = install_command(dir, &part, &many).unwrap_err();
         assert!(err.contains("67 files"), "{err}");
-    }
-
-    #[test]
-    fn encodes_base64() {
-        assert_eq!(base64(b""), "");
-        assert_eq!(base64(b"f"), "Zg==");
-        assert_eq!(base64(b"fo"), "Zm8=");
-        assert_eq!(base64(b"foo"), "Zm9v");
-        assert_eq!(base64(b"foobar"), "Zm9vYmFy");
     }
 }

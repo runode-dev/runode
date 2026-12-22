@@ -8,12 +8,13 @@ use std::{
     path::PathBuf,
 };
 
-use runode_paths::Dirs;
+use runode_paths::{Dirs, private_options};
 use runode_protocol::remote::{Bytes, DeviceId};
+use runode_types::random::random_bytes;
 use serde::{Deserialize, Serialize};
 
 use super::{PairedMachine, tunnel::TunnelKey};
-use crate::files::{no_home, private_options, random, read_json, write_json};
+use crate::files::{no_home, read_json, write_json};
 
 /// 文件格式的版本，格式变了、旧版本读不懂时加一。
 const FILE_VERSION: u32 = 1;
@@ -130,7 +131,7 @@ pub(super) fn tunnel_key(dirs: &Dirs, id: &str) -> io::Result<TunnelKey> {
             });
             return false;
         }
-        key = random();
+        key = random_bytes();
         let Ok(generated) = &key else { return false };
         stored.tunnel_key = Some(Bytes(generated.to_vec()));
         true

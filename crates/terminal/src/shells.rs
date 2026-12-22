@@ -34,13 +34,18 @@ pub fn find_commands(path: Option<&OsStr>, programs: &[String]) -> Vec<Option<St
 }
 
 /// 没有 shell 报告 PATH 时找命令用的 PATH：登录 shell 配好的，问不到时是新起的 shell 会拿到的
-/// （`pty::spawn_path`）。从访达、程序坞或 launchd 拉起的进程自己的 PATH 里没有 brew、`~/.local/bin` 这类
-/// 目录，用户装的 agent 多半在那里。登录 shell 一个进程只问一次。
+/// （`pty::spawn_path`）。
 fn default_path() -> Option<OsString> {
+    login_path().or_else(crate::pty::spawn_path)
+}
+
+/// 登录 shell 配好的 PATH，一个进程只问一次，问不到时为空。从访达、程序坞或 launchd 拉起的进程自己的 PATH 里
+/// 没有 brew、`~/.local/bin` 这类目录，用户装的命令多半在那里。第一次问会起一个交互的 shell，会卡住。
+pub fn login_path() -> Option<OsString> {
     static LOGIN: OnceLock<Option<OsString>> = OnceLock::new();
     // 在 `/` 里起：项目目录里的 direnv 这类配置不该被它读到、执行。
     let login = || runode_agent::oneshot::login_shell_path(&crate::pty::default_shell(), Path::new("/"));
-    LOGIN.get_or_init(login).clone().or_else(crate::pty::spawn_path)
+    LOGIN.get_or_init(login).clone()
 }
 
 /// PATH 是 `path` 时找命令的目录：只要绝对路径的项，空项和相对路径落在调用方的当前目录，那里的同名文件

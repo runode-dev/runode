@@ -137,18 +137,9 @@ fn within(root: &Path, path: &Path, top: bool) -> io::Result<()> {
     }
 }
 
-/// 新建只有自己能读写的文件 `path`；已经有了就失败。
-fn new_file(path: &Path) -> io::Result<fs::File> {
-    let mut options = fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    options.open(path)
-}
-
-/// `UploadOp::Chunk`。
+/// `UploadOp::Chunk`。第一块（`offset` 为 0）新建只有自己能读写的文件，已经有了就失败。
 fn append(path: &Path, offset: u64, bytes: &[u8]) -> io::Result<()> {
-    let mut file = if offset == 0 { new_file(path)? } else { fs::OpenOptions::new().write(true).open(path)? };
+    let mut file = runode_paths::private_options().write(true).create_new(offset == 0).open(path)?;
     let len = file.metadata()?.len();
     if len != offset {
         let message = format!("{} has {len} bytes, not {offset}", path.display());

@@ -61,24 +61,6 @@ pub(super) struct Highlight {
 }
 
 impl Session {
-    /// 终端当前的 16 个 ANSI 颜色。
-    pub fn ansi_colors(&self) -> [Rgb; 16] {
-        let palette = self.palette();
-        std::array::from_fn(|i| palette[i])
-    }
-
-    /// 终端当前的 256 色调色板，跟着主题、配置和程序用 OSC 4 改的颜色走。读不到时用默认
-    /// 前景色代替。
-    pub fn palette(&self) -> [Rgb; 256] {
-        match self.terminal.color_palette() {
-            Ok(palette) => std::array::from_fn(|i| rgb(palette.0[i])),
-            Err(err) => {
-                tracing::warn!("failed to read the palette: {err}");
-                [self.renderer.borrow().frame.foreground; 256]
-            }
-        }
-    }
-
     /// 运行中的程序是否正为同步更新冻结屏幕；即使没有新输出，
     /// 过了 `SYNC_OUTPUT_TIMEOUT` 视图也必须重绘。
     pub fn render_held(&self) -> bool {

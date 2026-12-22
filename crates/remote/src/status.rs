@@ -8,11 +8,11 @@ use std::{
     net::IpAddr,
 };
 
-use runode_paths::Dirs;
+use runode_paths::{Dirs, private_options};
 use runode_protocol::remote::{Bytes, DeviceId};
 use serde::{Deserialize, Serialize};
 
-use crate::files::{no_home, private_options, read_json};
+use crate::files::{no_home, read_json};
 
 /// 开着的监听方的状态。
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

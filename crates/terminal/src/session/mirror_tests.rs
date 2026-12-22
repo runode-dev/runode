@@ -7,10 +7,7 @@
 
 use std::time::Duration;
 
-use libghostty_vt::{
-    Terminal,
-    mode::{self, Mode},
-};
+use libghostty_vt::{Terminal, mode::Mode};
 use runode_types::{
     color::Rgb,
     grid::GridSize,
@@ -25,29 +22,9 @@ use crate::{
     testing::unstarted_pty,
     vt::{
         self,
-        tests::{RECORDED_ZSH_VIM_LESS, Rng, mixed_output},
+        tests::{MODES, RECORDED_ZSH_VIM_LESS, Rng, mixed_output},
     },
 };
-
-/// 比较时读的模式：会被字节流和主题改动的那些，含同步输出（2026）和光标闪烁（12）。
-const MODES: [Mode; 16] = [
-    Mode::INSERT,
-    Mode::DECCKM,
-    Mode::ORIGIN,
-    Mode::WRAPAROUND,
-    Mode::CURSOR_BLINKING,
-    Mode::CURSOR_VISIBLE,
-    Mode::ALT_SCREEN,
-    Mode::ALT_SCREEN_SAVE,
-    Mode::BRACKETED_PASTE,
-    Mode::SYNC_OUTPUT,
-    Mode::FOCUS_EVENT,
-    Mode::SGR_MOUSE,
-    Mode::ANY_MOUSE,
-    Mode::IN_BAND_RESIZE,
-    Mode::KEYPAD_KEYS,
-    Mode::new(1048, mode::Kind::Dec),
-];
 
 /// 逐行比文字的回滚历史最多几行；更早的只比行数，免得测试太慢。
 const COMPARED_ROWS: usize = 200;
@@ -296,11 +273,8 @@ fn images_read_from_files_keep_the_terminals_in_step() {
         if id < COUNT && rng.chance(1) {
             id += 1;
             let file = if id % 4 == 0 { &missing } else { &path };
-            let mut encoded = Vec::new();
-            vt::encode_base64(file.to_str().unwrap().as_bytes(), &mut encoded);
-            data.extend(format!("\x1b_Ga=T,t=f,f=32,s=2,v=2,i={id},q=2;").as_bytes());
-            data.extend(encoded);
-            data.extend(b"\x1b\\");
+            let encoded = runode_types::base64::encode(file.to_str().unwrap().as_bytes());
+            data.extend(format!("\x1b_Ga=T,t=f,f=32,s=2,v=2,i={id},q=2;{encoded}\x1b\\").as_bytes());
         }
     }
     assert_eq!(id, COUNT, "not enough images in the output");

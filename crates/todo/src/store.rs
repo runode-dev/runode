@@ -12,7 +12,7 @@ use runode_types::{
     session::SessionId,
     todo::{Outcome, RunOutcome, Schedule, ScheduleRun, ScheduleRunRecord, Todo, TodoSpec, When},
 };
-use rusqlite::{Connection, OptionalExtension as _, Row, Transaction, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension as _, Params, Row, Transaction, TransactionBehavior, params};
 
 /// 这个版本认得的表结构。
 const VERSION: i64 = 7;
@@ -340,6 +340,46 @@ fn insert_todo(
     Ok(id)
 }
 
+/// 在 `tx` 里把表 `table`（`todos` 或 `schedules`，这些列两张表里同名）中 `id` 要做的事换成 `spec`。
+fn update_spec(tx: &Transaction<'_>, table: &str, id: &str, spec: &TodoSpec) -> Result<()> {
+    tx.execute(
+        &format!(
+            "UPDATE {table} SET title = ?2, prompt = ?3, dir = ?4, agent = ?5, worktree = ?6, skills = ?7,
+                 subagent = ?8, attachments = ?9, auto = ?10, auto_done = ?11, time_limit = ?12
+             WHERE id = ?1"
+        ),
+        params![
+            id,
+            spec.title,
+            spec.prompt,
+            path_bytes(&spec.dir),
+            spec.agent,
+            spec.worktree,
+            spec.skills.join("\n"),
+            spec.subagent,
+            paths_bytes(&spec.attachments),
+            spec.auto,
+            spec.auto_done,
+            spec.time_limit
+        ],
+    )
+    .map_err(failed)?;
+    Ok(())
+}
+
+/// 表 `table`（`todos` 或 `schedules`）里有没有 `id`。
+fn exists(conn: &Connection, table: &str, id: &str) -> Result<bool> {
+    conn.query_row(&format!("SELECT EXISTS (SELECT 1 FROM {table} WHERE id = ?1)"), [id], |row| row.get(0))
+        .map_err(failed)
+}
+
+/// 把多查了一条的 `rows` 截成最多 `limit` 条，另给后面还有没有。
+fn page<T>(mut rows: Vec<T>, limit: u32) -> (Vec<T>, bool) {
+    let more = rows.len() > limit as usize;
+    rows.truncate(limit as usize);
+    (rows, more)
+}
+
 /// 在 `tx` 里读定时 `id` 现在的样子，照它到了点（`now` 不早于下一次到点）时返回；已经删掉了、还没到点时为空。
 fn due_schedule(tx: &Transaction<'_>, id: &str, now: u64) -> Result<Option<Schedule>> {
     let current = tx
@@ -504,34 +544,40 @@ impl Store {
         self.conn.query_row("PRAGMA data_version", [], |row| row.get(0)).map_err(failed)
     }
 
+    /// `sql` 查出的每一行，按 `row` 读。
+    fn query_all<T>(
+        &self,
+        sql: &str,
+        params: impl Params,
+        row: impl FnMut(&Row<'_>) -> rusqlite::Result<T>,
+    ) -> Result<Vec<T>> {
+        let mut statement = self.conn.prepare(sql).map_err(failed)?;
+        let rows = statement.query_map(params, row).map_err(failed)?;
+        rows.collect::<rusqlite::Result<_>>().map_err(failed)
+    }
+
     /// 没完成的任务和最近 `DONE_KEPT` 内完成的，按先后排好。
     pub fn list_todos(&self, now: u64) -> Result<Vec<Todo>> {
         let since = now.saturating_sub(DONE_KEPT) as i64;
-        let mut statement = self
-            .conn
-            .prepare(&format!(
-                "SELECT {TODO_COLUMNS} FROM todos WHERE done_at IS NULL OR done_at >= ?1 ORDER BY rank, created"
-            ))
-            .map_err(failed)?;
-        let rows = statement.query_map([since], todo).map_err(failed)?;
-        rows.collect::<rusqlite::Result<_>>().map_err(failed)
+        self.query_all(
+            &format!("SELECT {TODO_COLUMNS} FROM todos WHERE done_at IS NULL OR done_at >= ?1 ORDER BY rank, created"),
+            [since],
+            todo,
+        )
     }
 
     /// 完成了的任务，完成得晚的在前，跳过前 `offset` 张、最多 `limit` 张；`schedule` 给了时只要它开出的。
     /// 另给后面还有没有：多要一张看看。
     pub fn list_done_todos(&self, schedule: Option<&str>, offset: u32, limit: u32) -> Result<(Vec<Todo>, bool)> {
-        let mut statement = self
-            .conn
-            .prepare(&format!(
+        let todos = self.query_all(
+            &format!(
                 "SELECT {TODO_COLUMNS} FROM todos WHERE done_at IS NOT NULL AND (?1 IS NULL OR schedule = ?1)
                  ORDER BY done_at DESC, created DESC, id LIMIT ?2 OFFSET ?3"
-            ))
-            .map_err(failed)?;
-        let rows = statement.query_map(params![schedule, limit.saturating_add(1), offset], todo).map_err(failed)?;
-        let mut todos: Vec<Todo> = rows.collect::<rusqlite::Result<_>>().map_err(failed)?;
-        let more = todos.len() > limit as usize;
-        todos.truncate(limit as usize);
-        Ok((todos, more))
+            ),
+            params![schedule, limit.saturating_add(1), offset],
+            todo,
+        )?;
+        Ok(page(todos, limit))
     }
 
     /// 定时 `schedule` 的检查记录，新的在前，跳过前 `offset` 条、最多 `limit` 条，另给后面还有没有：多要一条
@@ -542,28 +588,17 @@ impl Store {
         offset: u32,
         limit: u32,
     ) -> Result<Option<(Vec<ScheduleRunRecord>, bool)>> {
-        let exists: bool = self
-            .conn
-            .query_row("SELECT EXISTS (SELECT 1 FROM schedules WHERE id = ?1)", [schedule], |row| row.get(0))
-            .map_err(failed)?;
-        if !exists {
+        if !exists(&self.conn, "schedules", schedule)? {
             return Ok(None);
         }
-        let mut statement = self
-            .conn
-            .prepare(
-                "SELECT r.id, r.at, r.outcome, r.output, r.todo, t.number FROM schedule_runs r
-                 LEFT JOIN todos t ON t.id = r.todo
-                 WHERE r.schedule = ?1 ORDER BY r.at DESC, r.id DESC LIMIT ?2 OFFSET ?3",
-            )
-            .map_err(failed)?;
-        let rows = statement
-            .query_map(params![schedule, limit.saturating_add(1), offset], schedule_run_record)
-            .map_err(failed)?;
-        let mut runs: Vec<ScheduleRunRecord> = rows.collect::<rusqlite::Result<_>>().map_err(failed)?;
-        let more = runs.len() > limit as usize;
-        runs.truncate(limit as usize);
-        Ok(Some((runs, more)))
+        let runs = self.query_all(
+            "SELECT r.id, r.at, r.outcome, r.output, r.todo, t.number FROM schedule_runs r
+             LEFT JOIN todos t ON t.id = r.todo
+             WHERE r.schedule = ?1 ORDER BY r.at DESC, r.id DESC LIMIT ?2 OFFSET ?3",
+            params![schedule, limit.saturating_add(1), offset],
+            schedule_run_record,
+        )?;
+        Ok(Some(page(runs, limit)))
     }
 
     pub fn todo_by_id(&self, id: &str) -> Result<Option<Todo>> {
@@ -600,10 +635,7 @@ impl Store {
 
     /// 按建的先后排好的定时，`next_fire` 没填。
     pub fn list_schedules(&self) -> Result<Vec<Schedule>> {
-        let mut statement =
-            self.conn.prepare(&format!("SELECT {SCHEDULE_COLUMNS} FROM schedules ORDER BY rowid")).map_err(failed)?;
-        let rows = statement.query_map([], schedule).map_err(failed)?;
-        rows.collect::<rusqlite::Result<_>>().map_err(failed)
+        self.query_all(&format!("SELECT {SCHEDULE_COLUMNS} FROM schedules ORDER BY rowid"), [], schedule)
     }
 
     /// 加一张待办的任务，排在最后；`schedule` 是开出它的定时。返回新任务的标识。
@@ -618,26 +650,7 @@ impl Store {
     pub fn update_todo(&mut self, id: &str, spec: Option<&TodoSpec>, done_at: Option<Option<u64>>) -> Result<bool> {
         let tx = self.conn.transaction().map_err(failed)?;
         if let Some(spec) = spec {
-            tx.execute(
-                "UPDATE todos SET title = ?2, prompt = ?3, dir = ?4, agent = ?5, worktree = ?6, skills = ?7,
-                     subagent = ?8, attachments = ?9, auto = ?10, auto_done = ?11, time_limit = ?12
-                 WHERE id = ?1",
-                params![
-                    id,
-                    spec.title,
-                    spec.prompt,
-                    path_bytes(&spec.dir),
-                    spec.agent,
-                    spec.worktree,
-                    spec.skills.join("\n"),
-                    spec.subagent,
-                    paths_bytes(&spec.attachments),
-                    spec.auto,
-                    spec.auto_done,
-                    spec.time_limit
-                ],
-            )
-            .map_err(failed)?;
+            update_spec(&tx, "todos", id, spec)?;
         }
         if let Some(done_at) = done_at {
             tx.execute(
@@ -646,9 +659,7 @@ impl Store {
             )
             .map_err(failed)?;
         }
-        let exists = tx
-            .query_row("SELECT EXISTS (SELECT 1 FROM todos WHERE id = ?1)", [id], |row| row.get(0))
-            .map_err(failed)?;
+        let exists = exists(&tx, "todos", id)?;
         tx.commit().map_err(failed)?;
         Ok(exists)
     }
@@ -719,24 +730,22 @@ impl Store {
 
     /// 完成了、有工作树、还没清过的任务：宿主清掉它们的工作树和分支后用 `set_swept` 记下。
     pub fn unswept_done(&self) -> Result<Vec<Todo>> {
-        let mut statement = self
-            .conn
-            .prepare(&format!(
+        self.query_all(
+            &format!(
                 "SELECT {TODO_COLUMNS} FROM todos WHERE done_at IS NOT NULL AND worktree_dir IS NOT NULL AND swept = 0"
-            ))
-            .map_err(failed)?;
-        let rows = statement.query_map([], todo).map_err(failed)?;
-        rows.collect::<rusqlite::Result<_>>().map_err(failed)
+            ),
+            [],
+            todo,
+        )
     }
 
     /// 完成了的任务开过的会话，不按 `DONE_KEPT` 滤：给宿主收 shell 已经退出的会话。只读会话一列，不读提示词。
     pub fn done_sessions(&self) -> Result<Vec<SessionId>> {
-        let mut statement = self
-            .conn
-            .prepare("SELECT DISTINCT session FROM todos WHERE done_at IS NOT NULL AND session IS NOT NULL")
-            .map_err(failed)?;
-        let rows = statement.query_map([], |row| row.get::<_, String>(0)).map_err(failed)?;
-        let ids: Vec<String> = rows.collect::<rusqlite::Result<_>>().map_err(failed)?;
+        let ids = self.query_all(
+            "SELECT DISTINCT session FROM todos WHERE done_at IS NOT NULL AND session IS NOT NULL",
+            [],
+            |row| row.get::<_, String>(0),
+        )?;
         Ok(ids.iter().filter_map(|id| SessionId::from_str(id).ok()).collect())
     }
 
@@ -923,26 +932,7 @@ impl Store {
             .map_err(failed)?;
         }
         if let Some(spec) = spec {
-            tx.execute(
-                "UPDATE schedules SET title = ?2, prompt = ?3, dir = ?4, agent = ?5, worktree = ?6, skills = ?7,
-                     subagent = ?8, attachments = ?9, auto = ?10, auto_done = ?11, time_limit = ?12
-                 WHERE id = ?1",
-                params![
-                    id,
-                    spec.title,
-                    spec.prompt,
-                    path_bytes(&spec.dir),
-                    spec.agent,
-                    spec.worktree,
-                    spec.skills.join("\n"),
-                    spec.subagent,
-                    paths_bytes(&spec.attachments),
-                    spec.auto,
-                    spec.auto_done,
-                    spec.time_limit
-                ],
-            )
-            .map_err(failed)?;
+            update_spec(&tx, "schedules", id, spec)?;
         }
         if let Some(when) = when {
             let (kind, [at, hour, minute, days, minutes], cron) = when_columns(when)?;
@@ -954,9 +944,7 @@ impl Store {
             )
             .map_err(failed)?;
         }
-        let exists = tx
-            .query_row("SELECT EXISTS (SELECT 1 FROM schedules WHERE id = ?1)", [id], |row| row.get(0))
-            .map_err(failed)?;
+        let exists = exists(&tx, "schedules", id)?;
         tx.commit().map_err(failed)?;
         Ok(exists)
     }

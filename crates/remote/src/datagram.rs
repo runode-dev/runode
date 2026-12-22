@@ -24,7 +24,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use ring::rand::{SecureRandom as _, SystemRandom};
+use runode_types::random::random_bytes;
 use socket2::{Domain, Protocol, Socket, Type};
 
 use assembler::Assembler;
@@ -68,9 +68,7 @@ pub struct Key([u8; 32]);
 
 impl Key {
     pub fn generate() -> io::Result<Self> {
-        let mut bytes = [0u8; 32];
-        SystemRandom::new().fill(&mut bytes).map_err(|_| io::Error::other("the system random source failed"))?;
-        Ok(Self(bytes))
+        Ok(Self(random_bytes()?))
     }
 
     /// 64 位小写十六进制。

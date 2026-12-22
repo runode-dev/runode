@@ -215,8 +215,8 @@ enum ToUi {
     Sent(u64),
     /// 没有界面连着，请求交回来。
     NoDesktop(Box<ClientMsg>),
-    /// 界面跟不上（还没回话的请求到了 `MAX_UI_PENDING`，或者积压过了上限），请求没交出去，登记交回来。
-    Busy(Asker),
+    /// 界面跟不上（还没回话的请求到了 `MAX_UI_PENDING`，或者积压过了上限），请求没交出去，也没登记。
+    Busy,
     /// 界面的连接刚断开，撤掉的登记；读线程已经撤掉、替它回过话时为空。
     Gone(Option<Asker>),
 }
@@ -305,7 +305,7 @@ impl Shared {
     fn ask_ui(&self, session: SessionId, preferred: Option<u64>, request: ClientMsg) -> Option<u64> {
         match self.send_to_ui(preferred, Asker::Session(session), request) {
             ToUi::Sent(ui) => Some(ui),
-            ToUi::NoDesktop(_) | ToUi::Busy(_) | ToUi::Gone(_) => None,
+            ToUi::NoDesktop(_) | ToUi::Busy | ToUi::Gone(_) => None,
         }
     }
 
@@ -332,7 +332,7 @@ impl Shared {
         if out.streaming_backed_up()
             || peers.pending.values().filter(|pending| pending.desktop == desktop).count() >= MAX_UI_PENDING
         {
-            return ToUi::Busy(asker);
+            return ToUi::Busy;
         }
         let ui = peers.next_ui;
         peers.next_ui += 1;

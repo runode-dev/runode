@@ -28,12 +28,12 @@ mod linux;
 #[cfg(windows)]
 mod windows;
 
-use std::{cmp::Ordering, collections::BTreeMap, fmt, time::Duration};
+use std::{cmp::Ordering, collections::BTreeMap, fmt, path::Path, time::Duration};
 
 use serde::Deserialize;
 
 #[cfg(not(any(windows, target_os = "linux")))]
-pub use install::{Installation, Staged};
+pub use install::{Installation, Staged, bundle_of};
 #[cfg(target_os = "linux")]
 pub use linux::{Installation, Staged};
 #[cfg(windows)]
@@ -48,6 +48,8 @@ pub const BUNDLE_ID: &str = "dev.runode.app";
 
 /// 取清单最多等这么久。
 const MANIFEST_TIMEOUT: Duration = Duration::from_secs(30);
+/// 下载一个包最多等这么久。
+pub(crate) const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 
 /// 一个发布的版本，就是 `latest.json` 的格式。
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -149,3 +151,7 @@ impl fmt::Display for Error {
 }
 
 impl std::error::Error for Error {}
+
+pub(crate) fn io(path: &Path, err: std::io::Error) -> Error {
+    Error::Io(format!("{}: {err}", path.display()))
+}

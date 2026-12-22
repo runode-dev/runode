@@ -2,10 +2,10 @@
 //! 这一段的读写都不超过调用方给的截止时刻。
 
 use std::{
-    io::{self, Read, Write},
+    io::{self, Write as _},
     net::TcpStream,
     sync::Arc,
-    time::{Duration, Instant},
+    time::Instant,
 };
 
 use ring::{
@@ -29,13 +29,14 @@ use rustls::{
 };
 
 use super::DialError;
+use crate::deadline::Deadline;
 
 /// 证书里不看主机名，随便给一个合法的。
 const SERVER_NAME: &str = "runode";
 
 /// 握完手、读了 `RemoteChallenge` 的连接。
 pub(super) struct Challenged {
-    tls: StreamOwned<ClientConnection, Timed>,
+    tls: StreamOwned<ClientConnection, Deadline>,
     nonce: [u8; NONCE_LEN],
     exporter: [u8; EXPORTER_LEN],
     pub(super) host_name: String,
@@ -64,7 +65,7 @@ pub(super) fn open(
         .with_no_client_auth();
     let name = ServerName::try_from(SERVER_NAME).map_err(|err| DialError::Protocol(err.to_string()))?;
     let conn = ClientConnection::new(Arc::new(config), name).map_err(|err| DialError::Protocol(err.to_string()))?;
-    let mut tls = StreamOwned::new(conn, Timed { tcp, until });
+    let mut tls = StreamOwned::new(conn, Deadline { tcp, until });
     while tls.conn.is_handshaking() {
         tls.conn.complete_io(&mut tls.sock).map_err(handshake_error)?;
     }
@@ -121,7 +122,7 @@ impl Challenged {
 }
 
 /// 读一条门禁消息：要是通道 0 的控制帧。
-fn read(tls: &mut StreamOwned<ClientConnection, Timed>) -> Result<GateHostMsg, DialError> {
+fn read(tls: &mut StreamOwned<ClientConnection, Deadline>) -> Result<GateHostMsg, DialError> {
     let frame = read_gate_frame(tls)
         .map_err(|err| unreachable(err.to_string()))?
         .ok_or_else(|| unreachable("closed during the gate".into()))?;
@@ -192,48 +193,6 @@ impl ServerCertVerifier for Pinned {
 
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
         self.provider.signature_verification_algorithms.supported_schemes()
-    }
-}
-
-/// 读写都不超过 `until` 的 TCP 连接，门禁阶段给 rustls 用。
-struct Timed {
-    tcp: TcpStream,
-    until: Instant,
-}
-
-impl Timed {
-    fn left(&self) -> io::Result<Duration> {
-        self.until
-            .checked_duration_since(Instant::now())
-            .filter(|left| !left.is_zero())
-            .ok_or_else(|| io::Error::new(io::ErrorKind::TimedOut, "timed out during the gate"))
-    }
-}
-
-/// 超时（`SO_RCVTIMEO` 到了时系统报的是 `WouldBlock`）一律报成 `TimedOut`，rustls 不会当成「等一下再试」。
-fn timed_out(err: io::Error) -> io::Error {
-    if err.kind() == io::ErrorKind::WouldBlock {
-        io::Error::new(io::ErrorKind::TimedOut, "timed out during the gate")
-    } else {
-        err
-    }
-}
-
-impl Read for Timed {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        self.tcp.set_read_timeout(Some(self.left()?))?;
-        self.tcp.read(buf).map_err(timed_out)
-    }
-}
-
-impl Write for Timed {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.tcp.set_write_timeout(Some(self.left()?))?;
-        self.tcp.write(buf).map_err(timed_out)
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        self.tcp.flush()
     }
 }
 

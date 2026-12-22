@@ -340,14 +340,7 @@ fn finish_check(found: Result<Found, Error>, cx: &mut App) {
             if manual {
                 let title = rust_i18n::t!("update.up_to_date_title");
                 let detail = rust_i18n::t!("update.up_to_date_detail", version = VERSION);
-                crate::alerts::prompt(
-                    PromptLevel::Info,
-                    &title,
-                    &detail,
-                    &[PromptButton::cancel(rust_i18n::t!("update.ok"))],
-                    cx,
-                    |_, _| {},
-                );
+                tell(PromptLevel::Info, &title, &detail, cx);
             }
         }
         Ok(Found::Manual { release, reason }) => {
@@ -370,18 +363,16 @@ fn finish_check(found: Result<Found, Error>, cx: &mut App) {
             tracing::warn!("failed to check for updates: {err}");
             if manual {
                 let title = rust_i18n::t!("update.failed_title");
-                crate::alerts::prompt(
-                    PromptLevel::Warning,
-                    &title,
-                    &err.to_string(),
-                    &[PromptButton::cancel(rust_i18n::t!("update.ok"))],
-                    cx,
-                    |_, _| {},
-                );
+                tell(PromptLevel::Warning, &title, &err.to_string(), cx);
             }
         }
     }
     changed(cx);
+}
+
+/// 弹一个只有「好」的框。
+fn tell(level: PromptLevel, title: &str, detail: &str, cx: &mut App) {
+    crate::alerts::prompt(level, title, detail, &[PromptButton::cancel(rust_i18n::t!("update.ok"))], cx, |_, _| {});
 }
 
 /// 在后台下载 `release`、核对好，菜单里显示进度；`manual` 时下好了弹框说，否则发通知。
@@ -437,14 +428,7 @@ fn finish_download(staged: Result<Staged, Error>, cx: &mut App) {
             tracing::warn!("failed to download the update: {err}");
             if manual {
                 let title = rust_i18n::t!("update.download_failed_title");
-                crate::alerts::prompt(
-                    PromptLevel::Warning,
-                    &title,
-                    &err.to_string(),
-                    &[PromptButton::cancel(rust_i18n::t!("update.ok"))],
-                    cx,
-                    |_, _| {},
-                );
+                tell(PromptLevel::Warning, &title, &err.to_string(), cx);
             }
         }
     }

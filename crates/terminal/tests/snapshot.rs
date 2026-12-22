@@ -35,7 +35,7 @@ fn a_title_from_the_snapshot_goes_through_agent_detection() {
 #[test]
 fn colors_set_by_programs_survive_apply_theme() {
     let mut original = host(20, 4);
-    original.feed(b"\x1b]4;1;rgb:12/34/56\x07\x1b]11;rgb:01/02/03\x07");
+    original.feed(b"\x1b]4;1;rgb:12/34/56\x07\x1b]11;rgb:01/02/03\x07\x1b[31mA\x1b[32mB");
     let mut resumed = session_from(&original);
     let theme = |seed: u8| TermSettings {
         background: Rgb(seed, seed, seed),
@@ -44,14 +44,15 @@ fn colors_set_by_programs_survive_apply_theme() {
     };
     for seed in [200, 100] {
         resumed.apply_theme(&theme(seed));
-        let colors = resumed.ansi_colors();
+        let frame = resumed.frame();
         // 程序用 OSC 4 改过的第 1 项和 OSC 11 改的背景照旧；没改过的跟着主题走。
-        assert_eq!(colors[1], Rgb(0x12, 0x34, 0x56));
-        assert_eq!(colors[2], Rgb(seed, 2, 0));
-        assert_eq!(resumed.frame().background, Rgb(1, 2, 3));
+        assert_eq!(frame.cells[0].fg, Rgb(0x12, 0x34, 0x56));
+        assert_eq!(frame.cells[1].fg, Rgb(seed, 2, 0));
+        assert_eq!(frame.background, Rgb(1, 2, 3));
     }
     // 程序把颜色重置回去后，用的是当前主题的颜色。
     resumed.feed(b"\x1b]104\x07\x1b]111\x07");
-    assert_eq!(resumed.ansi_colors()[1], Rgb(100, 1, 0));
-    assert_eq!(resumed.frame().background, Rgb(100, 100, 100));
+    let frame = resumed.frame();
+    assert_eq!(frame.cells[0].fg, Rgb(100, 1, 0));
+    assert_eq!(frame.background, Rgb(100, 100, 100));
 }

@@ -105,6 +105,23 @@ pub struct FileDiff {
     pub gitlink: bool,
 }
 
+impl FileDiff {
+    /// 只有路径和状态，还没有逐行改动。
+    pub(crate) fn new(path: PathBuf, status: FileStatus) -> Self {
+        Self {
+            path,
+            old_path: None,
+            status,
+            added: 0,
+            removed: 0,
+            hunks: Vec::new(),
+            binary: false,
+            truncated: false,
+            gitlink: false,
+        }
+    }
+}
+
 /// 一个仓库的状态。只管这一个仓库：里面的子模块只是一个记着提交号的条目，嵌套的仓库是一个
 /// 不往里看的未跟踪目录，它们各自另有一份。
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -401,17 +418,7 @@ pub(crate) fn read_repo(
     // 照样列进未暂存段，面板里才看得到、能暂存成已解决，不然只剩这种冲突时面板说没有改动。
     for (path, status) in &statuses {
         if *status == FileStatus::Conflicted && !unstaged.iter().any(|file| &file.path == path) {
-            unstaged.push(FileDiff {
-                path: path.clone(),
-                old_path: None,
-                status: FileStatus::Conflicted,
-                added: 0,
-                removed: 0,
-                hunks: Vec::new(),
-                binary: false,
-                truncated: false,
-                gitlink: false,
-            });
+            unstaged.push(FileDiff::new(path.clone(), FileStatus::Conflicted));
         }
     }
     staged.sort_by(|a, b| a.path.cmp(&b.path));
@@ -558,17 +565,7 @@ fn untracked_diff(
 }
 
 pub(crate) fn read_untracked(full: &Path, path: PathBuf, read: bool) -> FileDiff {
-    let mut file = FileDiff {
-        path,
-        old_path: None,
-        status: FileStatus::Untracked,
-        added: 0,
-        removed: 0,
-        hunks: Vec::new(),
-        binary: false,
-        truncated: false,
-        gitlink: false,
-    };
+    let mut file = FileDiff::new(path, FileStatus::Untracked);
     // 调用方按大小决定读不读，读的时候文件又变大了的，读到上限为止、当作没读。
     let content = read
         .then(|| worktree_bytes(full, MAX_DIFF_BYTES))

@@ -77,11 +77,7 @@ const OPEN_HAND_OVER_WAIT: std::time::Duration = std::time::Duration::from_secs(
 /// 打开 `Dirs::open_lock_file`；没有地方放时为 `None`。
 fn open_lock(dirs: &runode_paths::Dirs) -> Option<std::fs::File> {
     dirs.create_runtime_dir().ok()?;
-    let mut options = std::fs::OpenOptions::new();
-    options.create(true).truncate(false).write(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    options.open(dirs.open_lock_file()?).ok()
+    runode_paths::private_options().create(true).truncate(false).write(true).open(dirs.open_lock_file()?).ok()
 }
 
 fn main() {

@@ -423,50 +423,26 @@ impl Poller {
                         self.host = None;
                     }
                 }
-                Action::Notify(id, meta, lines) => {
-                    let targets = self.targets(settings, |registration| {
-                        Notification::new(registration.machine.clone(), &registration.machine_name, id, &meta, &lines)
-                    });
-                    if !targets.is_empty() {
-                        self.sender.notify(targets);
-                    }
-                }
-                Action::AgentDone(id, meta) => {
-                    let targets = self.targets(settings, |registration| {
-                        Notification::agent_done(registration.machine.clone(), &registration.machine_name, id, &meta)
-                    });
-                    if !targets.is_empty() {
-                        self.sender.notify(targets);
-                    }
-                }
-                Action::TodoDone(id, title) => {
-                    let targets = self.targets(settings, |registration| {
-                        Notification::todo_done(registration.machine.clone(), &registration.machine_name, id, &title)
-                    });
-                    if !targets.is_empty() {
-                        self.sender.notify(targets);
-                    }
-                }
-                Action::TodoFailed(id, title, lines) => {
-                    let targets = self.targets(settings, |registration| {
-                        let (machine, name) = (registration.machine.clone(), &registration.machine_name);
-                        Notification::todo_failed(machine, name, id, &title, &lines)
-                    });
-                    if !targets.is_empty() {
-                        self.sender.notify(targets);
-                    }
-                }
+                Action::Notify(id, meta, lines) => self.notify(settings, |registration| {
+                    Notification::new(registration.machine.clone(), &registration.machine_name, id, &meta, &lines)
+                }),
+                Action::AgentDone(id, meta) => self.notify(settings, |registration| {
+                    Notification::agent_done(registration.machine.clone(), &registration.machine_name, id, &meta)
+                }),
+                Action::TodoDone(id, title) => self.notify(settings, |registration| {
+                    Notification::todo_done(registration.machine.clone(), &registration.machine_name, id, &title)
+                }),
+                Action::TodoFailed(id, title, lines) => self.notify(settings, |registration| {
+                    let (machine, name) = (registration.machine.clone(), &registration.machine_name);
+                    Notification::todo_failed(machine, name, id, &title, &lines)
+                }),
                 Action::Cancel(id) => self.sender.cancel(id),
             }
         }
     }
 
-    /// 一条通知推给哪些手机；`notification` 给每台手机拼它那份，带着它自己给这台电脑编的标识和名字。
-    fn targets(
-        &mut self,
-        settings: &PushSettings,
-        notification: impl Fn(&PushRegistration) -> Notification,
-    ) -> Vec<Target> {
+    /// 给推得到的每台手机推一条通知；`notification` 给每台手机拼它那份，带着它自己给这台电脑编的标识和名字。
+    fn notify(&mut self, settings: &PushSettings, notification: impl Fn(&PushRegistration) -> Notification) {
         let mut targets = Vec::new();
         for registration in &self.registrations {
             let Some(route) = route(registration, settings) else {
@@ -499,7 +475,9 @@ impl Poller {
                 notification: notification(registration),
             });
         }
-        targets
+        if !targets.is_empty() {
+            self.sender.notify(targets);
+        }
     }
 }
 

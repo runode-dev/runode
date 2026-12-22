@@ -14,7 +14,7 @@ pub mod ssh;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::{
     collections::{HashMap, HashSet},
-    fs::{File, OpenOptions},
+    fs::File,
     io::{self, BufReader, BufWriter, Write as _},
     sync::{
         Arc, Mutex, OnceLock, PoisonError,
@@ -104,11 +104,7 @@ fn listen(dirs: &runode_paths::Dirs) -> io::Result<(UnixListener, std::path::Pat
     dirs.create_runtime_dir()?;
     let socket = dirs.screen_socket_file().ok_or_else(|| io::Error::other("the socket path is too long"))?;
     let lock = dirs.screen_lock_file().ok_or_else(|| io::Error::other("no place for the lock"))?;
-    let mut options = OpenOptions::new();
-    options.create(true).truncate(false).write(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    let lock = options.open(lock)?;
+    let lock = runode_paths::private_options().create(true).truncate(false).write(true).open(lock)?;
     lock.try_lock().map_err(io::Error::from)?;
     let listener = runode_host::bind_fresh(&socket)?;
     // Windows 上 socket 文件不单独设权限，谁能连由所在的运行目录的权限决定。

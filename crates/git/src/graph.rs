@@ -337,10 +337,7 @@ impl Repo {
     pub fn commit_changes(&self, commit: &Commit) -> Result<Vec<FileDiff>> {
         let base = match commit.parents.first() {
             Some(parent) => parent.clone(),
-            None => {
-                let tree = run(&self.root, ["hash-object", "-t", "tree", "/dev/null"], None)?;
-                String::from_utf8_lossy(&tree).trim().to_owned()
-            }
+            None => self.empty_tree()?,
         };
         let args = diff_args(&[&base, &commit.id, "--"]);
         Ok(parse_diff(&String::from_utf8_lossy(&run(&self.root, args, None)?)))

@@ -5,6 +5,54 @@ use std::time::{Duration, Instant};
 use super::*;
 use libghostty_vt::{kitty::graphics::PlacementIterator, mode::Mode};
 
+/// 比较两份 VT 时读的全部模式。
+pub(crate) const MODES: [Mode; 44] = [
+    Mode::KAM,
+    Mode::INSERT,
+    Mode::SRM,
+    Mode::LINEFEED,
+    Mode::DECCKM,
+    Mode::_132_COLUMN,
+    Mode::SLOW_SCROLL,
+    Mode::REVERSE_COLORS,
+    Mode::ORIGIN,
+    Mode::WRAPAROUND,
+    Mode::AUTOREPEAT,
+    Mode::X10_MOUSE,
+    Mode::CURSOR_BLINKING,
+    Mode::CURSOR_VISIBLE,
+    Mode::ENABLE_MODE3,
+    Mode::REVERSE_WRAP,
+    Mode::ALT_SCREEN_LEGACY,
+    Mode::KEYPAD_KEYS,
+    Mode::BACKARROW_KEY_MODE,
+    Mode::LEFT_RIGHT_MARGIN,
+    Mode::NORMAL_MOUSE,
+    Mode::BUTTON_MOUSE,
+    Mode::ANY_MOUSE,
+    Mode::FOCUS_EVENT,
+    Mode::UTF8_MOUSE,
+    Mode::SGR_MOUSE,
+    Mode::ALT_SCROLL,
+    Mode::URXVT_MOUSE,
+    Mode::SGR_PIXELS_MOUSE,
+    Mode::NUMLOCK_KEYPAD,
+    Mode::ALT_ESC_PREFIX,
+    Mode::ALT_SENDS_ESC,
+    Mode::REVERSE_WRAP_EXT,
+    Mode::ALT_SCREEN,
+    Mode::SAVE_CURSOR,
+    Mode::ALT_SCREEN_SAVE,
+    Mode::BRACKETED_PASTE,
+    Mode::SYNC_OUTPUT,
+    Mode::GRAPHEME_CLUSTER,
+    Mode::COLOR_SCHEME_REPORT,
+    Mode::VISIBILITY_REPORT,
+    Mode::IN_BAND_RESIZE,
+    Mode::PASTE_EVENTS,
+    Mode::new(1048, libghostty_vt::mode::Kind::Dec),
+];
+
 /// 测试数据用的伪随机数，固定种子，结果可重现。
 pub(crate) struct Rng(u64);
 
@@ -416,10 +464,8 @@ fn replay_keeps_the_visible_part_of_a_half_scrolled_image() {
 
     // 没给格数、按像素定大小的图片按像素裁，宽度不变：2×48 像素占三行，滚出去一行剩 32 像素。
     let mut a = new_terminal(size(20, 4)).unwrap();
-    let mut pixels = Vec::new();
-    encode_base64(&[0; 2 * 48 * 4], &mut pixels);
     a.vt_write(b"\x1b_Ga=T,f=32,i=1,s=2,v=48,q=2;");
-    a.vt_write(&pixels);
+    a.vt_write(base64::encode(&[0; 2 * 48 * 4]).as_bytes());
     a.vt_write(b"\x1b\\\r\n\r\n");
     assert_eq!(images(&a)[0].2, Some((0, -1)));
     let b = replayed(&a);
@@ -734,11 +780,10 @@ fn base64_decodes_what_it_encodes_with_or_without_padding() {
     let mut rng = Rng::new(7);
     for len in 0..40 {
         let data: Vec<u8> = (0..len).map(|_| rng.next() as u8).collect();
-        let mut encoded = Vec::new();
-        encode_base64(&data, &mut encoded);
-        assert_eq!(decode_base64(&encoded).as_deref(), Some(&data[..]));
-        let unpadded = encoded.strip_suffix(b"==").or_else(|| encoded.strip_suffix(b"=")).unwrap_or(&encoded);
-        assert_eq!(decode_base64(unpadded).as_deref(), Some(&data[..]));
+        let encoded = base64::encode(&data);
+        assert_eq!(decode_base64(encoded.as_bytes()).as_deref(), Some(&data[..]));
+        let unpadded = encoded.trim_end_matches('=');
+        assert_eq!(decode_base64(unpadded.as_bytes()).as_deref(), Some(&data[..]));
     }
     for bad in [&b"A"[..], b"AAAAA", b"AB=", b"A===", b"AB=C", b"AB C", b"AB-_", b"AAA=AAAA"] {
         assert_eq!(decode_base64(bad), None, "{:?}", String::from_utf8_lossy(bad));

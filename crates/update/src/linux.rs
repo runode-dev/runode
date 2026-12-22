@@ -9,16 +9,13 @@ use std::{
     fs,
     os::unix::fs::{MetadataExt as _, PermissionsExt as _},
     path::{Path, PathBuf},
-    time::Duration,
 };
 
 use crate::{
-    Error, Release,
+    DOWNLOAD_TIMEOUT, Error, Release,
     bundle::{self, SUMS_TIMEOUT},
+    io,
 };
-
-/// 下载更新包最多等这么久。
-const ARCHIVE_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 
 /// 装着的、能自己更新的 AppImage。
 #[derive(Clone, Debug)]
@@ -40,7 +37,7 @@ impl Installation {
     }
 
     /// 把 `release` 的 AppImage 下载到暂存文件、按 `SHA256SUMS` 核对，成了等着 `Staged::install`。会阻塞到下完，
-    /// 最多 `ARCHIVE_TIMEOUT`。没成时删掉暂存文件。下载时在这个线程上不断调 `progress(已收到的字节, 总字节)`，
+    /// 最多 `DOWNLOAD_TIMEOUT`。没成时删掉暂存文件。下载时在这个线程上不断调 `progress(已收到的字节, 总字节)`，
     /// 总字节未知时是 0。
     pub fn stage(&self, release: &Release, progress: &dyn Fn(u64, u64)) -> Result<Staged, Error> {
         let url = release.archive().ok_or(Error::NoArchive)?;
@@ -69,7 +66,7 @@ impl Installation {
             .ok_or_else(|| Error::Rejected(format!("{name} is not in SHA256SUMS")))?;
         // 上次下好却没装上（app 没正常退出）留下的先删掉。
         let _ = fs::remove_file(staged);
-        crate::fetch::download(url, staged, ARCHIVE_TIMEOUT, progress)?;
+        crate::fetch::download(url, staged, DOWNLOAD_TIMEOUT, progress)?;
         check_sum(staged, &sum)?;
         fs::set_permissions(staged, fs::Permissions::from_mode(0o755)).map_err(|err| io(staged, err))?;
         tracing::info!("staged Runode {version} at {}", staged.display());
@@ -151,10 +148,6 @@ fn writable(dir: &Path) -> bool {
         let _ = fs::remove_file(&probe);
     }
     created
-}
-
-fn io(path: &Path, err: std::io::Error) -> Error {
-    Error::Io(format!("{}: {err}", path.display()))
 }
 
 #[cfg(test)]

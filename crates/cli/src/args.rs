@@ -306,16 +306,7 @@ pub(crate) fn parse(args: &[String]) -> Result<Command, String> {
                 }
                 flags.cron = Some(expr.to_owned());
             }
-            "--time-limit" => {
-                let minutes = value(&mut rest, arg)?;
-                flags.time_limit = Some(
-                    minutes
-                        .parse()
-                        .ok()
-                        .filter(|&n: &u32| n > 0)
-                        .ok_or_else(|| format!("--time-limit takes minutes, not {minutes}"))?,
-                );
-            }
+            "--time-limit" => flags.time_limit = Some(minutes(value(&mut rest, arg)?, arg)?),
             "--run" => {
                 let command = value(&mut rest, arg)?;
                 if command.trim().is_empty() {
@@ -344,16 +335,7 @@ pub(crate) fn parse(args: &[String]) -> Result<Command, String> {
                     Some(runode_todo::parse_clock(at).ok_or_else(|| format!("--daily takes HH:MM, not {at}"))?);
             }
             "--days" => flags.days = Some(days(value(&mut rest, arg)?)?),
-            "--every" => {
-                let minutes = value(&mut rest, arg)?;
-                flags.every = Some(
-                    minutes
-                        .parse()
-                        .ok()
-                        .filter(|&n: &u32| n > 0)
-                        .ok_or_else(|| format!("--every takes minutes, not {minutes}"))?,
-                );
-            }
+            "--every" => flags.every = Some(minutes(value(&mut rest, arg)?, arg)?),
             "--fold" | "--no-fold" => {
                 let fold = arg == "--fold";
                 if flags.fold.replace(fold).is_some_and(|before| before != fold) {
@@ -430,8 +412,7 @@ pub(crate) fn parse(args: &[String]) -> Result<Command, String> {
             }
         }
         "wait" => {
-            no_more(words, 1, name)?;
-            let target = words.first().ok_or("wait needs a SESSION")?;
+            let target = only(words, name, "a SESSION")?;
             let mut until = flags.until.take().unwrap_or(Until::Stopped);
             if let Until::Text { lines, new, .. } = &mut until {
                 *lines = flags.lines.take();
@@ -458,10 +439,7 @@ pub(crate) fn parse(args: &[String]) -> Result<Command, String> {
                 command: words.join(" "),
             }
         }
-        "kill" => {
-            no_more(words, 1, name)?;
-            Command::Kill { session: Selector::parse(words.first().ok_or("kill needs a SESSION")?)? }
-        }
+        "kill" => Command::Kill { session: Selector::parse(only(words, name, "a SESSION")?)? },
         "focus" => {
             no_more(words, 1, name)?;
             Command::Focus { session: session(words.first())? }
@@ -555,9 +533,7 @@ pub(crate) fn parse(args: &[String]) -> Result<Command, String> {
                     Command::TodoAdd { spec: flags.spec(words, worktree), start, queue }
                 }
                 "queue" | "unqueue" => {
-                    let name = format!("todo {what}");
-                    no_more(words, 1, &name)?;
-                    let id = words.first().ok_or_else(|| format!("{name} needs an ID"))?.clone();
+                    let id = only(words, &format!("todo {what}"), "an ID")?.clone();
                     let queue = if what == "queue" {
                         flags.queue = true;
                         flags.queue()
@@ -579,14 +555,11 @@ pub(crate) fn parse(args: &[String]) -> Result<Command, String> {
                     Command::TodoList { json: std::mem::take(&mut flags.json) }
                 }
                 "show" => {
-                    no_more(words, 1, "todo show")?;
-                    let id = words.first().ok_or("todo show needs an ID")?.clone();
+                    let id = only(words, "todo show", "an ID")?.clone();
                     Command::TodoShow { id, json: std::mem::take(&mut flags.json) }
                 }
                 "done" | "start" | "rm" => {
-                    let name = format!("todo {what}");
-                    no_more(words, 1, &name)?;
-                    let id = words.first().ok_or_else(|| format!("{name} needs an ID"))?.clone();
+                    let id = only(words, &format!("todo {what}"), "an ID")?.clone();
                     match what.as_str() {
                         "done" => Command::TodoDone { id },
                         "start" => Command::TodoStart { id },
@@ -643,23 +616,14 @@ pub(crate) fn parse(args: &[String]) -> Result<Command, String> {
                     no_more(words, 0, "schedule list")?;
                     Command::ScheduleList { json: std::mem::take(&mut flags.json) }
                 }
-                "rm" => {
-                    no_more(words, 1, "schedule rm")?;
-                    Command::ScheduleRemove { id: words.first().ok_or("schedule rm needs an ID")?.clone() }
-                }
+                "rm" => Command::ScheduleRemove { id: only(words, "schedule rm", "an ID")?.clone() },
                 "pause" | "resume" => {
-                    let name = format!("schedule {what}");
-                    no_more(words, 1, &name)?;
-                    let id = words.first().ok_or_else(|| format!("{name} needs an ID"))?.clone();
+                    let id = only(words, &format!("schedule {what}"), "an ID")?.clone();
                     Command::SchedulePause { id, paused: what == "pause" }
                 }
-                "fire" => {
-                    no_more(words, 1, "schedule fire")?;
-                    Command::ScheduleFire { id: words.first().ok_or("schedule fire needs an ID")?.clone() }
-                }
+                "fire" => Command::ScheduleFire { id: only(words, "schedule fire", "an ID")?.clone() },
                 "runs" => {
-                    no_more(words, 1, "schedule runs")?;
-                    let id = words.first().ok_or("schedule runs needs an ID")?.clone();
+                    let id = only(words, "schedule runs", "an ID")?.clone();
                     Command::ScheduleRuns { id, json: std::mem::take(&mut flags.json) }
                 }
                 other => return Err(format!("schedule knows {}, not {other}", subcommand_list("schedule", "and"))),
@@ -806,6 +770,10 @@ fn seconds(value: &str, option: &str) -> Result<Duration, String> {
         .ok_or_else(|| format!("{option} takes seconds, not {value}"))
 }
 
+fn minutes(value: &str, option: &str) -> Result<u32, String> {
+    value.parse().ok().filter(|&n| n > 0).ok_or_else(|| format!("{option} takes minutes, not {value}"))
+}
+
 fn command_count(value: &str) -> Result<u32, String> {
     value.parse().ok().filter(|&n| n > 0).ok_or_else(|| format!("--command takes a count from 1, not {value}"))
 }
@@ -845,6 +813,12 @@ fn no_more(words: &[String], most: usize, name: &str) -> Result<(), String> {
         Some(extra) => Err(format!("{name} does not take {extra}")),
         None => Ok(()),
     }
+}
+
+/// 命令 `name` 要的那一个位置参数；没有时报要的是 `what`，多了也报错。
+fn only<'a>(words: &'a [String], name: &str, what: &str) -> Result<&'a String, String> {
+    no_more(words, 1, name)?;
+    words.first().ok_or_else(|| format!("{name} needs {what}"))
 }
 
 #[cfg(test)]

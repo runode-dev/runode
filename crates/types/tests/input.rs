@@ -103,3 +103,21 @@ fn keys_know_the_characters_they_type() {
     assert_eq!(Key::ArrowUp.unshifted_char(), None);
     assert_eq!(Key::Enter.shifted_char(), None);
 }
+
+#[test]
+fn characters_map_back_to_the_us_key_that_types_them() {
+    for (c, stroke) in [
+        ('a', (Key::A, false)),
+        ('Z', (Key::Z, true)),
+        ('0', (Key::Digit0, false)),
+        (')', (Key::Digit0, true)),
+        ('`', (Key::Backquote, false)),
+        ('~', (Key::Backquote, true)),
+        (' ', (Key::Space, false)),
+    ] {
+        assert_eq!(Key::from_us_char(c), Some(stroke), "{c:?}");
+    }
+    for c in ['é', '你', '\n', '\t'] {
+        assert_eq!(Key::from_us_char(c), None, "{c:?}");
+    }
+}

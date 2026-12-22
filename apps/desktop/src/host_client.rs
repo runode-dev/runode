@@ -667,7 +667,7 @@ fn fall_back(err: ConnectError) -> Mode {
     }
 }
 
-/// 让宿主之后启动的 shell 能直接敲 `runode`：`runode_cli::ENV_BIN` 指向这个可执行文件，它所在的
+/// 让宿主之后启动的 shell 能直接敲 `runode`：`runode_protocol::ENV_BIN` 指向这个可执行文件，它所在的
 /// 目录追加到 `PATH` 末尾。设在环境里而不是只在 shell 集成里定义函数，是因为 agent 跑命令时另起
 /// 非交互的 shell，不加载集成脚本，但继承环境。追加在末尾，不盖过用户自己装的同名程序。
 pub(crate) fn expose_cli(host: &Host) {
@@ -686,7 +686,7 @@ pub(crate) fn expose_cli(host: &Host) {
     // Windows 上这个程序是界面程序，在终端里跑不出输出，命令行交给旁边的控制台程序 `rn.exe`。
     #[cfg(windows)]
     let exe = Some(exe.with_file_name("rn.exe")).filter(|rn| rn.is_file()).unwrap_or(exe);
-    host.set_env(runode_cli::ENV_BIN, exe);
+    host.set_env(runode_protocol::ENV_BIN, exe);
 }
 
 /// 可执行文件不叫 `runode`（AppImage）时，shell 按名字找不到它：在 `Dirs::cli_link_dir` 里放一个指向它的

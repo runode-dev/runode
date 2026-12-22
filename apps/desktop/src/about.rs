@@ -38,16 +38,7 @@ pub(crate) fn in_app_bundle() -> bool {
 /// 可执行文件所在的 `*.app`；不在 `*.app/Contents/MacOS/` 里时为空。
 #[cfg(target_os = "macos")]
 pub(crate) fn app_bundle() -> Option<std::path::PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    let mut dirs = exe.ancestors().skip(1);
-    let dirs = [dirs.next(), dirs.next(), dirs.next()];
-    let names = dirs.map(|dir| dir.and_then(|dir| dir.file_name()).and_then(|name| name.to_str()));
-    match (names, dirs[2]) {
-        ([Some("MacOS"), Some("Contents"), Some(app)], Some(bundle)) if app.ends_with(".app") => {
-            Some(bundle.to_path_buf())
-        }
-        _ => None,
-    }
+    runode_update::bundle_of(&std::env::current_exe().ok()?)
 }
 
 /// 打开 macOS 标准关于面板。名称、版本、版权来自构建脚本嵌进可执行文件的应用信息表，

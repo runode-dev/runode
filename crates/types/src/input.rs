@@ -280,6 +280,16 @@ impl Key {
             other => other,
         })
     }
+
+    /// 美式键盘上打出 `c` 的键，以及要不要按住 Shift；打不出时为 `None`。
+    pub fn from_us_char(c: char) -> Option<(Self, bool)> {
+        if c == ' ' {
+            return Some((Key::Space, false));
+        }
+        CHAR_KEYS.iter().find_map(|&(key, plain)| {
+            if plain == c { Some((key, false)) } else { (key.shifted_char() == Some(c)).then_some((key, true)) }
+        })
+    }
 }
 
 impl std::str::FromStr for KeyChord {

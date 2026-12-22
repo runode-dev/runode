@@ -2,12 +2,9 @@
 //! 进程里的桌面开一对 socket；socket 文件、锁文件、对端用户和收发缓冲也在这里设。
 
 #[cfg(unix)]
-use std::os::unix::{
-    fs::{OpenOptionsExt as _, PermissionsExt as _},
-    io::AsRawFd as _,
-};
+use std::os::unix::{fs::PermissionsExt as _, io::AsRawFd as _};
 use std::{
-    fs::{File, OpenOptions},
+    fs::File,
     io::{self, Read as _, Write as _},
     path::{Path, PathBuf},
     sync::{Arc, Mutex, PoisonError},
@@ -318,11 +315,12 @@ fn restrict(socket: &Path) -> Result<()> {
 /// 打开并锁住锁文件（Unix 上是 `flock`），拿不到时返回错误。进程退出（或者丢掉返回的文件）时锁自动
 /// 放开。
 fn lock_exclusively(path: &Path) -> Result<File> {
-    let mut options = OpenOptions::new();
-    options.create(true).truncate(false).write(true);
-    #[cfg(unix)]
-    options.mode(0o600);
-    let file = options.open(path).with_context(|| format!("failed to open the lock {}", path.display()))?;
+    let file = runode_paths::private_options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(path)
+        .with_context(|| format!("failed to open the lock {}", path.display()))?;
     match file.try_lock() {
         Ok(()) => Ok(file),
         Err(std::fs::TryLockError::WouldBlock) => Err(anyhow!("another runode already holds {}", path.display())),

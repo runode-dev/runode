@@ -96,8 +96,6 @@ pub struct Session {
     /// 平滑滚动不足一行的部分，0 到 1 之间：画面整体往下错开这么多行。
     scroll_offset: f32,
     option_as_alt: settings::OptionAsAlt,
-    /// 最近一次向程序发输入的时刻。
-    input_at: Option<Instant>,
     /// 发出输入后还没等到输出的那次输入的时刻，量按键到回显的延迟用。
     echo_pending: Option<Instant>,
 }
@@ -161,7 +159,6 @@ impl Session {
             search: None,
             scroll_offset: 0.,
             option_as_alt: settings::OptionAsAlt::Auto,
-            input_at: None,
             echo_pending: None,
         })
     }

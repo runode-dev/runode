@@ -202,18 +202,12 @@ pub fn download(
 /// 下完的文件照样按 SHA-256 核对。
 fn fetch(url: &str, part: &Path, cancel: &AtomicBool, progress: &dyn Fn(u64)) -> anyhow::Result<()> {
     match fetch_once(url, part, cancel, progress, false) {
-        Err(err) if cfg!(windows) && revocation_unchecked(&format!("{err:#}")) => {
+        Err(err) if cfg!(windows) && runode_subprocess::revocation_unchecked(&format!("{err:#}")) => {
             tracing::info!("retrying {url} without the certificate revocation check: {err:#}");
             fetch_once(url, part, cancel, progress, true)
         }
         result => result,
     }
-}
-
-/// Schannel 查不到吊销状态的报错：`CRYPT_E_NO_REVOCATION_CHECK`、`CRYPT_E_REVOCATION_OFFLINE`。
-fn revocation_unchecked(error: &str) -> bool {
-    let error = error.to_ascii_lowercase();
-    ["0x80092012", "0x80092013"].iter().any(|code| error.contains(code))
 }
 
 fn fetch_once(
@@ -311,15 +305,6 @@ mod tests {
             }
             assert_eq!(assets(model).len(), roles(model).len(), "{model:?} has a file it does not load");
         }
-    }
-
-    #[test]
-    fn schannel_revocation_failures_are_recognized() {
-        let err = "curl exit code: 35: schannel: next InitializeSecurityContext failed: Unknown error \
-                   (0x80092012) - The revocation function was unable to check revocation for the certificate.";
-        assert!(revocation_unchecked(err));
-        assert!(revocation_unchecked("schannel: ... (0x80092013) - The revocation server was offline"));
-        assert!(!revocation_unchecked("curl exit status: 22: The requested URL returned error: 404"));
     }
 
     #[test]

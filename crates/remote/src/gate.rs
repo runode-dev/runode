@@ -24,14 +24,15 @@ use runode_protocol::{
     speech::SpeechClientMsg,
     write_frame,
 };
+use runode_types::random::random_bytes;
 use rustls::{ServerConnection, StreamOwned};
 use serde::Serialize;
 
 use crate::{
     Connect,
     bridge::{Relay, Upstream, bridge, push::PushRequests, unpair::UnpairRequests},
+    deadline::Deadline,
     devices::{self, Device},
-    files::random,
     limit::Source,
     listener::{Lane, Shared},
     now_unix,
@@ -246,7 +247,7 @@ fn challenge(
     while tls.conn.is_handshaking() {
         tls.conn.complete_io(&mut tls.sock)?;
     }
-    let nonce = random::<NONCE_LEN>()?;
+    let nonce = random_bytes::<NONCE_LEN>()?;
     let exporter =
         tls.conn.export_keying_material([0u8; EXPORTER_LEN], EXPORTER_LABEL, None).map_err(io::Error::other)?;
     send(
@@ -321,7 +322,7 @@ fn pair(
         if key.len() != PUBLIC_KEY_LEN || key[0] != 0x04 || !verify(key, signed, &signature.0) {
             return Err(RejectReason::BadSignature);
         }
-        let device_id = DeviceId(random().map_err(|_| RejectReason::Disabled)?);
+        let device_id = DeviceId(random_bytes().map_err(|_| RejectReason::Disabled)?);
         let now = now_unix();
         Ok(Device {
             device_id,
@@ -461,48 +462,6 @@ fn linger(tcp: &TcpStream) {
         if tcp.set_read_timeout(Some(left)).is_err() || !matches!((&*tcp).read(&mut buf), Ok(n) if n > 0) {
             return;
         }
-    }
-}
-
-/// 读写都不超过 `until` 的 TCP 连接，门禁阶段给 rustls 用。
-pub(crate) struct Deadline {
-    tcp: TcpStream,
-    pub(crate) until: Instant,
-}
-
-impl Deadline {
-    fn left(&self) -> io::Result<Duration> {
-        self.until
-            .checked_duration_since(Instant::now())
-            .filter(|left| !left.is_zero())
-            .ok_or_else(|| io::Error::new(io::ErrorKind::TimedOut, "the gate timed out"))
-    }
-}
-
-/// 超时（`SO_RCVTIMEO` 到了时系统报的是 `WouldBlock`）一律报成 `TimedOut`，rustls 不会当成「等一下再试」。
-fn timed_out(err: io::Error) -> io::Error {
-    if err.kind() == io::ErrorKind::WouldBlock {
-        io::Error::new(io::ErrorKind::TimedOut, "the gate timed out")
-    } else {
-        err
-    }
-}
-
-impl Read for Deadline {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        self.tcp.set_read_timeout(Some(self.left()?))?;
-        self.tcp.read(buf).map_err(timed_out)
-    }
-}
-
-impl Write for Deadline {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.tcp.set_write_timeout(Some(self.left()?))?;
-        self.tcp.write(buf).map_err(timed_out)
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        self.tcp.flush()
     }
 }
 

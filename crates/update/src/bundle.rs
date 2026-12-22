@@ -14,14 +14,12 @@ use std::{
 
 use sha2::{Digest as _, Sha256};
 
-use crate::Error;
+use crate::{DOWNLOAD_TIMEOUT, Error, io};
 
 /// 发布包的签名要出自这个 Team。
 pub const TEAM_ID: &str = "5VRL2M2A3V";
 
 pub(crate) const RELEASES: &str = "https://github.com/runode-dev/runode/releases/download";
-/// 下载一个包最多等这么久。
-const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 pub(crate) const SUMS_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// 同一时间只取一个包：几台主机一起部署时，下载中的 `.part`、mac 的解包目录和 dmg 都在同一个路径上，
@@ -172,10 +170,6 @@ pub fn sha256(path: &Path) -> std::io::Result<String> {
         hasher.update(&buffer[..n]);
     }
     Ok(hasher.finalize().iter().map(|byte| format!("{byte:02x}")).collect())
-}
-
-fn io(path: &Path, err: std::io::Error) -> Error {
-    Error::Io(format!("{}: {err}", path.display()))
 }
 
 #[cfg(all(test, target_os = "macos"))]

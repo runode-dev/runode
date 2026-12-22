@@ -129,13 +129,13 @@ impl Sealer {
         let counter = self.counter.fetch_add(1, Ordering::Relaxed);
         let mut out = Vec::with_capacity(MAX_PACKET);
         out.extend(counter.to_be_bytes());
-        let mut body = Vec::with_capacity(MAX_PACKET);
-        packet.encode(&mut body);
+        packet.encode(&mut out);
         // 只在计数用完（2^64 个包）时失败，到不了。
-        self.key
-            .seal_in_place_append_tag(nonce(self.direction, counter), Aad::empty(), &mut body)
+        let tag = self
+            .key
+            .seal_in_place_separate_tag(nonce(self.direction, counter), Aad::empty(), &mut out[COUNTER..])
             .expect("sealing a datagram");
-        out.extend(body);
+        out.extend_from_slice(tag.as_ref());
         out
     }
 }

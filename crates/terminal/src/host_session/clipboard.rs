@@ -16,10 +16,9 @@ use libghostty_vt::{
     effect::{ClipboardWrite, ClipboardWriteError},
     terminal::{Boundary, StringEnd, WriteStop},
 };
-use runode_types::clipboard::MAX_CLIPBOARD_BYTES;
+use runode_types::{base64, clipboard::MAX_CLIPBOARD_BYTES};
 
 use super::effects::Effects;
-use crate::vt::encode_base64;
 
 /// 宿主那份 VT 认出的一个剪贴板请求，由 `HostSession::take_clipboard` 按到达的先后取走。
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -47,7 +46,7 @@ impl ClipboardQuery {
         out.extend_from_slice(b"\x1b]52;");
         out.push(self.target);
         out.push(b';');
-        encode_base64(text.as_bytes(), &mut out);
+        base64::encode_into(text.as_bytes(), &mut out);
         out.extend_from_slice(if self.bel { b"\x07" } else { b"\x1b\\" });
         out
     }

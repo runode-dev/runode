@@ -8,11 +8,14 @@
 //! 没有窗口可显示：开终端一律开成工作区里排在最后的新标签（要分屏的也是），不切过去；切到终端
 //! （`Reveal`）回 `Error`。已经不在宿主里的会话每次用这份布局前去掉。
 
-use std::{path::PathBuf, sync::PoisonError};
+use std::{
+    path::PathBuf,
+    sync::{MutexGuard, PoisonError},
+};
 
 use runode_protocol::{HostMsg, PaneLayout, PaneRect, SessionId, TabLayout, WindowLayout, WorkspaceLayout};
 
-use crate::{Host, Shared, SpawnOptions};
+use crate::{Host, Shared, SpawnOptions, server::Peers};
 
 impl Host {
     /// 宿主自己改了布局、界面还没报来新布局接过去时，把整份布局记进 `file`，界面报来布局时删掉它，宿主
@@ -109,10 +112,7 @@ impl Shared {
             }
         }
         self.tidy(&mut peers.layout);
-        peers.layout_changed();
-        peers.layout_unadopted = true;
-        drop(peers);
-        self.store_layout();
+        self.layout_edited(peers);
         Ok(HostMsg::Opened { req, id })
     }
 
@@ -140,10 +140,7 @@ impl Shared {
         if let Some(target) = peers.layout.get_mut(window).and_then(|it| it.workspaces.get_mut(workspace)) {
             target.tabs.push(tab(id));
             self.tidy(&mut peers.layout);
-            peers.layout_changed();
-            peers.layout_unadopted = true;
-            drop(peers);
-            self.store_layout();
+            self.layout_edited(peers);
         }
         Ok(HostMsg::Opened { req, id })
     }
@@ -168,11 +165,16 @@ impl Shared {
             return Err(format!("there is no workspace {workspace} in window {window}"));
         };
         found.name = Some(name.to_owned());
+        self.layout_edited(peers);
+        Ok(HostMsg::Done { req })
+    }
+
+    /// 宿主自己改完布局后的收尾：告诉看着布局的连接，标成界面还没接过去，落盘。
+    fn layout_edited(&self, mut peers: MutexGuard<'_, Peers>) {
         peers.layout_changed();
         peers.layout_unadopted = true;
         drop(peers);
         self.store_layout();
-        Ok(HostMsg::Done { req })
     }
 
     /// 把宿主自己改了、界面还没接过去的布局（`Peers::layout_unadopted`）写进 `Host::keep_layout` 给的

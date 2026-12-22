@@ -61,26 +61,18 @@ fn bad_writes_are_dropped() {
     // 空的载荷是要清空剪贴板，不办。
     assert!(requests(b"\x1b]52;c;\x07").is_empty());
     // 正好到上限的照写，超过的整条丢掉。
-    let mut at_limit = Vec::new();
-    encode_base64(&vec![b'x'; MAX_CLIPBOARD_BYTES], &mut at_limit);
-    let sequence = |payload: &[u8]| [&b"\x1b]52;c;"[..], payload, b"\x07"].concat();
-    let written = requests(&sequence(&at_limit));
+    let sequence = |data: &[u8]| format!("\x1b]52;c;{}\x07", base64::encode(data)).into_bytes();
+    let written = requests(&sequence(&[b'x'; MAX_CLIPBOARD_BYTES]));
     assert!(matches!(&written[..], [ClipboardRequest::Write(text)] if text.len() == MAX_CLIPBOARD_BYTES));
-    let mut over = Vec::new();
-    encode_base64(&vec![b'x'; MAX_CLIPBOARD_BYTES + 1], &mut over);
     let mut session = bare_host();
-    session.feed(&sequence(&over));
+    session.feed(&sequence(&[b'x'; MAX_CLIPBOARD_BYTES + 1]));
     assert!(session.take_clipboard().is_empty());
     // 丢掉的不影响之后的。
     session.feed(b"\x1b]52;c;aGk=\x07");
     assert_eq!(session.take_clipboard(), [write("hi")]);
     // 字节数没超，但不是 UTF-8 的字节换成 U+FFFD 以后超了，也丢掉。
-    let mut invalid = Vec::new();
-    encode_base64(&vec![0xff; MAX_CLIPBOARD_BYTES / 3 + 1], &mut invalid);
-    assert!(requests(&sequence(&invalid)).is_empty());
-    let mut invalid = Vec::new();
-    encode_base64(&vec![0xff; MAX_CLIPBOARD_BYTES / 3], &mut invalid);
-    let written = requests(&sequence(&invalid));
+    assert!(requests(&sequence(&[0xff; MAX_CLIPBOARD_BYTES / 3 + 1])).is_empty());
+    let written = requests(&sequence(&[0xff; MAX_CLIPBOARD_BYTES / 3]));
     assert!(matches!(&written[..], [ClipboardRequest::Write(text)] if text.len() <= MAX_CLIPBOARD_BYTES));
 }
 
@@ -172,11 +164,6 @@ fn answers_use_the_target_and_terminator_of_the_query() {
     assert_eq!(bel.answer(""), b"\x1b]52;c;\x07");
     let st = ClipboardQuery { target: b'p', bel: false };
     assert_eq!(st.answer("中文"), b"\x1b]52;p;5Lit5paH\x1b\\");
-    for (text, encoded) in [("a", "YQ=="), ("ab", "YWI="), ("abc", "YWJj"), ("abcd", "YWJjZA=="), ("\u{ff}~", "w79+")] {
-        let mut out = Vec::new();
-        encode_base64(text.as_bytes(), &mut out);
-        assert_eq!(out, encoded.as_bytes(), "{text:?}");
-    }
 }
 
 /// 一份只接了写剪贴板回调的 VT，`writes` 是写剪贴板的开关；返回 VT、记下的请求和它写回程序的字节。

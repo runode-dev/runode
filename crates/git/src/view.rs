@@ -156,12 +156,8 @@ impl Repo {
     /// 未跟踪的文件整篇都是加的行。
     pub fn file_view(&self, path: &Path, old_path: Option<&Path>, side: &DiffSide) -> Result<Option<DiffView>> {
         let specs = std::iter::once(path).chain(old_path).map(literal);
-        let empty_tree = || {
-            git(&self.root, &["hash-object", "-t", "tree", "/dev/null"])
-                .map(|tree| String::from_utf8_lossy(&tree).trim().to_owned())
-        };
         let base = match side {
-            DiffSide::Commit { parent, .. } => parent.clone().or_else(empty_tree),
+            DiffSide::Commit { parent, .. } => parent.clone().or_else(|| self.empty_tree().ok()),
             _ => None,
         };
         let mut args: Vec<OsString> = match (side, &base) {

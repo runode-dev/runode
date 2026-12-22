@@ -9,13 +9,10 @@ use std::{
     fs,
     path::{Path, PathBuf},
     process::Command,
-    time::Duration,
 };
 
-use crate::{BUNDLE_ID, Error, Release};
+use crate::{BUNDLE_ID, DOWNLOAD_TIMEOUT, Error, Release, io};
 
-/// 下载更新包最多等这么久。
-const ARCHIVE_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 /// 更新包里的 .app 叫这个名字（打包脚本定的）。装着的那份被用户改了名（`Runode Work.app`）
 /// 也一样，对调后装着的位置还是用户起的名字。
 const ARCHIVE_APP: &str = "Runode.app";
@@ -50,7 +47,7 @@ impl Installation {
     }
 
     /// 把 `release` 下载到暂存目录、解压、核对签名和版本号，成了等着 `Staged::install`。会阻塞到
-    /// 下完，最多 `ARCHIVE_TIMEOUT`。没成时删掉暂存目录。下载时在这个线程上不断调
+    /// 下完，最多 `DOWNLOAD_TIMEOUT`。没成时删掉暂存目录。下载时在这个线程上不断调
     /// `progress(已收到的字节, 总字节)`，总字节未知时是 0。
     pub fn stage(&self, release: &Release, progress: &dyn Fn(u64, u64)) -> Result<Staged, Error> {
         let url = release.archive().ok_or(Error::NoArchive)?;
@@ -69,7 +66,7 @@ impl Installation {
         }
         fs::create_dir(dir).map_err(|err| io(dir, err))?;
         let dmg = dir.join("update.dmg");
-        crate::fetch::download(url, &dmg, ARCHIVE_TIMEOUT, progress)?;
+        crate::fetch::download(url, &dmg, DOWNLOAD_TIMEOUT, progress)?;
         let copied = copy_app_from(&dmg, dir);
         fs::remove_file(&dmg).map_err(|err| io(&dmg, err))?;
         copied?;
@@ -171,8 +168,8 @@ pub(crate) fn app_from_dmg(dmg: &Path, dir: &Path, team: &str, version: &str) ->
     Ok(app)
 }
 
-/// 可执行文件 `exe` 所在的 .app：`<名字>.app/Contents/MacOS/<可执行文件>`。
-fn bundle_of(exe: &Path) -> Option<PathBuf> {
+/// 可执行文件 `exe` 所在的 .app：`<名字>.app/Contents/MacOS/<可执行文件>`；别的布局时为空。
+pub fn bundle_of(exe: &Path) -> Option<PathBuf> {
     let macos = exe.parent()?;
     let contents = macos.parent()?;
     let app = contents.parent()?;
@@ -265,10 +262,6 @@ fn run(command: &mut Command) -> Result<String, Error> {
         return Err(Error::Io(format!("{program}: {}", stderr.trim())));
     }
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
-}
-
-fn io(path: &Path, err: std::io::Error) -> Error {
-    Error::Io(format!("{}: {err}", path.display()))
 }
 
 #[cfg(target_os = "macos")]

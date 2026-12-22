@@ -601,6 +601,18 @@ pub fn home_relative(path: &Path, home: &Path, separator: char) -> Option<String
     Some(if rest.as_os_str().is_empty() { "~".into() } else { format!("~{separator}{}", rest.display()) })
 }
 
+/// 用它新建的文件只有自己能读写：Unix 上 0600，Windows 上继承所在目录的权限。
+pub fn private_options() -> std::fs::OpenOptions {
+    #[cfg(unix)]
+    {
+        let mut options = std::fs::OpenOptions::new();
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        options
+    }
+    #[cfg(windows)]
+    std::fs::OpenOptions::new()
+}
+
 /// 把 `contents` 整个换进用户的文件 `path`（配置文件这类用户手写过的）：先写到
 /// 同一目录的临时文件再改名换上，写到一半崩溃或磁盘满时原文件原样还在，不会被截成空的。`path` 是
 /// 符号链接时换的是它最终指向的文件，链接留着，dotfiles 管理器靠它；原文件的权限照旧，新建的文件只有自己能读。目录要已经有了。
@@ -643,10 +655,8 @@ fn replace(path: &Path, contents: &[u8], keep_permissions: bool) -> std::io::Res
     // 临时文件一开始就只有自己能读：先按 umask 建再收紧权限的话，中间别的用户能把它打开并一直拿着
     // 描述符，之后写进去的私密内容（设备表、口令）就漏了。原文件在的话下面再换回它的权限。Windows 上
     // 新建的文件按所在目录继承权限，开着时不让别人打开来读写。
-    let mut options = std::fs::OpenOptions::new();
+    let mut options = private_options();
     options.write(true).create_new(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
     #[cfg(windows)]
     std::os::windows::fs::OpenOptionsExt::share_mode(
         &mut options,

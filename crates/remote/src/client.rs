@@ -40,10 +40,11 @@ use uds_windows::UnixStream;
 use ring::signature::EcdsaKeyPair;
 use runode_paths::Dirs;
 use runode_protocol::remote::{DeviceId, FINGERPRINT_LEN, PairingUri, RejectReason, SECRET_LEN};
+use runode_types::random::{random_bytes, random_hex};
 
 pub use self::cancel::Cancel;
 use self::{handshake::Gated, store::Entry, tunnel::TunnelKey};
-use crate::{files::random, now_unix};
+use crate::now_unix;
 
 /// 配对过的一台电脑。
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -159,7 +160,7 @@ pub fn pair(dirs: &Dirs, uri: &PairingUri, device_name: &str, cancel: &Cancel) -
         return Err(DialError::Expired);
     }
     let pkcs8 = handshake::generate_key()?;
-    let tunnel_key = random()?;
+    let tunnel_key = random_bytes()?;
     let race = Arc::new(Race::new(
         uri.fingerprint,
         handshake::load_key(&pkcs8)?,
@@ -174,9 +175,8 @@ pub fn pair(dirs: &Dirs, uri: &PairingUri, device_name: &str, cancel: &Cancel) -
             err => err,
         })
         .and_then(|won| {
-            let id: String = random::<16>()?.iter().map(|b| format!("{b:02x}")).collect();
             let machine = PairedMachine {
-                id,
+                id: random_hex::<16>()?,
                 host_name: won.host_name.clone(),
                 fingerprint: uri.fingerprint,
                 port: uri.port,
@@ -244,7 +244,7 @@ pub fn dial_via(dirs: &Dirs, id: &str, prefer: Option<SocketAddr>, cancel: &Canc
 fn kept_tunnel_key(dirs: &Dirs, id: &str) -> io::Result<TunnelKey> {
     store::tunnel_key(dirs, id).or_else(|err| {
         tracing::warn!("cannot keep the iroh key for {id}, using a temporary one: {err}");
-        random()
+        random_bytes()
     })
 }
 

@@ -26,9 +26,6 @@ mod todo;
 
 use std::{ffi::OsString, io::Write, path::PathBuf};
 
-/// 桌面 app 给 shell 设的环境变量：runode 可执行文件的路径，没把它放进 PATH 时也能调用命令行。
-pub const ENV_BIN: &str = "RUNODE_BIN";
-
 /// shell 的补全脚本设了这个环境变量来问候选，值是正在打的词在整条命令行上的序号（程序名是 0）。
 pub const ENV_GET_COMPLETIONS: &str = "RUNODE_GET_COMPLETIONS";
 

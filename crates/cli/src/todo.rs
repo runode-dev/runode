@@ -216,9 +216,7 @@ pub(crate) fn report(env: &Env, outcome: Outcome, result: String) -> Result<()> 
         .and_then(|own| own.parse().ok())
         .ok_or_else(|| anyhow!("todo report runs in the terminal of a task, and this is not a Runode terminal"))?;
     let connection = open(env)?;
-    if connection.board < 1 {
-        bail!("the running Runode host is too old for todo report; quit Runode and open it again");
-    }
+    need_board(&connection, 1, "todo report")?;
     let (todos, _) = connection.board()?;
     // 同一个会话接回过、又开过别的任务时，取最近开始的。
     let todo = todos
@@ -243,6 +241,11 @@ pub(crate) fn remove(env: &Env, id: String) -> Result<()> {
 /// 列名，同 JSON 里的写法（`in_progress`）。
 fn column_name(column: Column) -> String {
     serde_json::to_value(column).ok().and_then(|value| value.as_str().map(str::to_owned)).unwrap_or_default()
+}
+
+/// Unix 时间写成本地时间，换算不了时原样写数字。
+fn local(at: u64) -> String {
+    LocalTime::from_unix(at).map_or_else(|| at.to_string(), |at| at.to_string())
 }
 
 /// 任务的编号，写成 `#5`；`Todo::number` 为 0（没有编号）时为 `-`。
@@ -331,7 +334,6 @@ pub(crate) fn show(env: &Env, id: &str, json: bool, out: &mut dyn Write) -> Resu
         return Ok(());
     }
     let home = env.dirs.home.as_deref();
-    let local = |at: u64| LocalTime::from_unix(at).map_or_else(|| at.to_string(), |at| at.to_string());
     let alive = |session: &SessionId| {
         let state = if sessions.iter().any(|info| info.id == *session && !info.exited) { "open" } else { "gone" };
         format!("{session} ({state})")
@@ -430,7 +432,6 @@ pub(crate) fn list_schedules(env: &Env, json: bool, out: &mut dyn Write) -> Resu
         return Ok(());
     }
     let home = env.dirs.home.as_deref();
-    let local = |at: u64| LocalTime::from_unix(at).map_or_else(|| at.to_string(), |at| at.to_string());
     let rows = schedules.iter().map(|schedule| {
         vec![
             schedule.id.clone(),
@@ -498,7 +499,6 @@ pub(crate) fn schedule_runs(env: &Env, id: String, json: bool, out: &mut dyn Wri
         writeln!(out, "No runs yet.")?;
         return Ok(());
     }
-    let local = |at: u64| LocalTime::from_unix(at).map_or_else(|| at.to_string(), |at| at.to_string());
     let rows = runs.iter().map(|record| {
         vec![
             local(record.run.at),

@@ -12,12 +12,13 @@ use std::{io, net::IpAddr, path::PathBuf, time::Duration};
 
 use runode_paths::Dirs;
 use runode_protocol::remote::{Bytes, DeviceId, PairingUri, RejectReason, SECRET_LEN};
+use runode_types::random::{random_bytes, random_hex};
 use serde::{Deserialize, Serialize};
 
 use crate::{
     addrs::local_addresses,
     devices::{self, Device},
-    files::{no_home, random, read_json, write_json},
+    files::{no_home, read_json, write_json},
     now_unix,
     status::ListenerStatus,
 };
@@ -74,8 +75,8 @@ impl PairingTicket {
     pub fn begin(dirs: &Dirs, ttl: Duration) -> io::Result<Self> {
         dirs.create_remote_access_dir()?;
         let path = dirs.remote_access_pairing_file().ok_or_else(no_home)?;
-        let ticket: String = random::<8>()?.iter().map(|b| format!("{b:02x}")).collect();
-        let secret = random::<SECRET_LEN>()?;
+        let ticket = random_hex::<8>()?;
+        let secret = random_bytes::<SECRET_LEN>()?;
         let expires_at = now_unix() + ttl.as_secs();
         let file = PairingFile {
             ticket: ticket.clone(),
