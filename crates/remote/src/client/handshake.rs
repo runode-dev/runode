@@ -23,13 +23,13 @@ use runode_protocol::{
 use rustls::{
     CertificateError, ClientConfig, ClientConnection, DigitallySignedStruct, SignatureScheme, StreamOwned,
     client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier},
-    crypto::{CryptoProvider, ring::default_provider, verify_tls13_signature},
+    crypto::{CryptoProvider, verify_tls13_signature},
     pki_types::{CertificateDer, ServerName, UnixTime},
     version::TLS13,
 };
 
 use super::DialError;
-use crate::deadline::Deadline;
+use crate::{crypto_provider, deadline::Deadline};
 
 /// 证书里不看主机名，随便给一个合法的。
 const SERVER_NAME: &str = "runode";
@@ -56,7 +56,7 @@ pub(super) fn open(
     fingerprint: &[u8; FINGERPRINT_LEN],
     until: Instant,
 ) -> Result<Challenged, DialError> {
-    let provider = Arc::new(default_provider());
+    let provider = crypto_provider();
     let config = ClientConfig::builder_with_provider(provider.clone())
         .with_protocol_versions(&[&TLS13])
         .map_err(|err| DialError::Protocol(err.to_string()))?

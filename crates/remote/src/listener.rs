@@ -17,10 +17,10 @@ use std::{
 
 use runode_paths::Dirs;
 use runode_protocol::remote::{Bytes, ChannelRefusal, DeviceId, bonjour_txt, encode_base64url};
-use rustls::{ServerConfig, crypto::ring::default_provider, version::TLS13};
+use rustls::{ServerConfig, version::TLS13};
 
 use crate::{
-    Connect, UnixStream, addrs, bonjour, devices,
+    Connect, UnixStream, addrs, bonjour, crypto_provider, devices,
     files::{no_home, write_json},
     gate, identity,
     limit::{RateLimiter, Source},
@@ -292,7 +292,7 @@ impl Listener {
         })?;
         let identity = identity::load_or_create(&dirs)?;
         let fingerprint = identity.fingerprint;
-        let tls = ServerConfig::builder_with_provider(Arc::new(default_provider()))
+        let tls = ServerConfig::builder_with_provider(crypto_provider())
             .with_protocol_versions(&[&TLS13])
             .map_err(io::Error::other)?
             .with_no_client_auth()

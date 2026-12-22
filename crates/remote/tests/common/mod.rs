@@ -28,7 +28,7 @@ use runode_remote::{Bind, Listener, Options, PairingTicket, listener_status};
 use rustls::{
     ClientConfig, ClientConnection, DigitallySignedStruct, SignatureScheme, StreamOwned,
     client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier},
-    crypto::{CryptoProvider, ring::default_provider, verify_tls13_signature},
+    crypto::{CryptoProvider, verify_tls13_signature},
     pki_types::{CertificateDer, ServerName, UnixTime},
     version::TLS13,
 };
@@ -237,7 +237,9 @@ pub struct Phone {
 
 impl Phone {
     pub fn connect(addr: SocketAddr, fingerprint: [u8; 32]) -> io::Result<Self> {
-        let provider = Arc::new(default_provider());
+        // rustls 弃用 ring 是因为它不支持抗量子算法。
+        #[allow(deprecated)]
+        let provider = Arc::new(rustls::crypto::ring::default_provider());
         let config = ClientConfig::builder_with_provider(provider.clone())
             .with_protocol_versions(&[&TLS13])
             .map_err(io::Error::other)?
