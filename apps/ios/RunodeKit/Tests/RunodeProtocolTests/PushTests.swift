@@ -3,19 +3,8 @@ import RunodeProtocol
 import Testing
 
 /// 宿主 `runode_protocol::push` 照规格写出的推送样例：电脑经 APNs 推来的等回答、任务做完的通知。
-enum PushSamples {
-    static let repository: URL = URL(filePath: #filePath)
-        .deletingLastPathComponent()  // RunodeProtocolTests
-        .deletingLastPathComponent()  // Tests
-        .deletingLastPathComponent()  // RunodeKit
-        .deletingLastPathComponent()  // ios
-        .deletingLastPathComponent()  // apps
-        .deletingLastPathComponent()  // 仓库根
-    static let directory = repository.appending(path: "crates/protocol/tests/fixtures/push")
-
-    static func data(_ name: String) throws -> Data {
-        try Data(contentsOf: directory.appending(path: name))
-    }
+enum PushSamples: SampleDirectory {
+    static let folder = "push"
 
     /// 整条 APNs payload，系统交给 App 的 `userInfo` 就是它。
     static func payload(_ name: String) throws -> [AnyHashable: Any] {
@@ -42,7 +31,7 @@ private let sampleSession = "0123456789abcdef0011223344556677"
     func alertKeysAreLocalized(_ name: String) throws {
         let aps = try #require(PushSamples.payload(name)["aps"] as? [String: Any])
         let alert = try #require(aps["alert"] as? [String: Any])
-        let catalogURL = PushSamples.repository.appending(path: "apps/ios/Runode/Localizable.xcstrings")
+        let catalogURL = repository.appending(path: "apps/ios/Runode/Localizable.xcstrings")
         let catalog = try #require(
             JSONSerialization.jsonObject(with: Data(contentsOf: catalogURL)) as? [String: Any])
         let strings = try #require(catalog["strings"] as? [String: Any])

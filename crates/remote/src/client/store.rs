@@ -197,20 +197,18 @@ mod tests {
     use runode_protocol::remote::FINGERPRINT_LEN;
 
     use super::*;
+    use crate::testing::{TempRoot, temp_dirs};
 
     /// 临时的数据目录，丢掉时删掉。
     struct Temp {
-        root: PathBuf,
+        _root: TempRoot,
         dirs: Dirs,
     }
 
     impl Temp {
         fn new(name: &str) -> Self {
-            let root = std::env::temp_dir().join(format!("rrs-{name}-{}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&root);
-            std::fs::create_dir_all(&root).unwrap();
-            let dirs = Dirs::from_vars(|_| Some(root.clone().into()));
-            Self { root, dirs }
+            let (_root, dirs) = temp_dirs(&format!("rrs-{name}"));
+            Self { _root, dirs }
         }
 
         fn file(&self) -> PathBuf {
@@ -219,12 +217,6 @@ mod tests {
 
         fn json(&self) -> serde_json::Value {
             serde_json::from_slice(&std::fs::read(self.file()).unwrap()).unwrap()
-        }
-    }
-
-    impl Drop for Temp {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.root);
         }
     }
 

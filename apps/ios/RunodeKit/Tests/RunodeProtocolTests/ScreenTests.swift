@@ -3,12 +3,8 @@ import RunodeProtocol
 import Testing
 
 /// 宿主 `runode_protocol::screen` 照规格写出的远程桌面样例，两边的测试读同一批文件。
-enum ScreenSamples {
-    static let directory = PushSamples.repository.appending(path: "crates/protocol/tests/fixtures/screen")
-
-    static func data(_ name: String) throws -> Data {
-        try Data(contentsOf: directory.appending(path: name))
-    }
+enum ScreenSamples: SampleDirectory {
+    static let folder = "screen"
 
     /// 十六进制写的画面载荷。
     static func hex(_ name: String) throws -> Data {

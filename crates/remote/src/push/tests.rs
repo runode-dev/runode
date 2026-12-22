@@ -573,6 +573,19 @@ impl FakeHost {
     }
 }
 
+/// 经中转推、不等就推的设置。
+fn through_relay() -> PushSettings {
+    PushSettings { delay: Duration::ZERO, relay: Some("https://relay.example".into()), ..PushSettings::default() }
+}
+
+/// 照 `through_relay` 开着推送、连 `host` 的 `Pusher`。
+fn start_pusher(scratch: &Scratch, host: &FakeHost) -> Pusher {
+    let pusher = Pusher::start_with(scratch.dirs.clone(), host.connect(), scratch.curl.clone()).unwrap();
+    pusher.set_settings(through_relay());
+    pusher.set_listening(Listening::On);
+    pusher
+}
+
 fn wait_until(what: &str, done: impl Fn() -> bool) {
     let deadline = Instant::now() + PATIENCE;
     while !done() {
@@ -588,11 +601,7 @@ fn the_pusher_follows_the_host() {
     let scratch = Scratch::new("pusher");
     let host = FakeHost::default();
     host.set(AgentState::Blocked);
-    let pusher = Pusher::start_with(scratch.dirs.clone(), host.connect(), scratch.curl.clone()).unwrap();
-    let settings =
-        PushSettings { delay: Duration::ZERO, relay: Some("https://relay.example".into()), ..PushSettings::default() };
-    pusher.set_settings(settings.clone());
-    pusher.set_listening(Listening::On);
+    let pusher = start_pusher(&scratch, &host);
     // 没有登记时不连。
     thread::sleep(Duration::from_millis(500));
     assert_eq!(host.connections.load(Ordering::SeqCst), 0);
@@ -618,7 +627,7 @@ fn the_pusher_follows_the_host() {
     assert_eq!(scratch.requests().len(), 1);
 
     // 关了推送：断开，不再连。
-    pusher.set_settings(PushSettings { enabled: false, ..settings });
+    pusher.set_settings(PushSettings { enabled: false, ..through_relay() });
     thread::sleep(Duration::from_millis(500));
     host.set(AgentState::Blocked);
     thread::sleep(Duration::from_secs(3));
@@ -634,11 +643,7 @@ fn a_rolled_back_handoff_keeps_pushing() {
     let scratch = Scratch::new("pusher-rollback");
     let host = FakeHost::default();
     host.set(AgentState::Blocked);
-    let pusher = Pusher::start_with(scratch.dirs.clone(), host.connect(), scratch.curl.clone()).unwrap();
-    let settings =
-        PushSettings { delay: Duration::ZERO, relay: Some("https://relay.example".into()), ..PushSettings::default() };
-    pusher.set_settings(settings);
-    pusher.set_listening(Listening::On);
+    let _pusher = start_pusher(&scratch, &host);
     scratch.register(ApnsEnv::Production, OFFICIAL_BUNDLE);
     wait_until("the pusher connects", || host.connections.load(Ordering::SeqCst) == 1);
     host.goodbye.store(true, Ordering::SeqCst);
@@ -682,13 +687,7 @@ fn finished_todos_are_pushed() {
         after: None,
     };
     *host.todos.lock().unwrap() = Some(vec![todo]);
-    let pusher = Pusher::start_with(scratch.dirs.clone(), host.connect(), scratch.curl.clone()).unwrap();
-    pusher.set_settings(PushSettings {
-        delay: Duration::ZERO,
-        relay: Some("https://relay.example".into()),
-        ..PushSettings::default()
-    });
-    pusher.set_listening(Listening::On);
+    let _pusher = start_pusher(&scratch, &host);
     scratch.register(ApnsEnv::Production, OFFICIAL_BUNDLE);
     wait_until("the pusher reads the todos", || host.list_todos.load(Ordering::SeqCst) >= 2);
 
@@ -715,13 +714,7 @@ fn a_slow_session_list_holds_back_the_next_round() {
     host.set(AgentState::Working);
     *host.todos.lock().unwrap() = Some(Vec::new());
     *host.list_delay.lock().unwrap() = Some(Duration::from_millis(2500));
-    let pusher = Pusher::start_with(scratch.dirs.clone(), host.connect(), scratch.curl.clone()).unwrap();
-    pusher.set_settings(PushSettings {
-        delay: Duration::ZERO,
-        relay: Some("https://relay.example".into()),
-        ..PushSettings::default()
-    });
-    pusher.set_listening(Listening::On);
+    let _pusher = start_pusher(&scratch, &host);
     scratch.register(ApnsEnv::Production, OFFICIAL_BUNDLE);
     wait_until("the pusher asks for a second list", || host.list_sessions.load(Ordering::SeqCst) >= 2);
     assert_eq!(host.most_lists_waiting.load(Ordering::SeqCst), 1);
@@ -737,11 +730,7 @@ fn turning_pushes_off_drops_backing_off_notifications() {
     let scratch = Scratch::new("pusher-off");
     let host = FakeHost::default();
     host.set(AgentState::Working);
-    let pusher = Pusher::start_with(scratch.dirs.clone(), host.connect(), scratch.curl.clone()).unwrap();
-    let settings =
-        PushSettings { delay: Duration::ZERO, relay: Some("https://relay.example".into()), ..PushSettings::default() };
-    pusher.set_settings(settings.clone());
-    pusher.set_listening(Listening::On);
+    let pusher = start_pusher(&scratch, &host);
     scratch.register(ApnsEnv::Production, OFFICIAL_BUNDLE);
     wait_until("the pusher connects", || host.connections.load(Ordering::SeqCst) == 1);
     thread::sleep(Duration::from_millis(2500));
@@ -749,7 +738,7 @@ fn turning_pushes_off_drops_backing_off_notifications() {
     scratch.rule("/v1/notify", "FAIL");
     host.set(AgentState::Blocked);
     wait_until("the first attempt", || scratch.requests().len() == 1);
-    pusher.set_settings(PushSettings { enabled: false, ..settings });
+    pusher.set_settings(PushSettings { enabled: false, ..through_relay() });
     host.hang_up();
     // 退避两秒后本该重试。
     thread::sleep(Duration::from_secs(3));
@@ -762,13 +751,7 @@ fn an_unreadable_device_table_keeps_the_registrations() {
     let scratch = Scratch::new("pusher-unreadable");
     let host = FakeHost::default();
     host.set(AgentState::Working);
-    let pusher = Pusher::start_with(scratch.dirs.clone(), host.connect(), scratch.curl.clone()).unwrap();
-    pusher.set_settings(PushSettings {
-        delay: Duration::ZERO,
-        relay: Some("https://relay.example".into()),
-        ..PushSettings::default()
-    });
-    pusher.set_listening(Listening::On);
+    let _pusher = start_pusher(&scratch, &host);
     scratch.register(ApnsEnv::Production, OFFICIAL_BUNDLE);
     wait_until("the first session list", || host.list_sessions.load(Ordering::SeqCst) >= 1);
 
@@ -957,13 +940,7 @@ fn fcm_errors_are_handled() {
 fn android_registrations_are_pushed_through_the_relay() {
     let scratch = Scratch::new("android");
     let host = FakeHost::default();
-    let pusher = Pusher::start_with(scratch.dirs.clone(), host.connect(), scratch.curl.clone()).unwrap();
-    pusher.set_settings(PushSettings {
-        delay: Duration::ZERO,
-        relay: Some("https://relay.example".into()),
-        ..PushSettings::default()
-    });
-    pusher.set_listening(Listening::On);
+    let _pusher = start_pusher(&scratch, &host);
     scratch.register_to(PushService::Fcm, ApnsEnv::Production, OFFICIAL_BUNDLE);
     wait_until("the first session list", || host.list_sessions.load(Ordering::SeqCst) >= 1);
     host.set(AgentState::Blocked);

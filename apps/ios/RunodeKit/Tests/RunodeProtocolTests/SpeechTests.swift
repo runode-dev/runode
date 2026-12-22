@@ -3,12 +3,8 @@ import RunodeProtocol
 import Testing
 
 /// 宿主 `runode_protocol::speech` 的样例，两边的测试读同一批文件。
-enum SpeechSamples {
-    static let directory = PushSamples.repository.appending(path: "crates/protocol/tests/fixtures/speech")
-
-    static func data(_ name: String) throws -> Data {
-        try Data(contentsOf: directory.appending(path: name))
-    }
+enum SpeechSamples: SampleDirectory {
+    static let folder = "speech"
 }
 
 @Suite struct SpeechTests {

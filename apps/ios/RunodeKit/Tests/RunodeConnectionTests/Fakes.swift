@@ -1,6 +1,7 @@
 import Foundation
 import RunodeProtocol
 import Synchronization
+import Testing
 
 @testable import RunodeConnection
 
@@ -139,6 +140,17 @@ struct FakeHost {
 
     static let welcome =
         #"{"type":"welcome","protocol":4,"build":"0.1.0+abc","host_pid":1,"snapshot_format":1,"standalone":true,"handoff":1}"#
+
+    /// 扮演电脑让 `deviceId` 过门禁，收下版本是 `version` 的 `hello` 后回 `reply`。
+    mutating func admit(_ hello: String, version: UInt32, deviceId: String, reply: String) async throws {
+        challenge()
+        _ = try #require(try await readControl())
+        send(.accepted(deviceId: deviceId))
+        let received = try #require(try await readControl())
+        #expect(received["type"] as? String == hello)
+        #expect(received["version"] as? Int == Int(version))
+        send(json: reply)
+    }
 }
 
 /// 交出预先准备好的连接，记下被要了几次、要的是哪个地址。

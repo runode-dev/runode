@@ -1,22 +1,12 @@
 //! 手机管理电脑上的文件的线上格式对着 `tests/fixtures/remote_files` 里的样例：手机端的测试读同一批文件。
 //! 测试失败时先看是不是改了线上格式，要改回来，不要改样例。
 
-use std::path::Path;
+mod common;
 
+use common::matches;
 use runode_protocol::remote_files::{
     FILES_VERSION, FailureKind, FileEntry, FileVersion, FilesClientMsg, FilesHostMsg, WriteMode,
 };
-use serde::{Serialize, de::DeserializeOwned};
-
-/// 样例读成 `expected`，`expected` 写出来和样例逐字节一样。
-fn matches<T: Serialize + DeserializeOwned + PartialEq + std::fmt::Debug>(name: &str, expected: &T) {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/remote_files").join(name);
-    let text = std::fs::read_to_string(&path).unwrap_or_else(|err| panic!("{}: {err}", path.display()));
-    let text = text.trim_end_matches('\n');
-    let read: T = serde_json::from_str(text).unwrap_or_else(|err| panic!("{name}: {err}"));
-    assert_eq!(&read, expected, "{name}");
-    assert_eq!(serde_json::to_string(expected).unwrap(), text, "{name}");
-}
 
 const VERSION: FileVersion = FileVersion { size: 1234, modified_ms: 1_765_432_100_000 };
 

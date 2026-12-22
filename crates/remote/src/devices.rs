@@ -298,27 +298,18 @@ fn update(dirs: &Dirs, change: impl FnOnce(&mut Table) -> bool) -> io::Result<bo
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::{phone, temp_dirs};
 
     /// 几个线程同时各加一台设备：`update` 拿着锁读改写，谁加的都不会被别人写回去的旧表盖掉。
     #[test]
     fn devices_added_at_the_same_time_are_all_kept() {
-        let root = std::env::temp_dir().join(format!("rra-devices-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).unwrap();
-        let dirs = Dirs::from_vars(|_| Some(root.clone().into()));
+        let (_root, dirs) = temp_dirs("rra-devices");
         let barrier = std::sync::Barrier::new(16);
         std::thread::scope(|scope| {
             for n in 0..16u8 {
                 let (dirs, barrier) = (&dirs, &barrier);
                 scope.spawn(move || {
-                    let device = Device {
-                        device_id: DeviceId([n; 16]),
-                        name: format!("phone {n}"),
-                        kind: DeviceKind::Mobile,
-                        public_key: Bytes(vec![4; 65]),
-                        paired_at: 0,
-                        last_seen: 0,
-                    };
+                    let device = phone(n);
                     barrier.wait();
                     add(dirs, device).unwrap();
                 });
@@ -327,16 +318,12 @@ mod tests {
         let mut ids: Vec<u8> = list_devices(&dirs).unwrap().iter().map(|device| device.device_id.0[0]).collect();
         ids.sort_unstable();
         assert_eq!(ids, (0..16).collect::<Vec<_>>());
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// 同一台手机重新配对成了新设备、登记同一个 token 时，旧设备那条登记换掉；别的 token 不动。
     #[test]
     fn a_token_is_registered_once() {
-        let root = std::env::temp_dir().join(format!("rra-push-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).unwrap();
-        let dirs = Dirs::from_vars(|_| Some(root.clone().into()));
+        let (_root, dirs) = temp_dirs("rra-push");
         let push = |n: u8, token: &str| PushRegistration {
             device_id: DeviceId([n; 16]),
             token: token.into(),
@@ -348,33 +335,18 @@ mod tests {
             updated_at: 0,
         };
         for n in 1..=3 {
-            add(
-                &dirs,
-                Device {
-                    device_id: DeviceId([n; 16]),
-                    name: format!("phone {n}"),
-                    kind: DeviceKind::Mobile,
-                    public_key: Bytes(vec![4; 65]),
-                    paired_at: 0,
-                    last_seen: 0,
-                },
-            )
-            .unwrap();
+            add(&dirs, phone(n)).unwrap();
         }
         assert!(set_push(&dirs, push(1, "aa")).unwrap());
         assert!(set_push(&dirs, push(3, "cc")).unwrap());
         assert!(set_push(&dirs, push(2, "aa")).unwrap());
         assert_eq!(push_registrations(&dirs).unwrap(), [push(3, "cc"), push(2, "aa")]);
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// 登记里没有 `service` 的旧表照样读得了，读成 APNs。
     #[test]
     fn registrations_without_a_service_are_apns() {
-        let root = std::env::temp_dir().join(format!("rra-service-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).unwrap();
-        let dirs = Dirs::from_vars(|_| Some(root.clone().into()));
+        let (_root, dirs) = temp_dirs("rra-service");
         let device = DeviceId([1; 16]);
         let old = serde_json::json!({
             "version": 1,
@@ -389,18 +361,6 @@ mod tests {
         let registrations = push_registrations(&dirs).unwrap();
         assert_eq!(registrations.len(), 1);
         assert_eq!(registrations[0].service, PushService::Apns);
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
-    fn phone(n: u8) -> Device {
-        Device {
-            device_id: DeviceId([n; 16]),
-            name: format!("phone {n}"),
-            kind: DeviceKind::Mobile,
-            public_key: Bytes(vec![4; 65]),
-            paired_at: 0,
-            last_seen: 0,
-        }
     }
 
     fn ip(text: &str) -> Source {
@@ -414,10 +374,7 @@ mod tests {
     /// 每台设备的地址和隧道公钥各只留最近一个，撤销时一起删；没有这两项的旧表照样读得了。
     #[test]
     fn only_the_latest_address_of_each_device_is_kept() {
-        let root = std::env::temp_dir().join(format!("rra-seen-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).unwrap();
-        let dirs = Dirs::from_vars(|_| Some(root.clone().into()));
+        let (_root, dirs) = temp_dirs("rra-seen");
         let (one, two) = (DeviceId([1; 16]), DeviceId([2; 16]));
         add(&dirs, phone(1)).unwrap();
         add(&dirs, phone(2)).unwrap();
@@ -458,17 +415,13 @@ mod tests {
 
         std::fs::write(path(&dirs).unwrap(), r#"{"version":1,"devices":[]}"#).unwrap();
         assert!(remembered(&dirs).unwrap().is_empty());
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// 回环地址不当作来源记着：`touch` 删掉这台设备旧的回环地址，`forget_loopback` 删掉表里所有的，
     /// `remembered` 跳过还留着的和解析不了的公钥。
     #[test]
     fn loopback_addresses_are_not_remembered() {
-        let root = std::env::temp_dir().join(format!("rra-loopback-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).unwrap();
-        let dirs = Dirs::from_vars(|_| Some(root.clone().into()));
+        let (_root, dirs) = temp_dirs("rra-loopback");
         let (one, two) = (DeviceId([1; 16]), DeviceId([2; 16]));
         let old = serde_json::json!({
             "version": 1,
@@ -495,6 +448,5 @@ mod tests {
         let seen: Vec<IpAddr> = read(&dirs).unwrap().seen_from.into_iter().map(|seen| seen.ip).collect();
         assert_eq!(seen, ["192.0.2.2".parse::<IpAddr>().unwrap()]);
         assert!(!forget_loopback(&dirs).unwrap());
-        let _ = std::fs::remove_dir_all(&root);
     }
 }

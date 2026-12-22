@@ -1,28 +1,14 @@
 //! 远程桌面的线上格式对着 `tests/fixtures/screen` 里的样例：样例照规格另外写出来，手机端的测试读同一批
 //! 文件。测试失败时先看是不是改了线上格式，要改回来，不要改样例。
 
-use std::path::Path;
+mod common;
 
+use common::{fixture, matches};
 use runode_protocol::screen::{
     Codec, ScreenClientMsg, ScreenDisplay, ScreenHostMsg, ScreenInput, ScreenMode, ScreenMods, StopCause, VideoFrame,
     decode_video, encode_video,
 };
 use runode_types::input::{Key, MouseButton};
-use serde::{Serialize, de::DeserializeOwned};
-
-fn fixture(name: &str) -> String {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/screen").join(name);
-    let text = std::fs::read_to_string(&path).unwrap_or_else(|err| panic!("{}: {err}", path.display()));
-    text.trim_end_matches('\n').to_owned()
-}
-
-/// 样例读成 `expected`，`expected` 写出来和样例逐字节一样。
-fn matches<T: Serialize + DeserializeOwned + PartialEq + std::fmt::Debug>(name: &str, expected: &T) {
-    let text = fixture(name);
-    let read: T = serde_json::from_str(&text).unwrap_or_else(|err| panic!("{name}: {err}"));
-    assert_eq!(&read, expected, "{name}");
-    assert_eq!(serde_json::to_string(expected).unwrap(), text, "{name}");
-}
 
 fn hex(name: &str) -> Vec<u8> {
     let text = fixture(name);

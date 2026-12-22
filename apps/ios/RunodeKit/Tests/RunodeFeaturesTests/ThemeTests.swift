@@ -23,21 +23,12 @@ private struct Setup {
         return record
     }()
     let themes = DefaultsStore<AppTheme>("theme", defaults: .temporary())
-    let recents = DefaultsStore<RecentTerminal>("recentTerminal", defaults: .temporary())
     let app: AppModel
 
     init(saved: AppTheme? = nil) async {
         if let saved { themes.save(saved) }
-        let store = MemoryMachineStore()
-        await store.upsert(first)
-        await store.upsert(second)
         let links = [first.id: FakeLink(), second.id: FakeLink()]
-        let paired = second
-        app = AppModel(
-            dependencies: AppDependencies(
-                store: store, keyStore: MemoryDeviceKeyStore(), pairing: FakePairing { _ in paired },
-                makeLink: { links[$0.id]! }, deviceName: "测试 iPhone", recents: recents, themes: themes))
-        await app.machineList.load()
+        app = await pairedApp([first, second], themes: themes) { links[$0.id]! }
     }
 
     /// 这台电脑连上，回了一个会话只看状态的 `Attach`，带着 `settings` 这份主题。

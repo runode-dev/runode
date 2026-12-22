@@ -117,6 +117,16 @@ class PushRegistrationTests {
         timeout: Duration = 5.seconds,
     ) = PushRegistration(system, identity, relay, enabled, timeout)
 
+    /** 拿到了 token、连上了 [machine]、登记过一次的推送。 */
+    private suspend fun registered(relay: PushRelay? = null, timeout: Duration = 5.seconds): PushRegistration {
+        val push = registration(relay = relay, timeout = timeout)
+        system.give(firstToken)
+        assertTrue(eventually { push.token != null })
+        push.connected(machine, link)
+        assertTrue(eventually { link.registrations.size == 1 })
+        return push
+    }
+
     @Test fun registersOnceConnectedAndTheTokenIsKnown() = runTest {
         val push = registration()
         push.connected(machine, link)
@@ -160,11 +170,7 @@ class PushRegistrationTests {
     }
 
     @Test fun turningAlertsOffUnregistersAndOnRegistersAgain() = runTest {
-        val push = registration()
-        system.give(firstToken)
-        assertTrue(eventually { push.token != null })
-        push.connected(machine, link)
-        assertTrue(eventually { link.registrations.size == 1 })
+        val push = registered()
         push.enabled = false
         assertTrue(eventually { link.registrations.size == 2 })
         assertNull(link.registrations.last().token)
@@ -183,11 +189,7 @@ class PushRegistrationTests {
     }
 
     @Test fun repliesSetTheStatus() = runTest {
-        val push = registration()
-        system.give(firstToken)
-        assertTrue(eventually { push.token != null })
-        push.connected(machine, link)
-        assertTrue(eventually { link.registrations.size == 1 })
+        val push = registered()
         val req = link.registrations.last().req
         // 别的请求的回话不算。
         push.handle(HostMsg.Done(req + 100u), machine.id)
@@ -206,11 +208,7 @@ class PushRegistrationTests {
     }
 
     @Test fun disconnectingStopsWaitingForTheReply() = runTest {
-        val push = registration(timeout = 50.milliseconds)
-        system.give(firstToken)
-        assertTrue(eventually { push.token != null })
-        push.connected(machine, link)
-        assertTrue(eventually { link.registrations.size == 1 })
+        val push = registered(timeout = 50.milliseconds)
         push.disconnected(machine.id)
         delay(120)
         assertNull(push.statuses[machine.id])
@@ -218,11 +216,7 @@ class PushRegistrationTests {
 
     /** 注销着的时候 token 变了：不再登记，顶不掉注销，注销照样等到电脑回话。 */
     @Test fun aMachineBeingDeletedIsNotRegisteredAgain() = runTest {
-        val push = registration()
-        system.give(firstToken)
-        assertTrue(eventually { push.token != null })
-        push.connected(machine, link)
-        assertTrue(eventually { link.registrations.size == 1 })
+        val push = registered()
         val leaving = async { push.unregister(machine.id, 5.seconds) }
         assertTrue(eventually { link.registrations.size == 2 })
         system.give(secondToken)
@@ -236,11 +230,7 @@ class PushRegistrationTests {
     }
 
     @Test fun renamingResendsWithTheNewName() = runTest {
-        val push = registration()
-        system.give(firstToken)
-        assertTrue(eventually { push.token != null })
-        push.connected(machine, link)
-        assertTrue(eventually { link.registrations.size == 1 })
+        val push = registered()
         push.renamed(machine)
         push.renamed(machine.copy(name = "客厅的 Mac"))
         assertTrue(eventually { link.registrations.size == 2 })
@@ -250,11 +240,7 @@ class PushRegistrationTests {
     /** 有中转服务时电脑只拿到为它换来的句柄；token 没变时不再换，变了再换。 */
     @Test fun withARelayMachinesGetHandlesInsteadOfTokens() = runTest {
         val relay = FakePushRelay()
-        val push = registration(relay = relay)
-        system.give(firstToken)
-        assertTrue(eventually { push.token != null })
-        push.connected(machine, link)
-        assertTrue(eventually { link.registrations.size == 1 })
+        val push = registered(relay = relay)
         assertEquals("h-80f00a", link.registrations.last().token)
         assertEquals(
             listOf(RelayRegister(env = ApnsEnv.Production, token = "80f00a", machine = machine.wireId, service = PushService.Fcm)),
@@ -287,11 +273,7 @@ class PushRegistrationTests {
     /** 断开再连上时重新换句柄：电脑不认句柄时会删掉登记、不告诉手机，交回旧的还是推不到。 */
     @Test fun reconnectingExchangesTheHandleAgain() = runTest {
         val relay = FakePushRelay()
-        val push = registration(relay = relay)
-        system.give(firstToken)
-        assertTrue(eventually { push.token != null })
-        push.connected(machine, link)
-        assertTrue(eventually { link.registrations.size == 1 })
+        val push = registered(relay = relay)
         push.disconnected(machine.id)
         val again = FakeLink()
         push.connected(machine, again)
@@ -347,11 +329,7 @@ class PushRegistrationTests {
 
     /** 登记过以后在系统设置里关了通知：再连上时注销，电脑不再推问题的内容。 */
     @Test fun permissionRevokedLaterUnregisters() = runTest {
-        val push = registration()
-        system.give(firstToken)
-        assertTrue(eventually { push.token != null })
-        push.connected(machine, link)
-        assertTrue(eventually { link.registrations.size == 1 })
+        val push = registered()
         assertEquals("80f00a", link.registrations.first().token)
         push.disconnected(machine.id)
         system.allowed = false
@@ -451,13 +429,19 @@ class AppPushTests {
         list.handle(HostEvent.Ready(1u))
     }
 
-    @Test fun connectingRegistersAndTheSettingUnregisters() = runTest {
+    /** 拿到了 token、连上了 [machine]、登记过一次推送的 App，和这台电脑的会话列表。 */
+    private suspend fun registeredApp(): Pair<AppModel, SessionListModel> {
         val app = app()
         system.give("ab")
         assertTrue(eventually { app.push.token == "ab" })
         val list = assertNotNull(app.sessionList(machine.id))
         connect(list)
         assertTrue(eventually { link.registrations.size == 1 })
+        return app to list
+    }
+
+    @Test fun connectingRegistersAndTheSettingUnregisters() = runTest {
+        val (app, list) = registeredApp()
         assertEquals(machine.wireId, link.registrations.first().machine)
         // 回话经会话列表的事件转到登记那边。
         list.handle(HostEvent.Message(HostMsg.Done(link.registrations.first().req)))
@@ -470,12 +454,7 @@ class AppPushTests {
 
     /** 删掉连着的电脑：先请电脑解除配对（推送登记一起删），电脑回了话才断开、删掉记录，不用另外注销推送。 */
     @Test fun deletingAConnectedMachineUnpairsFirst() = runTest {
-        val app = app()
-        system.give("ab")
-        assertTrue(eventually { app.push.token == "ab" })
-        val list = assertNotNull(app.sessionList(machine.id))
-        connect(list)
-        assertTrue(eventually { link.registrations.size == 1 })
+        val (app, list) = registeredApp()
         val deleting = launch { app.machineList.delete(machine.id) }
         assertTrue(eventually { link.unpairs.size == 1 })
         delay(20)
@@ -493,12 +472,7 @@ class AppPushTests {
 
     /** 电脑不肯解除配对（宿主回错）时退回只注销推送，注销好了照样删掉，免得电脑以后还往这部手机推它的提醒。 */
     @Test fun aComputerThatCannotUnpairIsUnregistered() = runTest {
-        val app = app()
-        system.give("ab")
-        assertTrue(eventually { app.push.token == "ab" })
-        val list = assertNotNull(app.sessionList(machine.id))
-        connect(list)
-        assertTrue(eventually { link.registrations.size == 1 })
+        val (app, list) = registeredApp()
         val deleting = launch { app.machineList.delete(machine.id) }
         assertTrue(eventually { link.unpairs.size == 1 })
         list.handle(HostEvent.Message(HostMsg.Error(link.unpairs.first(), null, "unknown message")))
@@ -570,12 +544,7 @@ class AppPushTests {
 
     /** 进后台断开时不再等回话（不然到时候会被当成不支持），回前台连上时再登记。 */
     @Test fun backgroundStopsWaitingAndForegroundRegistersAgain() = runTest {
-        val app = app()
-        system.give("ab")
-        assertTrue(eventually { app.push.token == "ab" })
-        val list = assertNotNull(app.sessionList(machine.id))
-        connect(list)
-        assertTrue(eventually { link.registrations.size == 1 })
+        val (app, list) = registeredApp()
         val req = link.registrations.first().req
         app.setActive(false)
         list.handle(HostEvent.Message(HostMsg.Done(req)))

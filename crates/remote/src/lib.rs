@@ -38,6 +38,8 @@ mod poll;
 mod push;
 mod service;
 mod status;
+#[cfg(test)]
+mod testing;
 mod tunnel;
 
 use std::{io, sync::Arc};

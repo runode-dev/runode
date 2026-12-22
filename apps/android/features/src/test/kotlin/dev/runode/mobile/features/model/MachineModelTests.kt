@@ -357,24 +357,11 @@ class PairingModelTests {
 class AppModelTests {
     @get:Rule val main = MainDispatcherRule()
 
-    private fun app(store: MemoryMachineStore, machine: MachineRecord, makeLink: (MachineRecord) -> FakeLink) = AppModel(
-        AppDependencies(
-            store = store,
-            keyStore = MemoryDeviceKeyStore(),
-            pairing = FakePairing { machine },
-            makeLink = makeLink,
-            deviceName = "测试手机",
-        ),
-    )
-
     /** 配对过的电脑一读进来就连上，进出它的页面不断开；终端页退出去就关掉。 */
     @Test fun pairedMachinesStayConnected() = runTest {
-        val store = MemoryMachineStore()
         val machine = machineRecord()
-        store.upsert(machine)
         val link = FakeLink()
-        val app = app(store, machine) { link }
-        app.machineList.load()
+        val app = pairedApp(machine) { link }
         assertTrue(eventually { link.starts == 1 })
         val list = assertNotNull(app.sessionList(machine.id))
         app.path = listOf(Route.Machine(machine.id), Route.Terminal(machine.id, sessionA))
@@ -394,11 +381,8 @@ class AppModelTests {
 
     /** 显示的分屏结束了：切回同一个标签里上次看过、还没结束的分屏；看过的都结束了时切到第一个还没结束的。 */
     @Test fun anEndedPaneReturnsToTheLastSeenPaneOfItsTab() = runTest {
-        val store = MemoryMachineStore()
         val machine = machineRecord()
-        store.upsert(machine)
-        val app = app(store, machine) { FakeLink() }
-        app.machineList.load()
+        val app = pairedApp(machine) { FakeLink() }
         val list = assertNotNull(app.sessionList(machine.id))
         fun info(id: SessionId, exited: Boolean = false) = SessionInfo(id, smallGrid, SessionMeta(title = "zsh"), exited = exited)
         list.handle(HostEvent.Ready(1u))
@@ -422,11 +406,8 @@ class AppModelTests {
 
     /** 切到同一个标签里的另一个分屏：导航栈不动，栈顶的终端页改显示新会话，旧终端关掉。 */
     @Test fun switchingPanesReplacesTheTerminalPage() = runTest {
-        val store = MemoryMachineStore()
         val machine = machineRecord()
-        store.upsert(machine)
-        val app = app(store, machine) { FakeLink() }
-        app.machineList.load()
+        val app = pairedApp(machine) { FakeLink() }
         val page = Route.Terminal(machine.id, sessionA)
         app.path = listOf(Route.Machine(machine.id), page)
         val first = assertNotNull(app.terminal(machine.id, sessionA))
@@ -445,12 +426,8 @@ class AppModelTests {
     }
 
     @Test fun backgroundDisconnectsAndForegroundReconnects() = runTest {
-        val store = MemoryMachineStore()
-        val machine = machineRecord()
-        store.upsert(machine)
         val link = FakeLink()
-        val app = app(store, machine) { link }
-        app.machineList.load()
+        val app = pairedApp(machineRecord()) { link }
         assertTrue(eventually { link.starts == 1 })
         app.setActive(false)
         assertTrue(eventually { link.stops == 1 })
@@ -461,15 +438,11 @@ class AppModelTests {
 
     /** 导航栈里有页面的电脑算在看，连不上时重试得勤；回到首页时都不算。 */
     @Test fun machinesOnThePathAreFocused() = runTest {
-        val store = MemoryMachineStore()
         val machine = machineRecord()
         val other = machineRecord(name = "Mac mini", fingerprintByte = 2)
-        store.upsert(machine)
-        store.upsert(other)
         val link = FakeLink()
         val otherLink = FakeLink()
-        val app = app(store, machine) { if (it.id == machine.id) link else otherLink }
-        app.machineList.load()
+        val app = pairedApp(machine, other) { if (it.id == machine.id) link else otherLink }
         assertEquals(false, link.focused.last())
         assertEquals(false, otherLink.focused.last())
         app.openTerminal(machine.id, sessionA)
@@ -480,11 +453,8 @@ class AppModelTests {
     }
 
     @Test fun deletingAMachineLeavesItsPages() = runTest {
-        val store = MemoryMachineStore()
         val machine = machineRecord()
-        store.upsert(machine)
-        val app = app(store, machine) { FakeLink() }
-        app.machineList.load()
+        val app = pairedApp(machine) { FakeLink() }
         app.path = listOf(Route.Machine(machine.id))
         app.sessionList(machine.id)
         app.machineList.delete(machine.id)

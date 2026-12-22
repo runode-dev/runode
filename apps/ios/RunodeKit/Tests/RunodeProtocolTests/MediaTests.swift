@@ -3,12 +3,8 @@ import RunodeProtocol
 import Testing
 
 /// 宿主 `runode_protocol::media` 的样例，两边的测试读同一批文件。
-enum MediaSamples {
-    static let directory = PushSamples.repository.appending(path: "crates/protocol/tests/fixtures/media")
-
-    static func data(_ name: String) throws -> Data {
-        try Data(contentsOf: directory.appending(path: name))
-    }
+enum MediaSamples: SampleDirectory {
+    static let folder = "media"
 }
 
 @Suite struct MediaTests {

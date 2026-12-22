@@ -1,16 +1,9 @@
 //! 覆盖写只给自己看的文件：换上后只有自己能读写，几个线程同时写也不留临时文件。
 
-use std::path::PathBuf;
+mod common;
 
+use common::scratch;
 use runode_paths::replace_private;
-
-/// 这个测试自己的空目录。
-fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("runode-replace-private-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
 
 #[cfg(unix)]
 #[test]

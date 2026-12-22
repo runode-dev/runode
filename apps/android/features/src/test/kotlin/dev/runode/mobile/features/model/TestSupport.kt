@@ -1,5 +1,8 @@
 package dev.runode.mobile.features.model
 
+import dev.runode.mobile.connection.MachineRecord
+import dev.runode.mobile.connection.MemoryDeviceKeyStore
+import dev.runode.mobile.connection.MemoryMachineStore
 import dev.runode.mobile.features.R
 import dev.runode.mobile.protocol.ClientMsg
 import java.io.File
@@ -29,6 +32,28 @@ class MainDispatcherRule(val dispatcher: TestDispatcher = StandardTestDispatcher
 
 /** 发出去的消息里的 `Attach`。 */
 fun attaches(sent: List<ClientMsg>): List<ClientMsg.Attach> = sent.filterIsInstance<ClientMsg.Attach>()
+
+/** 配对过 [machines]、已经读进来的 App，每台的连接由 [makeLink] 给。 */
+suspend fun pairedApp(
+    vararg machines: MachineRecord,
+    recents: DefaultsStore<RecentTerminal> = DefaultsStore("recentTerminal"),
+    themes: DefaultsStore<AppTheme> = DefaultsStore("theme"),
+    makeLink: (MachineRecord) -> FakeLink,
+): AppModel {
+    val app = AppModel(
+        AppDependencies(
+            store = MemoryMachineStore(machines.toList()),
+            keyStore = MemoryDeviceKeyStore(),
+            pairing = FakePairing { machines.last() },
+            makeLink = makeLink,
+            deviceName = "测试手机",
+            recents = recents,
+            themes = themes,
+        ),
+    )
+    app.machineList.load()
+    return app
+}
 
 /**
  * 按资源目录 [directory]（`values`、`values-zh` 这样）里的 strings.xml 把 [UiText] 拼成那种语言的字，测试据此比对给用户看的

@@ -174,21 +174,8 @@ private suspend fun themeSetup(saved: AppTheme? = null): ThemeSetup {
     val second = machineRecord(name = "二", fingerprintByte = 2).let { it.copy(pairedAt = it.pairedAt.plusSeconds(1)) }
     val themes = DefaultsStore<AppTheme>("theme")
     if (saved != null) themes.save(saved)
-    val store = MemoryMachineStore()
-    store.upsert(first)
-    store.upsert(second)
     val links = mapOf(first.id to FakeLink(), second.id to FakeLink())
-    val app = AppModel(
-        AppDependencies(
-            store = store,
-            keyStore = MemoryDeviceKeyStore(),
-            pairing = FakePairing { second },
-            makeLink = { links.getValue(it.id) },
-            deviceName = "测试手机",
-            themes = themes,
-        ),
-    )
-    app.machineList.load()
+    val app = pairedApp(first, second, themes = themes) { links.getValue(it.id) }
     return ThemeSetup(first, second, themes, app)
 }
 

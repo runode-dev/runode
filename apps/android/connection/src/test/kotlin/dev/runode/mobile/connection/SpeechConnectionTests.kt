@@ -1,7 +1,6 @@
 package dev.runode.mobile.connection
 
 import dev.runode.mobile.protocol.FrameKind
-import dev.runode.mobile.protocol.GateMessage
 import dev.runode.mobile.protocol.speechAudioPayload
 import dev.runode.mobile.protocol.speechVersion
 import kotlin.test.assertContentEquals
@@ -11,7 +10,6 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.async
-import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Test
 
@@ -22,15 +20,8 @@ class SpeechConnectionTests {
     private val supply = TransportSupply()
 
     /** 扮演电脑走完门禁，收下 `speech_hello` 后回 [reply]。 */
-    private suspend fun admit(host: FakeHost, reply: String = """{"type":"ready","installed":true}""") {
-        host.challenge()
-        assertNotNull(host.readControl())
-        host.send(GateMessage.Accepted(machine.deviceId))
-        val hello = assertNotNull(host.readControl())
-        assertEquals("speech_hello", hello["type"]?.jsonPrimitive?.content)
-        assertEquals(speechVersion.toInt(), hello["version"]?.jsonPrimitive?.int)
-        host.send(reply)
-    }
+    private suspend fun admit(host: FakeHost, reply: String = """{"type":"ready","installed":true}""") =
+        host.admit("speech_hello", speechVersion, machine.deviceId, reply)
 
     private suspend fun open() = SpeechConnection.open(machine, keys, NoDiscovery, open = supply.opener)
 

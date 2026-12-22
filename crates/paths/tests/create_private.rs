@@ -2,16 +2,12 @@
 
 #![cfg(unix)]
 
-use std::{os::unix::fs::PermissionsExt as _, path::PathBuf};
+mod common;
 
+use std::os::unix::fs::PermissionsExt as _;
+
+use common::scratch;
 use runode_paths::create_private;
-
-fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("runode-create-private-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
 
 fn mode(path: &std::path::Path) -> u32 {
     std::fs::metadata(path).unwrap().permissions().mode() & 0o777

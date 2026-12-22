@@ -444,14 +444,17 @@ pub(crate) mod testing {
 
 #[cfg(test)]
 mod tests {
-    use runode_protocol::remote::{Bytes, DeviceId, DeviceKind};
     use tokio::{io::AsyncReadExt as _, net::TcpListener};
 
     use super::{
         testing::{local_endpoint, tunnel_to, tunnel_with},
         *,
     };
-    use crate::{devices, limit::MAX_FAILURES};
+    use crate::{
+        devices,
+        limit::MAX_FAILURES,
+        testing::{phone, temp_dirs},
+    };
 
     fn peer(n: u8) -> EndpointId {
         SecretKey::from_bytes(&[n; 32]).public()
@@ -539,20 +542,10 @@ mod tests {
     /// `GATE_TIMEOUT`），过过门禁的公钥照样转得进监听方的门禁。
     #[tokio::test]
     async fn unknown_peers_cannot_shut_out_a_known_one_at_the_gate() {
-        let root = std::env::temp_dir().join(format!("rra-tunnel-known-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).unwrap();
-        let dirs = Dirs::from_vars(|_| Some(root.clone().into()));
+        let (_root, dirs) = temp_dirs("rra-tunnel-known");
         // 过过门禁的设备要在设备表里，不然监听方核对撤销时把它的公钥从 `RateLimiter::trusted` 里删掉。
-        let device = DeviceId([7; 16]);
-        let paired = devices::Device {
-            device_id: device,
-            name: "phone".into(),
-            kind: DeviceKind::Mobile,
-            public_key: Bytes(vec![4; 65]),
-            paired_at: 0,
-            last_seen: 0,
-        };
+        let paired = phone(7);
+        let device = paired.device_id;
         devices::add(&dirs, paired).unwrap();
         let none: crate::Connect = Arc::new(|| Err(io::Error::other("no host")));
         let listener = crate::Listener::start(crate::Options {
@@ -606,9 +599,6 @@ mod tests {
         in_gate(MAX_UNKNOWN_FORWARDS + 1, Some(Source::Tunnel(known.id()))).await;
 
         accepting.abort();
-        drop(unknown);
-        drop(listener);
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// 锁定转发两个方向原样搬字节：手机说完以后监听那边读到结尾，监听回的话手机读得完；监听方按源地址

@@ -163,9 +163,7 @@ impl Harness {
 
     /// 设备 `device_id` 用 `key` 登录、发了 Hello，接到了宿主上：返回手机和宿主那一端（Hello 已经读掉）。
     pub fn bridged(&self, device_id: DeviceId, key: &Key) -> (Phone, UnixStream) {
-        let mut phone = self.phone();
-        let auth = phone.auth_message(device_id, key);
-        assert_eq!(phone.ask(&auth), Some(GateHostMsg::RemoteAccepted { device_id }));
+        let mut phone = self.login(device_id, key);
         phone.send_control(&Phone::hello("mobile"));
         let host = self.host();
         assert!(matches!(read_client_msg(&host), Some(ClientMsg::Hello { .. })));

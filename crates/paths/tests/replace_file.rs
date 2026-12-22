@@ -2,20 +2,15 @@
 
 #![cfg(unix)]
 
+mod common;
+
 use std::{
     os::unix::fs::{PermissionsExt as _, symlink},
     path::PathBuf,
 };
 
+use common::scratch;
 use runode_paths::replace_file;
-
-/// 这个测试自己的空目录。
-fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("runode-replace-file-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
 
 fn entries(dir: &std::path::Path) -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(dir)

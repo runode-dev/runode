@@ -102,6 +102,19 @@ private let secondToken = Data([0x01, 0x02])
         PushRegistration(system: system, identity: identity, relay: relay, enabled: enabled, replyTimeout: timeout)
     }
 
+    /// 拿到了 token、连上了 `machine`、登记过一次的推送。
+    func registered(
+        relay: (any PushRelay)? = nil, timeout: Duration = .seconds(5),
+        sourceLocation: SourceLocation = #_sourceLocation
+    ) async -> PushRegistration {
+        let push = registration(relay: relay, timeout: timeout)
+        system.give(token: firstToken)
+        #expect(await eventually { push.token != nil }, sourceLocation: sourceLocation)
+        push.connected(machine, link: link)
+        #expect(await eventually { link.registrations.count == 1 }, sourceLocation: sourceLocation)
+        return push
+    }
+
     @Test func registersOnceConnectedAndTheTokenIsKnown() async {
         let push = registration()
         push.connected(machine, link: link)
@@ -138,11 +151,7 @@ private let secondToken = Data([0x01, 0x02])
     }
 
     @Test func turningAlertsOffUnregistersAndOnRegistersAgain() async {
-        let push = registration()
-        system.give(token: firstToken)
-        #expect(await eventually { push.token != nil })
-        push.connected(machine, link: link)
-        #expect(await eventually { link.registrations.count == 1 })
+        let push = await registered()
         push.enabled = false
         #expect(await eventually { link.registrations.count == 2 })
         #expect(link.registrations.last?.token == nil)
@@ -161,11 +170,7 @@ private let secondToken = Data([0x01, 0x02])
     }
 
     @Test func repliesSetTheStatus() async throws {
-        let push = registration()
-        system.give(token: firstToken)
-        #expect(await eventually { push.token != nil })
-        push.connected(machine, link: link)
-        #expect(await eventually { link.registrations.count == 1 })
+        let push = await registered()
         let req = try #require(link.registrations.last?.req)
         // 别的请求的回话不算。
         push.handle(.done(req: req + 100), from: machine.id)
@@ -181,11 +186,7 @@ private let secondToken = Data([0x01, 0x02])
     }
 
     @Test func disconnectingStopsWaitingForTheReply() async {
-        let push = registration(timeout: .milliseconds(50))
-        system.give(token: firstToken)
-        #expect(await eventually { push.token != nil })
-        push.connected(machine, link: link)
-        #expect(await eventually { link.registrations.count == 1 })
+        let push = await registered(timeout: .milliseconds(50))
         push.disconnected(machine.id)
         try? await Task.sleep(for: .milliseconds(120))
         #expect(push.statuses[machine.id] == nil)
@@ -193,11 +194,7 @@ private let secondToken = Data([0x01, 0x02])
 
     /// 注销着的时候 token 变了：不再登记，顶不掉注销，注销照样等到电脑回话。
     @Test func aMachineBeingDeletedIsNotRegisteredAgain() async throws {
-        let push = registration()
-        system.give(token: firstToken)
-        #expect(await eventually { push.token != nil })
-        push.connected(machine, link: link)
-        #expect(await eventually { link.registrations.count == 1 })
+        let push = await registered()
         let leaving = Task { await push.unregister(machine.id, timeout: .seconds(5)) }
         #expect(await eventually { link.registrations.count == 2 })
         system.give(token: secondToken)
@@ -212,11 +209,7 @@ private let secondToken = Data([0x01, 0x02])
     }
 
     @Test func renamingResendsWithTheNewName() async {
-        let push = registration()
-        system.give(token: firstToken)
-        #expect(await eventually { push.token != nil })
-        push.connected(machine, link: link)
-        #expect(await eventually { link.registrations.count == 1 })
+        let push = await registered()
         push.renamed(machine)
         var renamed = machine
         renamed.name = "客厅的 Mac"
@@ -228,11 +221,7 @@ private let secondToken = Data([0x01, 0x02])
     /// 有中转服务时电脑只拿到为它换来的句柄；token 没变时不再换，变了再换。
     @Test func withARelayMachinesGetHandlesInsteadOfTokens() async {
         let relay = FakePushRelay()
-        let push = registration(relay: relay)
-        system.give(token: firstToken)
-        #expect(await eventually { push.token != nil })
-        push.connected(machine, link: link)
-        #expect(await eventually { link.registrations.count == 1 })
+        let push = await registered(relay: relay)
         #expect(link.registrations.last?.token == "h-80f00a")
         #expect(
             await relay.requests
@@ -252,11 +241,7 @@ private let secondToken = Data([0x01, 0x02])
     /// 断开再连上时重新换句柄：电脑不认句柄时会删掉登记、不告诉手机，交回旧的还是推不到。
     @Test func reconnectingExchangesTheHandleAgain() async {
         let relay = FakePushRelay()
-        let push = registration(relay: relay)
-        system.give(token: firstToken)
-        #expect(await eventually { push.token != nil })
-        push.connected(machine, link: link)
-        #expect(await eventually { link.registrations.count == 1 })
+        let push = await registered(relay: relay)
         push.disconnected(machine.id)
         let again = FakeLink()
         push.connected(machine, link: again)
@@ -311,11 +296,7 @@ private let secondToken = Data([0x01, 0x02])
 
     /// 登记过以后在系统设置里关了通知：再连上时注销，电脑不再把问题推给 APNs。
     @Test func permissionRevokedLaterUnregisters() async {
-        let push = registration()
-        system.give(token: firstToken)
-        #expect(await eventually { push.token != nil })
-        push.connected(machine, link: link)
-        #expect(await eventually { link.registrations.count == 1 })
+        let push = await registered()
         #expect(link.registrations.first?.token == "80f00a")
         push.disconnected(machine.id)
         system.allowed = false
@@ -416,13 +397,21 @@ private let secondToken = Data([0x01, 0x02])
         list.handle(.ready(generation: 1))
     }
 
-    @Test func connectingRegistersAndTheSettingUnregisters() async throws {
+    /// 拿到了 token、连上了 `machine`、登记过一次推送的 App，和这台电脑的会话列表。
+    func registeredApp(
+        sourceLocation: SourceLocation = #_sourceLocation
+    ) async throws -> (AppModel, SessionListModel) {
         let app = await app()
         system.give(token: Data([0xab]))
-        #expect(await eventually { app.push.token == "ab" })
-        let list = try #require(app.sessionList(for: machine.id))
+        #expect(await eventually { app.push.token == "ab" }, sourceLocation: sourceLocation)
+        let list = try #require(app.sessionList(for: machine.id), sourceLocation: sourceLocation)
         connect(list)
-        #expect(await eventually { link.registrations.count == 1 })
+        #expect(await eventually { link.registrations.count == 1 }, sourceLocation: sourceLocation)
+        return (app, list)
+    }
+
+    @Test func connectingRegistersAndTheSettingUnregisters() async throws {
+        let (app, list) = try await registeredApp()
         #expect(link.registrations.first?.machine == machine.id.uuidString)
         // 回话经会话列表的事件转到登记那边。
         let req = try #require(link.registrations.first?.req)
@@ -436,12 +425,7 @@ private let secondToken = Data([0x01, 0x02])
 
     /// 删掉连着的电脑：先请电脑解除配对（推送登记一起删），电脑回了话才断开、删掉记录，不用另外注销推送。
     @Test func deletingAConnectedMachineUnpairsFirst() async throws {
-        let app = await app()
-        system.give(token: Data([0xab]))
-        #expect(await eventually { app.push.token == "ab" })
-        let list = try #require(app.sessionList(for: machine.id))
-        connect(list)
-        #expect(await eventually { link.registrations.count == 1 })
+        let (app, list) = try await registeredApp()
         let deleting = Task { await app.machineList.delete(machine.id) }
         try #require(await eventually { link.unpairs.count == 1 })
         try await Task.sleep(for: .milliseconds(20))
@@ -459,12 +443,7 @@ private let secondToken = Data([0x01, 0x02])
 
     /// 电脑不肯解除配对（宿主回错）时退回只注销推送，注销好了照样删掉，免得电脑以后还往这部手机推它的提醒。
     @Test func aComputerThatCannotUnpairIsUnregistered() async throws {
-        let app = await app()
-        system.give(token: Data([0xab]))
-        #expect(await eventually { app.push.token == "ab" })
-        let list = try #require(app.sessionList(for: machine.id))
-        connect(list)
-        #expect(await eventually { link.registrations.count == 1 })
+        let (app, list) = try await registeredApp()
         let deleting = Task { await app.machineList.delete(machine.id) }
         try #require(await eventually { link.unpairs.count == 1 })
         list.handle(.message(.error(req: link.unpairs[0], id: nil, message: "unknown message")))
@@ -530,12 +509,7 @@ private let secondToken = Data([0x01, 0x02])
 
     /// 进后台断开时不再等回话（不然到时候会被当成不支持），回前台连上时再登记。
     @Test func backgroundStopsWaitingAndForegroundRegistersAgain() async throws {
-        let app = await app()
-        system.give(token: Data([0xab]))
-        #expect(await eventually { app.push.token == "ab" })
-        let list = try #require(app.sessionList(for: machine.id))
-        connect(list)
-        #expect(await eventually { link.registrations.count == 1 })
+        let (app, list) = try await registeredApp()
         let req = try #require(link.registrations.first?.req)
         app.setActive(false)
         list.handle(.message(.done(req: req)))

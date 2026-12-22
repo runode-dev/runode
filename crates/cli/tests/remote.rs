@@ -3,7 +3,12 @@
 
 mod common;
 
-use std::{path::PathBuf, sync::Arc, thread, time::Duration};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+    thread,
+    time::Duration,
+};
 
 use common::run;
 use runode_cli::{Env, exit};
@@ -64,6 +69,35 @@ impl Root {
 impl Drop for Root {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// 开一个只听回环地址、接不到宿主的监听。
+fn listen(root: &Root) -> Listener {
+    Listener::start(Options {
+        dirs: root.dirs(),
+        port: 0,
+        bind: Bind::Loopback,
+        host_name: Some("测试的 Mac".into()),
+        advertise: false,
+        tunnel: false,
+        connect: Arc::new(|| Err(std::io::Error::other("no host in this test"))),
+        connect_screen: Arc::new(|| Err(std::io::Error::other("no screen in this test"))),
+        connect_speech: Arc::new(|| Err(std::io::Error::other("no speech"))),
+        connect_media: Arc::new(|| Err(std::io::Error::other("no media"))),
+        connect_files: Arc::new(|| Err(std::io::Error::other("no files"))),
+        connect_project: None,
+    })
+    .unwrap()
+}
+
+/// 等到 `path` 这个文件出现，最多等五秒。
+fn wait_for_file(path: &Path) {
+    for _ in 0..250 {
+        if path.exists() {
+            return;
+        }
+        thread::sleep(Duration::from_millis(20));
     }
 }
 
@@ -129,35 +163,10 @@ fn pairing_turns_remote_access_on_in_the_config_and_waits_for_the_listener() {
     let pairing = thread::spawn(move || run("remote pair --addr 127.0.0.1", &env));
     // 命令改好配置后在等；监听方（这里是测试）读到配置起来，命令接着出二维码。
     let config = root.dirs().config_file().unwrap();
-    for _ in 0..100 {
-        if config.exists() {
-            break;
-        }
-        thread::sleep(Duration::from_millis(20));
-    }
+    wait_for_file(&config);
     assert_eq!(std::fs::read_to_string(&config).unwrap(), "remote-access = true\n");
-    let _listener = Listener::start(Options {
-        dirs: root.dirs(),
-        port: 0,
-        bind: Bind::Loopback,
-        host_name: Some("测试的 Mac".into()),
-        advertise: false,
-        tunnel: false,
-        connect: Arc::new(|| Err(std::io::Error::other("no host in this test"))),
-        connect_screen: Arc::new(|| Err(std::io::Error::other("no screen in this test"))),
-        connect_speech: Arc::new(|| Err(std::io::Error::other("no speech"))),
-        connect_media: Arc::new(|| Err(std::io::Error::other("no media"))),
-        connect_files: Arc::new(|| Err(std::io::Error::other("no files"))),
-        connect_project: None,
-    })
-    .unwrap();
-    let file = root.dirs().remote_access_pairing_file().unwrap();
-    for _ in 0..100 {
-        if file.exists() {
-            break;
-        }
-        thread::sleep(Duration::from_millis(20));
-    }
+    let _listener = listen(&root);
+    wait_for_file(&root.dirs().remote_access_pairing_file().unwrap());
     let _replacement = PairingTicket::begin(&root.dirs(), PAIRING_TTL).unwrap();
     let (code, out, err) = pairing.join().unwrap();
     assert_eq!(code, exit::FAILED);
@@ -169,31 +178,11 @@ fn pairing_turns_remote_access_on_in_the_config_and_waits_for_the_listener() {
 #[test]
 fn pairing_shows_a_code_and_a_link_and_waits() {
     let root = Root::new("pair");
-    let listener = Listener::start(Options {
-        dirs: root.dirs(),
-        port: 0,
-        bind: Bind::Loopback,
-        host_name: Some("测试的 Mac".into()),
-        advertise: false,
-        tunnel: false,
-        connect: Arc::new(|| Err(std::io::Error::other("no host in this test"))),
-        connect_screen: Arc::new(|| Err(std::io::Error::other("no screen in this test"))),
-        connect_speech: Arc::new(|| Err(std::io::Error::other("no speech"))),
-        connect_media: Arc::new(|| Err(std::io::Error::other("no media"))),
-        connect_files: Arc::new(|| Err(std::io::Error::other("no files"))),
-        connect_project: None,
-    })
-    .unwrap();
+    let listener = listen(&root);
     let env = root.env();
     let pairing = thread::spawn(move || run("remote pair --addr 127.0.0.1", &env));
     // 等命令写好口令文件，再用另一次配对换掉它，命令就不再等了。
-    let file = root.dirs().remote_access_pairing_file().unwrap();
-    for _ in 0..100 {
-        if file.exists() {
-            break;
-        }
-        thread::sleep(Duration::from_millis(20));
-    }
+    wait_for_file(&root.dirs().remote_access_pairing_file().unwrap());
     let replacement = PairingTicket::begin(&root.dirs(), PAIRING_TTL).unwrap();
     let (code, out, err) = pairing.join().unwrap();
     assert_eq!(code, exit::FAILED);
@@ -226,21 +215,7 @@ fn ctrl_c_withdraws_the_pairing_code() {
         std::process::exit(run("remote pair --addr 127.0.0.1", &env).0);
     }
     let root = Root::new("signal");
-    let _listener = Listener::start(Options {
-        dirs: root.dirs(),
-        port: 0,
-        bind: Bind::Loopback,
-        host_name: Some("测试的 Mac".into()),
-        advertise: false,
-        tunnel: false,
-        connect: Arc::new(|| Err(std::io::Error::other("no host in this test"))),
-        connect_screen: Arc::new(|| Err(std::io::Error::other("no screen in this test"))),
-        connect_speech: Arc::new(|| Err(std::io::Error::other("no speech"))),
-        connect_media: Arc::new(|| Err(std::io::Error::other("no media"))),
-        connect_files: Arc::new(|| Err(std::io::Error::other("no files"))),
-        connect_project: None,
-    })
-    .unwrap();
+    let _listener = listen(&root);
     let mut child = std::process::Command::new(std::env::current_exe().unwrap())
         .args(["--exact", "ctrl_c_withdraws_the_pairing_code", "--nocapture"])
         .env(CHILD_ROOT, &root.0)
@@ -248,12 +223,7 @@ fn ctrl_c_withdraws_the_pairing_code() {
         .spawn()
         .unwrap();
     let file = root.dirs().remote_access_pairing_file().unwrap();
-    for _ in 0..250 {
-        if file.exists() {
-            break;
-        }
-        thread::sleep(Duration::from_millis(20));
-    }
+    wait_for_file(&file);
     assert!(file.exists());
     let pid = i32::try_from(child.id()).unwrap();
     // SAFETY: 给自己起的子进程发信号。

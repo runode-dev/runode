@@ -33,19 +33,11 @@ private struct TwoMachines {
 
     /// `savedTitle` 不为空时，先记下第二台上的普通 shell 是上次打开的终端。
     init(savedTitle: String? = nil) async {
-        let store = MemoryMachineStore()
-        await store.upsert(first)
-        await store.upsert(second)
         if let savedTitle {
             recents.save(RecentTerminal(machine: second.id, session: plain, title: savedTitle, directory: "/tmp"))
         }
         let links = [first.id: firstLink, second.id: secondLink]
-        let paired = second
-        app = AppModel(
-            dependencies: AppDependencies(
-                store: store, keyStore: MemoryDeviceKeyStore(), pairing: FakePairing { _ in paired },
-                makeLink: { links[$0.id]! }, deviceName: "测试 iPhone", recents: recents))
-        await app.machineList.load()
+        app = await pairedApp([first, second], recents: recents) { links[$0.id]! }
     }
 
     /// 第一台连上，列出这些会话；第二台没连上。

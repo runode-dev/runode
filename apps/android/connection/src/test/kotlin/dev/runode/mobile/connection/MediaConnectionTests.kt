@@ -1,7 +1,6 @@
 package dev.runode.mobile.connection
 
 import dev.runode.mobile.protocol.FrameKind
-import dev.runode.mobile.protocol.GateMessage
 import dev.runode.mobile.protocol.maxMediaBytes
 import dev.runode.mobile.protocol.maxMediaFrame
 import dev.runode.mobile.protocol.mediaVersion
@@ -15,6 +14,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonPrimitive
@@ -27,17 +27,20 @@ class MediaConnectionTests {
     private val supply = TransportSupply()
 
     /** 扮演电脑走完门禁，收下 `media_hello` 后回 [reply]。 */
-    private suspend fun admit(host: FakeHost, reply: String = """{"type":"ready"}""") {
-        host.challenge()
-        assertNotNull(host.readControl())
-        host.send(GateMessage.Accepted(machine.deviceId))
-        val hello = assertNotNull(host.readControl())
-        assertEquals("media_hello", hello["type"]?.jsonPrimitive?.content)
-        assertEquals(mediaVersion.toInt(), hello["version"]?.jsonPrimitive?.int)
-        host.send(reply)
-    }
+    private suspend fun admit(host: FakeHost, reply: String = """{"type":"ready"}""") =
+        host.admit("media_hello", mediaVersion, machine.deviceId, reply)
 
     private suspend fun open() = MediaConnection.open(machine, keys, NoDiscovery, open = supply.opener)
+
+    /** 连上，交回连接和扮演电脑的一方。 */
+    private suspend fun connect(scope: CoroutineScope): Pair<MediaConnection, FakeHost> {
+        val transport = FakeTransport()
+        supply.add(transport)
+        val host = FakeHost(transport)
+        val opened = scope.async { open() }
+        admit(host)
+        return opened.await() to host
+    }
 
     /** 收下一个文件：先是带长度的 `media`，再是一块块 `Media` 帧，拼起来返回。 */
     private suspend fun FakeHost.readMedia(): ByteArray {
@@ -65,12 +68,7 @@ class MediaConnectionTests {
 
     @Test
     fun sendsTheBytesInChunksAndReturnsThePath() = test { scope ->
-        val transport = FakeTransport()
-        supply.add(transport)
-        val host = FakeHost(transport)
-        val opened = scope.async { open() }
-        admit(host)
-        val connection = opened.await()
+        val (connection, host) = connect(scope)
 
         // 比一块多一点，要分成两帧。
         val image = ByteArray(mediaChunkBytes + 10) { it.toByte() }
@@ -89,12 +87,7 @@ class MediaConnectionTests {
 
     @Test
     fun streamsAFileAndReportsProgress() = test { scope ->
-        val transport = FakeTransport()
-        supply.add(transport)
-        val host = FakeHost(transport)
-        val opened = scope.async { open() }
-        admit(host)
-        val connection = opened.await()
+        val (connection, host) = connect(scope)
 
         val video = ByteArray(mediaChunkBytes * (mediaDrainEvery + 1) + 7) { (it * 31).toByte() }
         val file = Files.createTempFile("media", ".mp4").toFile()
@@ -116,43 +109,28 @@ class MediaConnectionTests {
 
     @Test
     fun aStreamThatEndsEarlyClosesTheConnection() = test { scope ->
-        val transport = FakeTransport()
-        supply.add(transport)
-        val host = FakeHost(transport)
-        val opened = scope.async { open() }
-        admit(host)
-        val connection = opened.await()
+        val (connection, host) = connect(scope)
 
         val result = scope.async { runCatching { connection.send(ByteArrayInputStream(byteArrayOf(1, 2)), 5) } }
         assertIs<EOFException>(result.await().exceptionOrNull())
         // 已经报过长度，帧对不齐了：连接关掉。
         assertNotNull(host.readControl())
         while (true) host.readFrame() ?: break
-        assertNull(transport.inbound.pop())
+        assertNull(host.transport.inbound.pop())
     }
 
     @Test
     fun aFileLargerThanTheLimitIsRefusedBeforeSending() = test { scope ->
-        val transport = FakeTransport()
-        supply.add(transport)
-        val host = FakeHost(transport)
-        val opened = scope.async { open() }
-        admit(host)
-        val connection = opened.await()
+        val (connection, host) = connect(scope)
         assertFailsWith<IllegalArgumentException> {
             connection.send(ByteArrayInputStream(ByteArray(0)), maxMediaBytes.toLong() + 1)
         }
-        assertEquals(0, transport.outbound.pending)
+        assertEquals(0, host.transport.outbound.pending)
     }
 
     @Test
     fun aFailureCarriesTheReason() = test { scope ->
-        val transport = FakeTransport()
-        supply.add(transport)
-        val host = FakeHost(transport)
-        val opened = scope.async { open() }
-        admit(host)
-        val connection = opened.await()
+        val (connection, host) = connect(scope)
         val sending = scope.async { runCatching { connection.send(byteArrayOf(9)) } }
         host.readMedia()
         host.send("""{"type":"failed","reason":"disk full"}""")

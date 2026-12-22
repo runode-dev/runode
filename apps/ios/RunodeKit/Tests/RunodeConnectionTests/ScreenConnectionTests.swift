@@ -20,13 +20,7 @@ import Testing
 
     /// 扮演电脑走完门禁，收下 `screen_hello` 后回 `reply`。
     func admit(_ host: inout FakeHost, reply: String = ScreenConnectionTests.ready) async throws {
-        host.challenge()
-        _ = try #require(try await host.readControl())
-        host.send(.accepted(deviceId: machine.deviceId))
-        let hello = try #require(try await host.readControl())
-        #expect(hello["type"] as? String == "screen_hello")
-        #expect(hello["version"] as? Int == Int(screenVersion))
-        host.send(json: reply)
+        try await host.admit("screen_hello", version: screenVersion, deviceId: machine.deviceId, reply: reply)
     }
 
     func open() async throws -> ScreenConnection {

@@ -4,8 +4,6 @@ import dev.runode.mobile.connection.HostEvent
 import dev.runode.mobile.connection.LinkFailure
 import dev.runode.mobile.connection.LinkState
 import dev.runode.mobile.connection.MachineRecord
-import dev.runode.mobile.connection.MemoryDeviceKeyStore
-import dev.runode.mobile.connection.MemoryMachineStore
 import dev.runode.mobile.protocol.Agent
 import dev.runode.mobile.protocol.AgentKind
 import dev.runode.mobile.protocol.AgentState
@@ -65,22 +63,9 @@ private suspend fun twoMachines(savedTitle: String? = null): TwoMachines {
     val firstLink = FakeLink()
     val secondLink = FakeLink()
     val recents = DefaultsStore<RecentTerminal>("recentTerminal")
-    val store = MemoryMachineStore()
-    store.upsert(first)
-    store.upsert(second)
     if (savedTitle != null) recents.save(RecentTerminal(second.id, plain, savedTitle, "/tmp"))
     val links = mapOf(first.id to firstLink, second.id to secondLink)
-    val app = AppModel(
-        AppDependencies(
-            store = store,
-            keyStore = MemoryDeviceKeyStore(),
-            pairing = FakePairing { second },
-            makeLink = { links.getValue(it.id) },
-            deviceName = "测试手机",
-            recents = recents,
-        ),
-    )
-    app.machineList.load()
+    val app = pairedApp(first, second, recents = recents) { links.getValue(it.id) }
     return TwoMachines(first, second, firstLink, secondLink, recents, app)
 }
 

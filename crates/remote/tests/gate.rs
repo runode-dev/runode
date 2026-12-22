@@ -61,9 +61,7 @@ fn a_phone_pairs_then_logs_in_and_talks_to_the_host() {
     writer.join().unwrap();
 
     // 再连一次，用配对时的私钥登录。
-    let mut again = harness.phone();
-    let auth = again.auth_message(device_id, &key);
-    assert_eq!(again.ask(&auth), Some(GateHostMsg::RemoteAccepted { device_id }));
+    let _again = harness.login(device_id, &key);
 
     // 口令只能用一次。
     let mut other = harness.phone();
@@ -194,16 +192,12 @@ fn the_first_frame_after_the_gate_must_be_a_mobile_hello() {
     let key = Key::generate();
     let device_id = harness.pair(&key);
     for first in [Phone::hello("cli"), Phone::hello("successor"), br#"{"type":"list_sessions"}"#.to_vec()] {
-        let mut phone = harness.phone();
-        let auth = phone.auth_message(device_id, &key);
-        assert_eq!(phone.ask(&auth), Some(GateHostMsg::RemoteAccepted { device_id }));
+        let mut phone = harness.login(device_id, &key);
         phone.send_control(&first);
         assert!(phone.closed(), "{}", String::from_utf8_lossy(&first));
     }
     // 不是控制帧也不行。
-    let mut phone = harness.phone();
-    let auth = phone.auth_message(device_id, &key);
-    assert_eq!(phone.ask(&auth), Some(GateHostMsg::RemoteAccepted { device_id }));
+    let mut phone = harness.login(device_id, &key);
     write_frame(&mut phone.tls, FrameKind::Input, 1, &Phone::hello("mobile")).unwrap();
     std::io::Write::flush(&mut phone.tls).unwrap();
     assert!(phone.closed());
@@ -217,9 +211,7 @@ fn a_screen_hello_goes_to_the_screen_process() {
     let harness = Harness::start("screen");
     let key = Key::generate();
     let device_id = harness.pair(&key);
-    let mut phone = harness.phone();
-    let auth = phone.auth_message(device_id, &key);
-    assert_eq!(phone.ask(&auth), Some(GateHostMsg::RemoteAccepted { device_id }));
+    let mut phone = harness.login(device_id, &key);
     let hello = br#"{"type":"screen_hello","version":1}"#;
     phone.send_control(hello);
     let screen = harness.screens.recv_timeout(PATIENCE).expect("no connection to the screen process");
@@ -234,9 +226,7 @@ fn a_speech_hello_goes_to_the_recognizer() {
     let harness = Harness::start("speech");
     let key = Key::generate();
     let device_id = harness.pair(&key);
-    let mut phone = harness.phone();
-    let auth = phone.auth_message(device_id, &key);
-    assert_eq!(phone.ask(&auth), Some(GateHostMsg::RemoteAccepted { device_id }));
+    let mut phone = harness.login(device_id, &key);
     let hello = br#"{"type":"speech_hello","version":1}"#;
     phone.send_control(hello);
     let speech = harness.speeches.recv_timeout(PATIENCE).expect("no connection to the recognizer");
@@ -252,9 +242,7 @@ fn a_media_hello_goes_to_the_media_store() {
     let harness = Harness::start("media");
     let key = Key::generate();
     let device_id = harness.pair(&key);
-    let mut phone = harness.phone();
-    let auth = phone.auth_message(device_id, &key);
-    assert_eq!(phone.ask(&auth), Some(GateHostMsg::RemoteAccepted { device_id }));
+    let mut phone = harness.login(device_id, &key);
     let hello = br#"{"type":"media_hello","version":1}"#;
     phone.send_control(hello);
     let media = harness.media.recv_timeout(PATIENCE).expect("no connection to the media store");
@@ -281,9 +269,7 @@ fn a_files_hello_goes_to_the_file_service() {
     let harness = Harness::start("files");
     let key = Key::generate();
     let device_id = harness.pair(&key);
-    let mut phone = harness.phone();
-    let auth = phone.auth_message(device_id, &key);
-    assert_eq!(phone.ask(&auth), Some(GateHostMsg::RemoteAccepted { device_id }));
+    let mut phone = harness.login(device_id, &key);
     let hello = br#"{"type":"files_hello","version":1}"#;
     phone.send_control(hello);
     let files = harness.files.recv_timeout(PATIENCE).expect("no connection to the file service");
@@ -304,17 +290,8 @@ fn revoking_a_device_disconnects_it() {
     let device_id = harness.pair(&key);
     let other_key = Key::generate();
     let other_id = harness.pair(&other_key);
-    let connect = |key: &Key, id: DeviceId| {
-        let mut phone = harness.phone();
-        let auth = phone.auth_message(id, key);
-        assert_eq!(phone.ask(&auth), Some(GateHostMsg::RemoteAccepted { device_id: id }));
-        phone.send_control(&Phone::hello("mobile"));
-        let host = harness.host();
-        assert!(matches!(read_client_msg(&host), Some(ClientMsg::Hello { .. })));
-        (phone, host)
-    };
-    let (mut phone, host) = connect(&key, device_id);
-    let (mut other, other_host) = connect(&other_key, other_id);
+    let (mut phone, host) = harness.bridged(device_id, &key);
+    let (mut other, other_host) = harness.bridged(other_id, &other_key);
     assert!(revoke_device(&harness.dirs, device_id).unwrap());
     assert!(!revoke_device(&harness.dirs, device_id).unwrap());
     // 几秒内断开，两头都断。
@@ -335,12 +312,7 @@ fn the_host_hanging_up_closes_the_phone_connection() {
     let harness = Harness::start("hangup");
     let key = Key::generate();
     let device_id = harness.pair(&key);
-    let mut phone = harness.phone();
-    let auth = phone.auth_message(device_id, &key);
-    assert_eq!(phone.ask(&auth), Some(GateHostMsg::RemoteAccepted { device_id }));
-    phone.send_control(&Phone::hello("mobile"));
-    let host = harness.host();
-    read_client_msg(&host).unwrap();
+    let (mut phone, host) = harness.bridged(device_id, &key);
     let bye = HostMsg::Goodbye { reason: runode_protocol::GoodbyeReason::Shutdown };
     write_frame(&mut &host, FrameKind::Control, 0, &serde_json::to_vec(&bye).unwrap()).unwrap();
     drop(host);
@@ -419,9 +391,7 @@ fn a_device_table_this_runode_cannot_read_does_not_revoke_phones() {
     assert_eq!(ticket.poll().unwrap(), PairingProgress::Waiting);
     // 表恢复以后同一台设备照常登录：配对一直都在，前面那些也没把这个地址限住。
     std::fs::write(&table, &saved).unwrap();
-    let mut phone = harness.phone();
-    let auth = phone.auth_message(device_id, &key);
-    assert_eq!(phone.ask(&auth), Some(GateHostMsg::RemoteAccepted { device_id }));
+    let _phone = harness.login(device_id, &key);
     let mut phone = harness.phone();
     let pair = phone.pair_message(&ticket.secret(), "新手机", &Key::generate());
     assert!(matches!(phone.ask(&pair), Some(GateHostMsg::RemoteAccepted { .. })));
@@ -473,10 +443,8 @@ fn the_certificate_stays_the_same_across_restarts() {
     let device_id = harness.pair(&key);
     let before = harness.fingerprint;
     assert_eq!(harness.restart(), before);
-    let mut phone = harness.phone();
+    let phone = harness.login(device_id, &key);
     assert_eq!(phone.host_name, "测试的 Mac");
-    let auth = phone.auth_message(device_id, &key);
-    assert_eq!(phone.ask(&auth), Some(GateHostMsg::RemoteAccepted { device_id }));
     let mut stranger = harness.phone();
     let auth = stranger.auth_message(DeviceId([3; 16]), &Key::generate());
     assert_eq!(stranger.ask(&auth), rejected(RejectReason::UnknownDevice));
@@ -603,9 +571,7 @@ fn a_stopped_listener_does_not_bring_its_status_back() {
     let listener = runode_remote::Listener::start(options(&harness.dirs, connect)).unwrap();
     harness.addr = listener.local_addrs()[0];
     harness.listener = Some(listener);
-    let mut phone = harness.phone();
-    let auth = phone.auth_message(device_id, &key);
-    assert_eq!(phone.ask(&auth), Some(GateHostMsg::RemoteAccepted { device_id }));
+    let mut phone = harness.login(device_id, &key);
     phone.send_control(&Phone::hello("mobile"));
     entered.recv_timeout(PATIENCE).unwrap();
     harness.restart();

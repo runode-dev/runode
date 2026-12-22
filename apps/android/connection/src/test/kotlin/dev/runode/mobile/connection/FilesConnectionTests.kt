@@ -4,7 +4,6 @@ import dev.runode.mobile.protocol.FailureKind
 import dev.runode.mobile.protocol.FileVersion
 import dev.runode.mobile.protocol.Frame
 import dev.runode.mobile.protocol.FrameKind
-import dev.runode.mobile.protocol.GateMessage
 import dev.runode.mobile.protocol.WriteMode
 import dev.runode.mobile.protocol.filesVersion
 import dev.runode.mobile.protocol.maxEditBytes
@@ -31,15 +30,8 @@ class FilesConnectionTests {
     private val supply = TransportSupply()
 
     /** 扮演电脑走完门禁，收下 `files_hello` 后回 [reply]。 */
-    private suspend fun admit(host: FakeHost, reply: String = """{"type":"ready"}""") {
-        host.challenge()
-        assertNotNull(host.readControl())
-        host.send(GateMessage.Accepted(machine.deviceId))
-        val hello = assertNotNull(host.readControl())
-        assertEquals("files_hello", hello["type"]?.jsonPrimitive?.content)
-        assertEquals(filesVersion.toInt(), hello["version"]?.jsonPrimitive?.int)
-        host.send(reply)
-    }
+    private suspend fun admit(host: FakeHost, reply: String = """{"type":"ready"}""") =
+        host.admit("files_hello", filesVersion, machine.deviceId, reply)
 
     private suspend fun connect(scope: CoroutineScope): Pair<FilesConnection, FakeHost> {
         val transport = FakeTransport()

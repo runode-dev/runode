@@ -152,10 +152,10 @@ fn full(n: u128) -> String {
 /// 宿主接了连接却不回话时，补全按自己的短超时放弃，不卡住 Tab。
 #[test]
 fn a_silent_host_does_not_hold_up_completion() {
-    let dir = std::env::temp_dir().join(format!("rnc-{}-silent", std::process::id()));
+    let socket = socket_path("silent");
+    let dir = socket.parent().unwrap().to_path_buf();
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let socket = dir.join("host.sock");
     let listener = UnixListener::bind(&socket).unwrap();
     // 接下连接、一直不回话；连接留着不关，命令行看不到连接断了。
     std::thread::spawn(move || {

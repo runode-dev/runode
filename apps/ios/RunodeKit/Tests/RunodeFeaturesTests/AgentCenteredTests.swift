@@ -291,6 +291,26 @@ private func workspace(_ index: UInt32, _ name: String, tabs: [[SessionId]], act
 @Suite struct QuickReplyTests {
     let link = FakeLink()
 
+    /// 连着的一台电脑的会话列表，`waiting` 上的 agent 在等回答。
+    func blockedModel(_ clock: ManualClock) -> SessionListModel {
+        let model = SessionListModel(machine: machineRecord(), link: link, now: { clock.now })
+        model.handle(.ready(generation: 1))
+        model.handle(.message(.sessionList([info(waiting, .blocked)])))
+        return model
+    }
+
+    /// 在 `waiting` 上按 `key`，两秒后电脑回话说送到了。
+    func answer(_ model: SessionListModel, _ clock: ManualClock, key: QuickKey = QuickKey.standard[0]) async {
+        link.clearSent()
+        await model.quickReply(for: waiting).press(key)
+        guard case .sendKeys(let req, _, _)? = link.sent.first else {
+            Issue.record("the key was not sent")
+            return
+        }
+        clock.advance(.seconds(2))
+        model.handle(.message(.done(req: req)))
+    }
+
     @Test func keysGoOutAsSendKeys() async {
         let reply = QuickReplyModel(sessionId: waiting, link: link)
         await reply.press(QuickKey.standard.first { $0.key == "enter" }!)
@@ -576,9 +596,7 @@ private func workspace(_ index: UInt32, _ name: String, tabs: [[SessionId]], act
     /// 列表上的快速回复：不用连上会话，送到后刷新这个会话的预览。
     @Test func listRepliesRefreshThePreview() async {
         let clock = ManualClock()
-        let model = SessionListModel(machine: machineRecord(), link: link, now: { clock.now })
-        model.handle(.ready(generation: 1))
-        model.handle(.message(.sessionList([info(waiting, .blocked)])))
+        let model = blockedModel(clock)
         model.handle(.message(.screenText(id: waiting, text: "x", truncated: false)))
         link.clearSent()
         let reply = model.quickReply(for: waiting)
@@ -593,33 +611,21 @@ private func workspace(_ index: UInt32, _ name: String, tabs: [[SessionId]], act
     }
 
     /// 答完以后读到的还是答之前的屏幕时不再认成提问，屏幕换了才认新的；屏幕一直不变，读够次数后照旧认出来。
-    @Test func theAnsweredPromptDoesNotComeBackFromTheOldScreen() async throws {
+    @Test func theAnsweredPromptDoesNotComeBackFromTheOldScreen() async {
         let clock = ManualClock()
-        let model = SessionListModel(machine: machineRecord(), link: link, now: { clock.now })
-        model.handle(.ready(generation: 1))
-        model.handle(.message(.sessionList([info(waiting, .blocked)])))
+        let model = blockedModel(clock)
         let first = "────────\n Run the tests?\n ❯ 1. Yes\n   2. No\n\n"
         let second = "────────\n Push to main?\n ❯ 1. Yes\n   2. No\n\n"
-        func answer() async throws {
-            link.clearSent()
-            await model.quickReply(for: waiting).press(QuickKey.standard[0])
-            guard case .sendKeys(let req, _, _)? = link.sent.first else {
-                Issue.record("the key was not sent")
-                return
-            }
-            clock.advance(.seconds(2))
-            model.handle(.message(.done(req: req)))
-        }
         model.handle(.message(.screenText(id: waiting, text: first, truncated: false)))
         #expect(model.prompts[waiting]?.question == ["Run the tests?"])
-        try await answer()
+        await answer(model, clock)
         #expect(model.prompts[waiting] == nil)
         model.handle(.message(.screenText(id: waiting, text: first, truncated: false)))
         #expect(model.prompts[waiting] == nil, "the agent has not redrawn yet")
         model.handle(.message(.screenText(id: waiting, text: second, truncated: false)))
         #expect(model.prompts[waiting]?.question == ["Push to main?"])
         // 按键没起作用、屏幕一直是那一幅：读够次数后提问回来。
-        try await answer()
+        await answer(model, clock)
         for _ in 0..<SessionListModel.answeredRereads {
             model.handle(.message(.screenText(id: waiting, text: second, truncated: false)))
             #expect(model.prompts[waiting] == nil)
@@ -629,46 +635,28 @@ private func workspace(_ index: UInt32, _ name: String, tabs: [[SessionId]], act
     }
 
     /// 按键后先读到的可能是 agent 只挪了光标记号的一帧，选项还是答之前那些，不认成新提问。
-    @Test func theAnsweredPromptDoesNotComeBackWhenOnlyTheCursorMoved() async throws {
+    @Test func theAnsweredPromptDoesNotComeBackWhenOnlyTheCursorMoved() async {
         let clock = ManualClock()
-        let model = SessionListModel(machine: machineRecord(), link: link, now: { clock.now })
-        model.handle(.ready(generation: 1))
-        model.handle(.message(.sessionList([info(waiting, .blocked)])))
+        let model = blockedModel(clock)
         let before = "────────\n Run the tests?\n ❯ 1. Yes\n   2. No\n\n"
         let moved = "────────\n Run the tests?\n   1. Yes\n ❯ 2. No\n\n"
         model.handle(.message(.screenText(id: waiting, text: before, truncated: false)))
         #expect(model.prompts[waiting]?.question == ["Run the tests?"])
-        link.clearSent()
-        await model.quickReply(for: waiting).press(QuickKey.standard[1])
-        guard case .sendKeys(let req, _, _)? = link.sent.first else {
-            Issue.record("the key was not sent")
-            return
-        }
-        clock.advance(.seconds(2))
-        model.handle(.message(.done(req: req)))
+        await answer(model, clock, key: QuickKey.standard[1])
         #expect(model.prompts[waiting] == nil)
         model.handle(.message(.screenText(id: waiting, text: moved, truncated: false)))
         #expect(model.prompts[waiting] == nil, "only the cursor moved")
     }
 
     /// 答完后提问还在屏幕上、只是别处的字变了（agent 的状态栏在走秒）：还是所答的那一问，不认。
-    @Test func theAnsweredPromptDoesNotComeBackWhileOtherLinesChange() async throws {
+    @Test func theAnsweredPromptDoesNotComeBackWhileOtherLinesChange() async {
         let clock = ManualClock()
-        let model = SessionListModel(machine: machineRecord(), link: link, now: { clock.now })
-        model.handle(.ready(generation: 1))
-        model.handle(.message(.sessionList([info(waiting, .blocked)])))
+        let model = blockedModel(clock)
         let before = "────────\n Run the tests?\n ❯ 1. Yes\n   2. No\n\n 12s elapsed\n"
         let after = "────────\n Run the tests?\n ❯ 1. Yes\n   2. No\n\n 13s elapsed\n"
         model.handle(.message(.screenText(id: waiting, text: before, truncated: false)))
         #expect(model.prompts[waiting]?.question == ["Run the tests?"])
-        link.clearSent()
-        await model.quickReply(for: waiting).press(QuickKey.standard[0])
-        guard case .sendKeys(let req, _, _)? = link.sent.first else {
-            Issue.record("the key was not sent")
-            return
-        }
-        clock.advance(.seconds(2))
-        model.handle(.message(.done(req: req)))
+        await answer(model, clock)
         #expect(model.prompts[waiting] == nil)
         model.handle(.message(.screenText(id: waiting, text: after, truncated: false)))
         #expect(model.prompts[waiting] == nil, "only the status line changed")
@@ -676,7 +664,7 @@ private func workspace(_ index: UInt32, _ name: String, tabs: [[SessionId]], act
 
     /// 答完后 agent 进入等待的时刻变了：是新的一次等待，屏幕和答之前一模一样也照常认出；时刻没变、
     /// 屏幕也没变时不认。
-    @Test func aNewWaitIsAPromptEvenOnTheSameScreen() async throws {
+    @Test func aNewWaitIsAPromptEvenOnTheSameScreen() async {
         let clock = ManualClock()
         let model = SessionListModel(machine: machineRecord(), link: link, now: { clock.now })
         let first = Date(timeIntervalSince1970: 1_790_000_000)
@@ -687,19 +675,9 @@ private func workspace(_ index: UInt32, _ name: String, tabs: [[SessionId]], act
         model.handle(.ready(generation: 1))
         model.handle(.message(.sessionList([SessionInfo(id: waiting, size: smallGrid, meta: blocked(since: first))])))
         let screen = "────────\n Run the tests?\n ❯ 1. Yes\n   2. No\n\n"
-        func answer() async throws {
-            link.clearSent()
-            await model.quickReply(for: waiting).press(QuickKey.standard[0])
-            guard case .sendKeys(let req, _, _)? = link.sent.first else {
-                Issue.record("the key was not sent")
-                return
-            }
-            clock.advance(.seconds(2))
-            model.handle(.message(.done(req: req)))
-        }
         model.handle(.message(.screenText(id: waiting, text: screen, truncated: false)))
         #expect(model.prompts[waiting]?.question == ["Run the tests?"])
-        try await answer()
+        await answer(model, clock)
         model.handle(.message(.screenText(id: waiting, text: screen, truncated: false)))
         #expect(model.prompts[waiting] == nil, "the same wait on the same screen")
         model.handle(.message(.meta(id: waiting, meta: blocked(since: second))))
@@ -712,15 +690,8 @@ private func workspace(_ index: UInt32, _ name: String, tabs: [[SessionId]], act
 @Suite struct NavigationTests {
     /// 从列表打开终端页：列表知道有没有电脑在显示它，据此决定一开始就适配手机还是跟随电脑。
     @Test func terminalsKnowWhetherTheMachineShowsThem() async throws {
-        let store = MemoryMachineStore()
         let machine = machineRecord()
-        await store.upsert(machine)
-        let link = FakeLink()
-        let app = AppModel(
-            dependencies: AppDependencies(
-                store: store, keyStore: MemoryDeviceKeyStore(), pairing: FakePairing { _ in machine },
-                makeLink: { _ in link }, deviceName: "测试 iPhone"))
-        await app.machineList.load()
+        let app = await pairedApp([machine]) { _ in FakeLink() }
         app.path = [.machine(machine.id)]
         let list = try #require(app.sessionList(for: machine.id))
         list.handle(.ready(generation: 1))

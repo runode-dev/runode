@@ -230,76 +230,47 @@ fn same_secret(expected: &[u8], given: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::{phone, temp_dirs};
 
     #[test]
     fn a_code_cannot_pair_twice_when_marking_it_used_fails() {
-        let root = std::env::temp_dir().join(format!("rra-spent-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).unwrap();
-        let dirs = Dirs::from_vars(|_| Some(root.clone().into()));
+        let (_root, dirs) = temp_dirs("rra-spent");
         let ticket = PairingTicket::begin(&dirs, Duration::from_secs(60)).unwrap();
         let path = dirs.remote_access_pairing_file().unwrap();
         let pending = std::fs::read(&path).unwrap();
-        let device = |n: u8| Device {
-            device_id: DeviceId([n; 16]),
-            name: format!("phone {n}"),
-            kind: runode_protocol::remote::DeviceKind::Mobile,
-            public_key: Bytes(vec![4; 65]),
-            paired_at: 0,
-            last_seen: 0,
-        };
         let mut desk = Desk::default();
         // 读过口令文件以后把它换成一个不空的目录，记成配好了的那次写换不上去；设备表照常写。
         let first = desk.redeem(&dirs, &ticket.secret(), || {
             std::fs::remove_file(&path).unwrap();
             std::fs::create_dir(&path).unwrap();
             std::fs::write(path.join("in-the-way"), b"").unwrap();
-            Ok(device(1))
+            Ok(phone(1))
         });
         assert!(first.is_ok());
         // 文件还是等配对的那份。
         std::fs::remove_dir_all(&path).unwrap();
         std::fs::write(&path, &pending).unwrap();
-        assert_eq!(desk.redeem(&dirs, &ticket.secret(), || Ok(device(2))).err(), Some(RejectReason::PairingInvalid));
+        assert_eq!(desk.redeem(&dirs, &ticket.secret(), || Ok(phone(2))).err(), Some(RejectReason::PairingInvalid));
         assert_eq!(devices::list_devices(&dirs).unwrap().len(), 1);
-        drop(ticket);
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
     fn redeeming_an_old_code_keeps_a_newer_one() {
-        let root = std::env::temp_dir().join(format!("rra-replaced-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).unwrap();
-        let dirs = Dirs::from_vars(|_| Some(root.clone().into()));
+        let (_root, dirs) = temp_dirs("rra-replaced");
         let old = PairingTicket::begin(&dirs, Duration::from_secs(60)).unwrap();
         let mut newer = None;
         let paired = Desk::default().redeem(&dirs, &old.secret(), || {
             // 读过口令文件以后、写回之前又跑了一次 `runode remote pair`。
             newer = Some(PairingTicket::begin(&dirs, Duration::from_secs(60)).unwrap());
-            Ok(Device {
-                device_id: DeviceId([1; 16]),
-                name: "phone".into(),
-                kind: runode_protocol::remote::DeviceKind::Mobile,
-                public_key: Bytes(vec![4; 65]),
-                paired_at: 0,
-                last_seen: 0,
-            })
+            Ok(phone(1))
         });
         assert!(paired.is_ok());
-        let newer = newer.unwrap();
-        assert_eq!(newer.poll().unwrap(), PairingProgress::Waiting);
-        drop(old);
-        drop(newer);
-        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(newer.unwrap().poll().unwrap(), PairingProgress::Waiting);
     }
 
     #[test]
     fn a_listener_on_one_address_offers_only_that_address() {
-        let root = std::env::temp_dir().join(format!("rra-bound-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).unwrap();
-        let dirs = Dirs::from_vars(|_| Some(root.clone().into()));
+        let (_root, dirs) = temp_dirs("rra-bound");
         let ticket = PairingTicket::begin(&dirs, Duration::from_secs(60)).unwrap();
         let bound: IpAddr = "10.0.0.10".parse().unwrap();
         let status = ListenerStatus {
@@ -312,7 +283,5 @@ mod tests {
         };
         let extra: IpAddr = "127.0.0.1".parse().unwrap();
         assert_eq!(ticket.uri(&status, &[extra]).unwrap().addrs, [extra, bound]);
-        drop(ticket);
-        let _ = std::fs::remove_dir_all(&root);
     }
 }

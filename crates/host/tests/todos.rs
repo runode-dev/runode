@@ -68,36 +68,21 @@ fn add(peer: &mut Peer, spec: TodoSpec) -> String {
 }
 
 fn list(peer: &mut Peer) -> Vec<Todo> {
-    peer.send(&ClientMsg::ListTodos { req: 2 });
-    loop {
-        match peer.reply() {
-            HostMsg::Todos { req: 2, todos, .. } => return todos,
-            HostMsg::TodosChanged => {}
-            other => panic!("expected the todos, got {other:?}"),
-        }
-    }
+    board_state(peer).0
 }
 
 fn board_state(peer: &mut Peer) -> (Vec<Todo>, Vec<Schedule>) {
-    peer.send(&ClientMsg::ListTodos { req: 2 });
-    loop {
-        match peer.reply() {
-            HostMsg::Todos { req: 2, todos, schedules, .. } => return (todos, schedules),
-            HostMsg::TodosChanged => {}
-            other => panic!("expected the todos, got {other:?}"),
-        }
+    match ask(peer, &ClientMsg::ListTodos { req: 2 }) {
+        HostMsg::Todos { req: 2, todos, schedules, .. } => (todos, schedules),
+        other => panic!("expected the todos, got {other:?}"),
     }
 }
 
 #[cfg(unix)]
 fn sessions(peer: &mut Peer) -> Vec<SessionInfo> {
-    peer.send(&ClientMsg::ListSessions);
-    loop {
-        match peer.reply() {
-            HostMsg::SessionList { sessions } => return sessions,
-            HostMsg::TodosChanged => {}
-            other => panic!("expected the sessions, got {other:?}"),
-        }
+    match ask(peer, &ClientMsg::ListSessions) {
+        HostMsg::SessionList { sessions } => sessions,
+        other => panic!("expected the sessions, got {other:?}"),
     }
 }
 
@@ -111,17 +96,13 @@ fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
 
 #[cfg(unix)]
 fn start(peer: &mut Peer, id: &str) -> SessionId {
-    peer.send(&ClientMsg::StartTodo { req: 3, id: id.into() });
-    loop {
-        match peer.reply() {
-            HostMsg::Opened { req: 3, id } => return id,
-            HostMsg::TodosChanged => {}
-            other => panic!("expected the session, got {other:?}"),
-        }
+    match ask(peer, &ClientMsg::StartTodo { req: 3, id: id.into() }) {
+        HostMsg::Opened { req: 3, id } => id,
+        other => panic!("expected the session, got {other:?}"),
     }
 }
 
-/// 发一条只回 `Done` 的请求，返回回话（跳过其间的 `TodosChanged`）。
+/// 发一条请求，返回回话（跳过其间的 `TodosChanged`）。
 fn ask(peer: &mut Peer, message: &ClientMsg) -> HostMsg {
     peer.send(message);
     loop {
@@ -161,6 +142,14 @@ fn git(dir: &Path, args: &[&str]) -> String {
         .unwrap();
     assert!(output.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&output.stderr));
     String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+/// 在 `repo` 建一个仓库，`main` 上只有一个空提交。
+#[cfg(unix)]
+fn init_repo(repo: &Path) {
+    std::fs::create_dir_all(repo).unwrap();
+    git(repo, &["init", "-q", "-b", "main"]);
+    git(repo, &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "init"]);
 }
 
 /// 提示词经环境变量原样交给 agent：引号、`$`、反引号、换行都不被 shell 解释。
@@ -347,9 +336,7 @@ fn a_worktree_todo_runs_in_its_own_worktree() {
 fn a_removed_worktree_is_made_again() {
     let (_host, dir, mut peer) = board("todo-worktree-gone");
     let repo = dir.join("repo");
-    std::fs::create_dir_all(&repo).unwrap();
-    git(&repo, &["init", "-q", "-b", "main"]);
-    git(&repo, &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "init"]);
+    init_repo(&repo);
 
     let out = dir.join("cwd.txt");
     let agent = script(&dir, "agent", &format!("pwd > '{}'", out.display()));
@@ -389,9 +376,7 @@ fn a_removed_worktree_is_made_again() {
 fn occupied_worktree_directories_are_skipped() {
     let (_host, dir, mut peer) = board("todo-worktree-occupied");
     let repo = dir.join("repo");
-    std::fs::create_dir_all(&repo).unwrap();
-    git(&repo, &["init", "-q", "-b", "main"]);
-    git(&repo, &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "init"]);
+    init_repo(&repo);
 
     let out = dir.join("cwd.txt");
     let agent = script(&dir, "agent", &format!("pwd > '{}'", out.display()));
@@ -418,8 +403,7 @@ fn names_git_would_refuse_are_skipped() {
     let (_host, dir, mut peer) = board("todo-worktree-refused");
     let repo = dir.join("repo");
     std::fs::create_dir_all(repo.join(".worktrees")).unwrap();
-    git(&repo, &["init", "-q", "-b", "main"]);
-    git(&repo, &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "init"]);
+    init_repo(&repo);
 
     let out = dir.join("cwd.txt");
     let agent = script(&dir, "agent", &format!("pwd > '{}'", out.display()));

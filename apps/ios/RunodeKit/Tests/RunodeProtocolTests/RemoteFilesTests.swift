@@ -3,13 +3,8 @@ import RunodeProtocol
 import Testing
 
 /// 宿主 `runode_protocol::remote_files` 的样例，两边的测试读同一批文件。
-enum RemoteFilesSamples {
-    static let directory = PushSamples.repository.appending(path: "crates/protocol/tests/fixtures/remote_files")
-
-    static func data(_ name: String) throws -> Data {
-        try Data(contentsOf: directory.appending(path: name))
-    }
-
+enum RemoteFilesSamples: SampleDirectory {
+    static let folder = "remote_files"
     static let version = FileVersion(size: 1234, modifiedMs: 1_765_432_100_000)
 }
 

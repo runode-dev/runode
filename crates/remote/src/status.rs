@@ -72,14 +72,12 @@ pub(crate) fn lock_listener(dirs: &Dirs) -> io::Result<Option<File>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::files::write_json;
+    use crate::{files::write_json, testing::temp_dirs};
 
     /// 上一个监听方没正常停下留了状态文件：新的拿到锁、还没写上自己的状态时，不报那份旧的。
     #[test]
     fn a_stale_status_is_not_reported_once_the_lock_is_taken() {
-        let root = std::env::temp_dir().join(format!("rra-status-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        let dirs = Dirs::from_vars(|_| Some(root.clone().into()));
+        let (_root, dirs) = temp_dirs("rra-status");
         dirs.create_remote_access_dir().unwrap();
         let stale = ListenerStatus {
             port: 7000,
@@ -94,6 +92,5 @@ mod tests {
         let _lock = lock_listener(&dirs).unwrap().unwrap();
 
         assert_eq!(listener_status(&dirs).unwrap(), None);
-        let _ = std::fs::remove_dir_all(&root);
     }
 }

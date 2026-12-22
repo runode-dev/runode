@@ -2,7 +2,6 @@ package dev.runode.mobile.connection
 
 import dev.runode.mobile.protocol.Frame
 import dev.runode.mobile.protocol.FrameKind
-import dev.runode.mobile.protocol.GateMessage
 import dev.runode.mobile.protocol.ScreenClientMsg
 import dev.runode.mobile.protocol.ScreenDisplay
 import dev.runode.mobile.protocol.ScreenHostMsg
@@ -13,10 +12,8 @@ import java.nio.ByteOrder
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
-import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.async
-import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Test
 
@@ -27,15 +24,8 @@ class ScreenConnectionTests {
     private val supply = TransportSupply()
 
     /** 扮演电脑走完门禁，收下 `screen_hello` 后回 [reply]。 */
-    private suspend fun admit(host: FakeHost, reply: String = ready) {
-        host.challenge()
-        assertNotNull(host.readControl())
-        host.send(GateMessage.Accepted(machine.deviceId))
-        val hello = assertNotNull(host.readControl())
-        assertEquals("screen_hello", hello["type"]?.jsonPrimitive?.content)
-        assertEquals(screenVersion.toInt(), hello["version"]?.jsonPrimitive?.int)
-        host.send(reply)
-    }
+    private suspend fun admit(host: FakeHost, reply: String = ready) =
+        host.admit("screen_hello", screenVersion, machine.deviceId, reply)
 
     private suspend fun open() = ScreenConnection.open(machine, keys, NoDiscovery, open = supply.opener)
 

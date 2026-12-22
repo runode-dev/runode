@@ -620,6 +620,7 @@ fn room_for(connections: &HashMap<u64, Live>, source: Source, trusted: bool) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::{phone, temp_dirs};
 
     /// 一条还在门禁阶段、从 `source` 来的连接。
     fn gating(tcp: &TcpStream, source: Source) -> Live {
@@ -680,15 +681,8 @@ mod tests {
     }
 
     fn paired(dirs: &Dirs, n: u8) -> DeviceId {
-        let id = DeviceId([n; 16]);
-        let device = devices::Device {
-            device_id: id,
-            name: format!("phone {n}"),
-            kind: runode_protocol::remote::DeviceKind::Mobile,
-            public_key: Bytes(vec![4; 65]),
-            paired_at: 0,
-            last_seen: 0,
-        };
+        let device = phone(n);
+        let id = device.device_id;
         devices::add(dirs, device).unwrap();
         id
     }
@@ -696,10 +690,7 @@ mod tests {
     /// 监听重开时，设备表里记着的上次登录的地址和隧道公钥一开始就算过过门禁；设备撤销后不再算。
     #[test]
     fn a_new_listener_trusts_where_devices_last_connected_from() {
-        let root = std::env::temp_dir().join(format!("rra-remembered-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).unwrap();
-        let dirs = Dirs::from_vars(|_| Some(root.clone().into()));
+        let (_root, dirs) = temp_dirs("rra-remembered");
         let id = paired(&dirs, 7);
         let other = paired(&dirs, 8);
         let phone = Source::from("2001:db8::abcd".parse::<IpAddr>().unwrap());
@@ -721,16 +712,12 @@ mod tests {
         assert!(!limiter.trusted(phone));
         assert!(!limiter.trusted(tunnel(1)));
         assert!(limiter.trusted(tunnel(2)));
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// 设备表里记着的回环地址（本机转进来的连接）不算过过门禁，监听开起来时从表里删掉。
     #[test]
     fn a_new_listener_forgets_loopback_addresses() {
-        let root = std::env::temp_dir().join(format!("rra-forget-loopback-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).unwrap();
-        let dirs = Dirs::from_vars(|_| Some(root.clone().into()));
+        let (_root, dirs) = temp_dirs("rra-forget-loopback");
         let id = paired(&dirs, 7);
         let file = dirs.remote_access_devices_file().unwrap();
         let mut table: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
@@ -746,6 +733,5 @@ mod tests {
         assert!(limiter.trusted(Source::from(IpAddr::from([192, 0, 2, 1]))));
         let table: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
         assert_eq!(table["seen_from"], serde_json::json!([{ "device_id": id, "ip": "192.0.2.1" }]));
-        let _ = std::fs::remove_dir_all(&root);
     }
 }

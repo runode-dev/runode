@@ -2,8 +2,9 @@
 //! 手机端的测试读同一批文件。APNs payload 和中转请求体逐字节比对，测试失败时先看是不是改了线上格式，
 //! 要改回来，不要改样例。
 
-use std::path::Path;
+mod common;
 
+use common::{fixture, matches};
 use runode_protocol::{
     SessionId,
     push::{
@@ -17,7 +18,6 @@ use runode_types::{
     agent::{Agent, AgentKind, AgentState},
     session::SessionMeta,
 };
-use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
 const NOW: u64 = 1_760_000_000;
@@ -27,21 +27,6 @@ const FCM_TOKEN: &str =
 const HANDLE: &str = "q2b9Xk0Lr7mVt3pZw8sYc1nH4dF6gJ-aE5uR_oTiBlM";
 const MACHINE: &str = "6F9619FF-8B86-D011-B42D-00C04FC964FF";
 const SESSION: SessionId = SessionId(0x0123_4567_89ab_cdef_0011_2233_4455_6677);
-
-/// 样例文件的内容，去掉结尾的换行。
-fn fixture(name: &str) -> String {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/push").join(name);
-    let text = std::fs::read_to_string(&path).unwrap_or_else(|err| panic!("{}: {err}", path.display()));
-    text.trim_end_matches('\n').to_owned()
-}
-
-/// 样例读成 `expected`，`expected` 写出来和样例逐字节一样。
-fn matches<T: Serialize + DeserializeOwned + PartialEq + std::fmt::Debug>(name: &str, expected: &T) {
-    let text = fixture(name);
-    let read: T = serde_json::from_str(&text).unwrap_or_else(|err| panic!("{name}: {err}"));
-    assert_eq!(&read, expected, "{name}");
-    assert_eq!(serde_json::to_string(expected).unwrap(), text, "{name}");
-}
 
 fn meta() -> SessionMeta {
     SessionMeta {

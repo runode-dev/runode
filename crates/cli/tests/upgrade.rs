@@ -7,7 +7,6 @@ mod common;
 use std::{
     io::Write as _,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
     thread,
     time::{Duration, Instant},
 };
@@ -27,9 +26,6 @@ const UPGRADING: &str = "the Runode host is being upgraded; run the command agai
 const CLOSED: &str = "the Runode app closed the connection";
 const MAY_HAVE_BEEN_DELIVERED: &str = "upgraded while the input was being sent; it may have been delivered";
 const SENT_WHILE_WAITING: &str = "the input was sent, but the Runode host was upgraded while waiting";
-
-/// 旧宿主的 socket 路径，假宿主起好以后才填上，给它自己的脚本用。
-type Slot = Arc<Mutex<Option<PathBuf>>>;
 
 fn handoff() -> HostMsg {
     HostMsg::Goodbye { reason: GoodbyeReason::Handoff }
@@ -166,10 +162,10 @@ fn other_goodbyes_close_the_connection() {
 /// 比自己新的宿主说了认不出的原因（`GoodbyeReason::Unknown`）：当作连接断了，`wait` 也不重连。
 #[test]
 fn an_unknown_goodbye_reason_closes_the_connection() {
-    let dir = std::env::temp_dir().join(format!("rnc-{}-byenew", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("host.sock");
+    let path = socket_path("byenew");
+    let dir = path.parent().unwrap();
+    let _ = std::fs::remove_dir_all(dir);
+    std::fs::create_dir_all(dir).unwrap();
     let listener = UnixListener::bind(&path).unwrap();
     thread::spawn(move || {
         for stream in listener.incoming() {
@@ -216,19 +212,16 @@ fn an_unknown_goodbye_reason_closes_the_connection() {
 fn waiting_for_an_agent_resumes_on_the_new_host() {
     let new = host("doneb", agent(AgentState::Working), vec![agent_now(id(S), AgentState::Idle)], None);
     let new_socket = socket(&new);
-    let old_socket_slot: Slot = Default::default();
-    let slot = old_socket_slot.clone();
     let old = FakeHost::start("donea", move |message| match message {
         ClientMsg::ListSessions => {
             vec![HostMsg::SessionList { sessions: vec![session(id(S), agent(AgentState::Working))] }]
         }
         ClientMsg::Attach { id, .. } => {
-            hand_over(&new_socket, slot.lock().unwrap().as_deref().unwrap());
+            hand_over(&new_socket, &socket_path("donea"));
             vec![attached(*id, agent(AgentState::Working)), handoff()]
         }
         _ => vec![],
     });
-    *old_socket_slot.lock().unwrap() = Some(socket(&old));
     let (code, out, err) = run("wait 5e55 --for done --timeout 10", &old.env);
     assert_eq!((code, out.as_str()), (exit::OK, "idle\n"), "{err}");
     assert!(
@@ -244,18 +237,15 @@ fn waiting_for_an_agent_resumes_on_the_new_host() {
 fn waiting_for_text_resumes_on_the_new_host() {
     let new = host("textb", meta("zsh", None), vec![], Some("error: boom\n"));
     let new_socket = socket(&new);
-    let slot: Slot = Default::default();
-    let old_path = slot.clone();
     let old = FakeHost::start("texta", move |message| match message {
         ClientMsg::ListSessions => vec![HostMsg::SessionList { sessions: vec![session(id(S), meta("zsh", None))] }],
         ClientMsg::Attach { id, .. } => vec![attached(*id, meta("zsh", None))],
         ClientMsg::ReadScreen { .. } => {
-            hand_over(&new_socket, old_path.lock().unwrap().as_deref().unwrap());
+            hand_over(&new_socket, &socket_path("texta"));
             vec![handoff()]
         }
         _ => vec![],
     });
-    *slot.lock().unwrap() = Some(socket(&old));
     let (code, out, err) = run("wait 5e55 --for text ^error --timeout 10", &old.env);
     assert_eq!((code, out.as_str()), (exit::OK, "error: boom\n"), "{err}");
 }
@@ -265,8 +255,6 @@ fn waiting_for_text_resumes_on_the_new_host() {
 fn waiting_for_quiet_resumes_on_the_new_host() {
     let new = host("quietb", meta("zsh", None), vec![], Some("$\n"));
     let new_socket = socket(&new);
-    let slot: Slot = Default::default();
-    let old_path = slot.clone();
     let mut reads = 0;
     let old = FakeHost::start("quieta", move |message| match message {
         ClientMsg::ListSessions => vec![HostMsg::SessionList { sessions: vec![session(id(S), meta("zsh", None))] }],
@@ -276,12 +264,11 @@ fn waiting_for_quiet_resumes_on_the_new_host() {
             if reads == 1 {
                 return vec![HostMsg::ScreenText { req: None, id: *id, text: "$\n".into(), truncated: false }];
             }
-            hand_over(&new_socket, old_path.lock().unwrap().as_deref().unwrap());
+            hand_over(&new_socket, &socket_path("quieta"));
             vec![handoff()]
         }
         _ => vec![],
     });
-    *slot.lock().unwrap() = Some(socket(&old));
     let (code, out, err) = run("wait 5e55 --for quiet 0.3 --timeout 10", &old.env);
     assert_eq!((code, out.as_str()), (exit::OK, "quiet\n"), "{err}");
     assert!(controls(&new).iter().any(|m| matches!(m, ClientMsg::ReadScreen { .. })));
@@ -303,8 +290,6 @@ fn waiting_for_quiet_starts_over_on_the_new_host() {
         _ => vec![],
     });
     let new_socket = socket(&new);
-    let slot: Slot = Default::default();
-    let old_path = slot.clone();
     let mut reads = 0;
     let old = FakeHost::start("quietc", move |message| match message {
         ClientMsg::ListSessions => vec![HostMsg::SessionList { sessions: vec![session(id(S), meta("zsh", None))] }],
@@ -316,12 +301,11 @@ fn waiting_for_quiet_starts_over_on_the_new_host() {
             }
             // 交接比 `--for quiet` 的 0.3 秒还久。
             thread::sleep(Duration::from_millis(500));
-            hand_over(&new_socket, old_path.lock().unwrap().as_deref().unwrap());
+            hand_over(&new_socket, &socket_path("quietc"));
             vec![handoff()]
         }
         _ => vec![],
     });
-    *slot.lock().unwrap() = Some(socket(&old));
     let (code, out, err) = run("wait 5e55 --for quiet 0.3 --timeout 10", &old.env);
     assert_eq!((code, out.as_str()), (exit::OK, "quiet\n"), "{err}");
     let reads = controls(&new).iter().filter(|m| matches!(m, ClientMsg::ReadScreen { .. })).count();
@@ -337,19 +321,16 @@ fn a_session_missing_after_the_upgrade_has_exited() {
         _ => vec![],
     });
     let new_socket = socket(&new);
-    let slot: Slot = Default::default();
-    let old_path = slot.clone();
     let old = FakeHost::start("gonea", move |message| match message {
         ClientMsg::ListSessions => {
             vec![HostMsg::SessionList { sessions: vec![session(id(S), agent(AgentState::Working))] }]
         }
         ClientMsg::Attach { id, .. } => {
-            hand_over(&new_socket, old_path.lock().unwrap().as_deref().unwrap());
+            hand_over(&new_socket, &socket_path("gonea"));
             vec![attached(*id, agent(AgentState::Working)), handoff()]
         }
         _ => vec![],
     });
-    *slot.lock().unwrap() = Some(socket(&old));
     let (code, _, err) = run("wait 5e55 --for idle --timeout 10", &old.env);
     assert_eq!(code, exit::EXITED, "{err}");
 }
@@ -357,20 +338,17 @@ fn a_session_missing_after_the_upgrade_has_exited() {
 /// 新宿主一直不来：最多等到 `--timeout`。
 #[test]
 fn a_host_that_never_comes_back_times_out() {
-    let slot: Slot = Default::default();
-    let old_path = slot.clone();
     let old = FakeHost::start("never", move |message| match message {
         ClientMsg::ListSessions => {
             vec![HostMsg::SessionList { sessions: vec![session(id(S), agent(AgentState::Working))] }]
         }
         ClientMsg::Attach { id, .. } => {
             // 旧宿主走了，socket 上没有人在听。
-            std::fs::remove_file(old_path.lock().unwrap().as_deref().unwrap()).unwrap();
+            std::fs::remove_file(socket_path("never")).unwrap();
             vec![attached(*id, agent(AgentState::Working)), handoff()]
         }
         _ => vec![],
     });
-    *slot.lock().unwrap() = Some(socket(&old));
     let started = Instant::now();
     let (code, _, err) = run("wait 5e55 --for idle --timeout 0.5", &old.env);
     assert_eq!(code, exit::TIMEOUT, "{err}");
@@ -387,19 +365,16 @@ fn an_unanswered_attach_on_the_new_host_times_out_on_time() {
         _ => vec![],
     });
     let new_socket = socket(&new);
-    let slot: Slot = Default::default();
-    let old_path = slot.clone();
     let old = FakeHost::start("stucka", move |message| match message {
         ClientMsg::ListSessions => {
             vec![HostMsg::SessionList { sessions: vec![session(id(S), agent(AgentState::Working))] }]
         }
         ClientMsg::Attach { id, .. } => {
-            hand_over(&new_socket, old_path.lock().unwrap().as_deref().unwrap());
+            hand_over(&new_socket, &socket_path("stucka"));
             vec![attached(*id, agent(AgentState::Working)), handoff()]
         }
         _ => vec![],
     });
-    *slot.lock().unwrap() = Some(socket(&old));
     let started = Instant::now();
     let (code, _, err) = run("wait 5e55 --for idle --timeout 0.5", &old.env);
     assert_eq!(code, exit::TIMEOUT, "{err}");

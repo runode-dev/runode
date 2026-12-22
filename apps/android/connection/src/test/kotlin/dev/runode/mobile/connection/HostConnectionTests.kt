@@ -117,21 +117,35 @@ class HostConnectionTests {
         return hello
     }
 
-    /** `keepAwake` 只发给在 `Welcome` 里说认得它的宿主：宿主对不认得的消息回不带编号的 `Error`，会被别的页面认错。 */
-    private fun keepAwakeOnlyGoesToHostsThatKnowIt(knows: Boolean) = test { scope ->
+    /** 连好的一条连接和扮演宿主的一方，[hello] 是宿主收到的 `Hello`。 */
+    private class Connected(
+        val link: HostConnection,
+        val transport: FakeTransport,
+        val host: FakeHost,
+        val events: ReceiveChannel<HostEvent>,
+        val hello: JsonObject,
+        val generation: ULong,
+    )
+
+    /** 建一条连接，扮演宿主放它进来，等到 `ready`。 */
+    private suspend fun connected(scope: CoroutineScope, welcome: String = FakeHost.welcome): Connected {
         val transport = FakeTransport()
         supply.add(transport)
         val link = connection()
         val events = link.subscribe(scope)
         link.start()
         val host = FakeHost(transport)
-        val welcome = if (knows) FakeHost.welcome.replace("}", ""","keep_awake":true}""") else FakeHost.welcome
-        admit(host, welcome)
-        assertNotNull(events.waitReady())
-        link.send(ClientMsg.KeepAwake)
-        link.send(ClientMsg.ListSessions)
-        assertEquals(if (knows) "keep_awake" else "list_sessions", host.readControl()?.type())
-        link.stop()
+        val hello = admit(host, welcome)
+        return Connected(link, transport, host, events, hello, assertNotNull(events.waitReady()))
+    }
+
+    /** `keepAwake` 只发给在 `Welcome` 里说认得它的宿主：宿主对不认得的消息回不带编号的 `Error`，会被别的页面认错。 */
+    private fun keepAwakeOnlyGoesToHostsThatKnowIt(knows: Boolean) = test { scope ->
+        val c = connected(scope, if (knows) FakeHost.welcome.replace("}", ""","keep_awake":true}""") else FakeHost.welcome)
+        c.link.send(ClientMsg.KeepAwake)
+        c.link.send(ClientMsg.ListSessions)
+        assertEquals(if (knows) "keep_awake" else "list_sessions", c.host.readControl()?.type())
+        c.link.stop()
     }
 
     @Test
@@ -142,19 +156,11 @@ class HostConnectionTests {
 
     /** `findCommands` 也只发给在 `Welcome` 里说认得它的宿主。 */
     private fun findCommandsOnlyGoesToHostsThatKnowIt(knows: Boolean) = test { scope ->
-        val transport = FakeTransport()
-        supply.add(transport)
-        val link = connection()
-        val events = link.subscribe(scope)
-        link.start()
-        val host = FakeHost(transport)
-        val welcome = if (knows) FakeHost.welcome.replace("}", ""","shells":true}""") else FakeHost.welcome
-        admit(host, welcome)
-        assertNotNull(events.waitReady())
-        link.send(ClientMsg.FindCommands(req = 1u, path = null, programs = listOf("claude")))
-        link.send(ClientMsg.ListSessions)
-        assertEquals(if (knows) "find_commands" else "list_sessions", host.readControl()?.type())
-        link.stop()
+        val c = connected(scope, if (knows) FakeHost.welcome.replace("}", ""","shells":true}""") else FakeHost.welcome)
+        c.link.send(ClientMsg.FindCommands(req = 1u, path = null, programs = listOf("claude")))
+        c.link.send(ClientMsg.ListSessions)
+        assertEquals(if (knows) "find_commands" else "list_sessions", c.host.readControl()?.type())
+        c.link.stop()
     }
 
     @Test
@@ -193,41 +199,34 @@ class HostConnectionTests {
     fun connectsSaysHelloAndForwardsMessages() = test { scope ->
         // 连接开着时用户改了名字：记地址不能把名字改回去。
         store.upsert(machine.copy(name = "改过名"))
-        val transport = FakeTransport()
-        supply.add(transport)
-        val link = connection()
-        val events = link.subscribe(scope)
-        link.start()
-        val host = FakeHost(transport)
-        val hello = admit(host)
-        assertEquals("hello", hello.type())
-        assertEquals("mobile", hello["client"]?.jsonPrimitive?.content)
-        assertEquals("测试 Pixel", hello["device"]?.jsonPrimitive?.content)
+        val c = connected(scope)
+        assertEquals("hello", c.hello.type())
+        assertEquals("mobile", c.hello["client"]?.jsonPrimitive?.content)
+        assertEquals("测试 Pixel", c.hello["device"]?.jsonPrimitive?.content)
         val caps = buildJsonObject {
             put("snapshot", JsonPrimitive(false))
             put("vt_replay", JsonPrimitive(true))
             put("shell_report", JsonPrimitive(true))
         }
-        assertEquals(caps, hello["caps"])
-        val generation = assertNotNull(events.waitReady())
+        assertEquals(caps, c.hello["caps"])
 
-        link.send(ClientMsg.ListSessions)
-        assertEquals("list_sessions", host.readControl()?.type())
+        c.link.send(ClientMsg.ListSessions)
+        assertEquals("list_sessions", c.host.readControl()?.type())
         // 旧连接的输入丢掉，当前的照常写出。
-        link.sendInput("stale".encodeToByteArray(), channel = 1u, generation = generation + 1u)
-        link.sendInput("ls\r".encodeToByteArray(), channel = 1u, generation = generation)
-        val input = assertNotNull(host.readFrame())
+        c.link.sendInput("stale".encodeToByteArray(), channel = 1u, generation = c.generation + 1u)
+        c.link.sendInput("ls\r".encodeToByteArray(), channel = 1u, generation = c.generation)
+        val input = assertNotNull(c.host.readFrame())
         assertEquals(FrameKind.Input, input.kind)
         assertContentEquals("ls\r".encodeToByteArray(), input.payload)
 
-        host.send("""{"type":"bell","id":"0123456789abcdef0011223344556677"}""")
-        host.send(Frame(FrameKind.Output, 3u, "hi".encodeToByteArray()))
+        c.host.send("""{"type":"bell","id":"0123456789abcdef0011223344556677"}""")
+        c.host.send(Frame(FrameKind.Output, 3u, "hi".encodeToByteArray()))
         var sawBell = false
-        for (event in events) {
+        for (event in c.events) {
             if (event is HostEvent.Message && event.message is HostMsg.Bell) sawBell = true
             if (event is HostEvent.Frame) {
                 assertContentEquals("hi".encodeToByteArray(), event.frame.payload)
-                assertEquals(generation, event.generation)
+                assertEquals(c.generation, event.generation)
                 break
             }
         }
@@ -235,7 +234,7 @@ class HostConnectionTests {
         // 记下实际连上的地址。
         assertEquals("192.168.1.20", store.all().first().lastAddress)
         assertEquals("改过名", store.all().first().name)
-        link.stop()
+        c.link.stop()
     }
 
     @Test
@@ -293,19 +292,13 @@ class HostConnectionTests {
 
     @Test
     fun reconnectsAfterTheHostGoesAway() = test { scope ->
-        val first = FakeTransport()
+        val c = connected(scope)
         val second = FakeTransport()
-        supply.add(first)
         supply.add(second)
-        val link = connection()
-        val events = link.subscribe(scope)
-        link.start()
-        admit(FakeHost(first))
-        val generation = assertNotNull(events.waitReady())
-        first.close()
+        c.transport.close()
         admit(FakeHost(second))
-        assertEquals(generation + 1u, events.waitReady())
-        link.stop()
+        assertEquals(c.generation + 1u, c.events.waitReady())
+        c.link.stop()
     }
 
     /**
@@ -573,22 +566,16 @@ class HostConnectionTests {
     /** 一次读到的帧里，同一通道上连着的输出拼成一帧交出去；控制消息和别的通道把它隔开，先后不变。 */
     @Test
     fun mergesConsecutiveOutputFrames() = test { scope ->
-        val link = connection()
-        val transport = FakeTransport()
-        supply.add(transport)
-        val events = link.subscribe(scope)
-        link.start()
-        admit(FakeHost(transport))
-        assertNotNull(events.waitReady())
+        val c = connected(scope)
         fun output(channel: UInt, text: String) = Frame(FrameKind.Output, channel, text.encodeToByteArray()).encoded()
         val bell = Frame(
             FrameKind.Control,
             0u,
             """{"type":"bell","id":"0123456789abcdef0011223344556677"}""".encodeToByteArray(),
         ).encoded()
-        transport.inbound.push(output(1u, "ab") + output(1u, "cd") + bell + output(1u, "ef") + output(2u, "gh"))
+        c.transport.inbound.push(output(1u, "ab") + output(1u, "cd") + bell + output(1u, "ef") + output(2u, "gh"))
         val seen = mutableListOf<String>()
-        for (event in events) {
+        for (event in c.events) {
             when {
                 event is HostEvent.Frame -> seen += "${event.frame.channel}:${event.frame.payload.decodeToString()}"
                 event is HostEvent.Message && event.message is HostMsg.Bell -> seen += "bell"
@@ -596,31 +583,25 @@ class HostConnectionTests {
             if (seen.size == 4) break
         }
         assertEquals(listOf("1:abcd", "bell", "1:ef", "2:gh"), seen)
-        link.stop()
+        c.link.stop()
     }
 
     /** 订阅者不取输出、积压过了上限时不再往下读，积压留在网络和宿主那边；取走以后接着读，一帧不丢。 */
     @Test
     fun stopsReadingWhileASubscriberFallsBehind() = test { scope ->
-        val link = connection()
-        val transport = FakeTransport()
-        supply.add(transport)
-        val events = link.subscribe(scope)
-        link.start()
-        admit(FakeHost(transport))
-        assertNotNull(events.waitReady())
+        val c = connected(scope)
         val chunk = Frame(FrameKind.Output, 1u, ByteArray(64 shl 10)).encoded()
-        repeat(16) { transport.inbound.push(chunk) }
+        repeat(16) { c.transport.inbound.push(chunk) }
         delay(200.milliseconds)
-        assertTrue(transport.inbound.pending > 8, "pending ${transport.inbound.pending}")
+        assertTrue(c.transport.inbound.pending > 8, "pending ${c.transport.inbound.pending}")
         var frames = 0
-        for (event in events) {
+        for (event in c.events) {
             if (event is HostEvent.Frame) frames += 1
             if (frames == 16) break
         }
         assertEquals(16, frames)
-        assertEquals(0, transport.inbound.pending)
-        link.stop()
+        assertEquals(0, c.transport.inbound.pending)
+        c.link.stop()
     }
 
     /**
@@ -628,18 +609,12 @@ class HostConnectionTests {
      */
     @Test
     fun cancelledSubscriberDoesNotHoldBackReading() = test { scope ->
-        val link = connection()
-        val transport = FakeTransport()
-        supply.add(transport)
-        val events = link.subscribe(scope)
-        link.start()
-        admit(FakeHost(transport))
-        assertNotNull(events.waitReady())
+        val c = connected(scope)
         val executor = Executors.newSingleThreadExecutor()
         try {
             val gate = CountDownLatch(1)
             val blocked = CountDownLatch(1)
-            val cancelled = CoroutineScope(executor.asCoroutineDispatcher()).launch { link.events().collect {} }
+            val cancelled = CoroutineScope(executor.asCoroutineDispatcher()).launch { c.link.events().collect {} }
             // 收集方切去登记后，它所在的线程被占住，登记完回不来。
             executor.execute {
                 blocked.countDown()
@@ -647,15 +622,15 @@ class HostConnectionTests {
             }
             runInterruptible { blocked.await() }
             // 登记排在前面，这次切过去回来时登记已经做完。
-            link.setDeviceName("测试 Pixel")
+            c.link.setDeviceName("测试 Pixel")
             cancelled.cancel()
             gate.countDown()
             cancelled.join()
             val chunk = Frame(FrameKind.Output, 1u, ByteArray(64 shl 10)).encoded()
-            repeat(16) { transport.inbound.push(chunk) }
+            repeat(16) { c.transport.inbound.push(chunk) }
             var frames = 0
             withTimeout(5.seconds) {
-                for (event in events) {
+                for (event in c.events) {
                     if (event is HostEvent.Frame) frames += 1
                     if (frames == 16) break
                 }
@@ -664,7 +639,7 @@ class HostConnectionTests {
         } finally {
             executor.shutdownNow()
         }
-        link.stop()
+        c.link.stop()
     }
 
     @Test

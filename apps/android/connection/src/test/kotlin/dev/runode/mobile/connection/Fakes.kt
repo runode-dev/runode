@@ -8,10 +8,14 @@ import dev.runode.mobile.protocol.GateMessage
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlinx.coroutines.channels.Channel
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 /** 一个方向上的字节块队列：一边 [push]，另一边 [pop] 等着拿。关了以后已经推进来的照样能取，再推的丢掉。 */
 class ChunkQueue {
@@ -80,6 +84,17 @@ class FakeHost(val transport: FakeTransport) {
 
     fun challenge(version: UInt = 1u, node: String? = null) =
         send(GateMessage.Challenge(version, nonce, "Ethan 的 MacBook Pro", node))
+
+    /** 扮演电脑让 [deviceId] 过门禁，收下版本是 [version] 的 [hello] 后回 [reply]。 */
+    suspend fun admit(hello: String, version: UInt, deviceId: String, reply: String) {
+        challenge()
+        assertNotNull(readControl())
+        send(GateMessage.Accepted(deviceId))
+        val received = assertNotNull(readControl())
+        assertEquals(hello, received["type"]?.jsonPrimitive?.content)
+        assertEquals(version.toInt(), received["version"]?.jsonPrimitive?.int)
+        send(reply)
+    }
 
     companion object {
         val nonce = ByteArray(32) { it.toByte() }

@@ -22,6 +22,33 @@ fn temp_dir(name: &str) -> PathBuf {
     dir
 }
 
+/// 假宿主回 `Hello` 的 `Welcome`。
+fn welcome(host_pid: u32, snapshot_format: u16, screen_req: bool) -> HostMsg {
+    HostMsg::Welcome {
+        protocol: PROTOCOL_VERSION,
+        build: BuildId(BUILD.into()),
+        host_pid,
+        snapshot_format,
+        standalone: true,
+        handoff: 0,
+        keep_awake: false,
+        todos: false,
+        board: 0,
+        shells: false,
+        screen_req,
+        desktops: 0,
+        os: String::new(),
+        home: None,
+        paste_path: false,
+    }
+}
+
+/// 假宿主写一条控制消息。
+fn answer(stream: &mut UnixStream, message: &HostMsg) {
+    let frame = Frame::control(message).unwrap();
+    write_frame(stream, frame.kind, 0, &frame.payload).unwrap();
+}
+
 /// 写一个当 shell 用的脚本；登录 shell 多带的参数它不看。
 #[cfg(unix)]
 fn script(dir: &Path, name: &str, body: &str) -> String {
@@ -242,9 +269,7 @@ fn ui_requests_go_to_the_desktop_and_replies_come_back() {
 fn answers_to_requests_from_an_earlier_connection_are_dropped() {
     let (send_request, request_sent) = mpsc::channel::<()>();
     let link = fake_host(move |mut stream| {
-        let request = HostMsg::UiRequest { ui: 1, request: Box::new(ClientMsg::Layout { req: 2 }) };
-        let frame = Frame::control(&request).unwrap();
-        write_frame(&mut stream, frame.kind, 0, &frame.payload).unwrap();
+        answer(&mut stream, &HostMsg::UiRequest { ui: 1, request: Box::new(ClientMsg::Layout { req: 2 }) });
         let _ = send_request.send(());
         // 留着连接，直到对面换了一条。
         let _ = read_frame(&mut stream);
@@ -264,25 +289,7 @@ fn answers_to_requests_from_an_earlier_connection_are_dropped() {
     thread::spawn(move || {
         let mut stream = theirs;
         let _hello = read_frame(&mut stream).unwrap().unwrap();
-        let welcome = HostMsg::Welcome {
-            protocol: PROTOCOL_VERSION,
-            build: BuildId(BUILD.into()),
-            host_pid: 2,
-            snapshot_format: 1,
-            standalone: true,
-            handoff: 0,
-            keep_awake: false,
-            todos: false,
-            board: 0,
-            shells: false,
-            screen_req: false,
-            desktops: 0,
-            os: String::new(),
-            home: None,
-            paste_path: false,
-        };
-        let frame = Frame::control(&welcome).unwrap();
-        write_frame(&mut stream, frame.kind, 0, &frame.payload).unwrap();
+        answer(&mut stream, &welcome(2, 1, false));
         while let Ok(Some(frame)) = read_frame(&mut stream) {
             if seen.send(frame.message::<ClientMsg>().unwrap()).is_err() {
                 break;
@@ -572,25 +579,7 @@ fn a_host_with_another_snapshot_format_gets_asked_for_replays() {
     thread::spawn(move || {
         let mut stream = theirs;
         let _hello = read_frame(&mut stream).unwrap().unwrap();
-        let welcome = HostMsg::Welcome {
-            protocol: PROTOCOL_VERSION,
-            build: BuildId(BUILD.into()),
-            host_pid: 1,
-            snapshot_format: local_snapshot_format().unwrap() + 1,
-            standalone: true,
-            handoff: 0,
-            keep_awake: false,
-            todos: false,
-            board: 0,
-            shells: false,
-            screen_req: false,
-            desktops: 0,
-            os: String::new(),
-            home: None,
-            paste_path: false,
-        };
-        let frame = Frame::control(&welcome).unwrap();
-        write_frame(&mut stream, frame.kind, 0, &frame.payload).unwrap();
+        answer(&mut stream, &welcome(1, local_snapshot_format().unwrap() + 1, false));
         loop {
             let frame = read_frame(&mut stream).unwrap().unwrap();
             if let Ok(ClientMsg::Attach { mode, .. }) = frame.message::<ClientMsg>() {
@@ -617,25 +606,7 @@ fn fake_host_with(screen_req: bool, then: impl FnOnce(UnixStream) + Send + 'stat
         let mut stream = theirs;
         let hello = read_frame(&mut stream).unwrap().unwrap();
         assert!(matches!(hello.message::<ClientMsg>().unwrap(), ClientMsg::Hello { client: ClientKind::Desktop, .. }));
-        let welcome = HostMsg::Welcome {
-            protocol: PROTOCOL_VERSION,
-            build: BuildId(BUILD.into()),
-            host_pid: 1,
-            snapshot_format: 1,
-            standalone: true,
-            handoff: 0,
-            keep_awake: false,
-            todos: false,
-            board: 0,
-            shells: false,
-            screen_req,
-            desktops: 0,
-            os: String::new(),
-            home: None,
-            paste_path: false,
-        };
-        let frame = Frame::control(&welcome).unwrap();
-        write_frame(&mut stream, frame.kind, 0, &frame.payload).unwrap();
+        answer(&mut stream, &welcome(1, 1, screen_req));
         then(stream);
     });
     let link = Link::new(BuildId(BUILD.into()));
@@ -751,8 +722,7 @@ fn a_terminal_spawned_after_the_caller_gave_up_is_ended() {
             }
         };
         gave_up_rx.recv().unwrap();
-        let frame = Frame::control(&HostMsg::Spawned { req, id: SessionId(7) }).unwrap();
-        write_frame(&mut stream, frame.kind, 0, &frame.payload).unwrap();
+        answer(&mut stream, &HostMsg::Spawned { req, id: SessionId(7) });
         while let Ok(Some(frame)) = read_frame(&mut stream) {
             if let Ok(ClientMsg::Kill { id }) = frame.message::<ClientMsg>() {
                 let _ = killed.send(id);
@@ -783,7 +753,7 @@ fn a_task_listing_that_times_out_keeps_the_connection() {
     let link = fake_host(move |mut stream| {
         let mut late = None;
         while let Ok(Some(frame)) = read_frame(&mut stream) {
-            let answers = match frame.message::<ClientMsg>() {
+            let replies = match frame.message::<ClientMsg>() {
                 // 先不回，等下一个 `Layout` 时补上。
                 Ok(ClientMsg::ListTasks { req, dir }) => {
                     late = Some(HostMsg::Tasks { req, dir, sources: Vec::new() });
@@ -800,9 +770,8 @@ fn a_task_listing_that_times_out_keeps_the_connection() {
                 }
                 _ => continue,
             };
-            for answer in answers {
-                let frame = Frame::control(&answer).unwrap();
-                write_frame(&mut stream, frame.kind, 0, &frame.payload).unwrap();
+            for reply in replies {
+                answer(&mut stream, &reply);
             }
         }
     });
@@ -819,12 +788,6 @@ fn a_task_listing_that_times_out_keeps_the_connection() {
     assert!(link.held_layout(WAIT).unwrap().is_empty());
     assert!(link.connected());
     assert!(rx.try_recv().is_err(), "the session did not hear Lost");
-}
-
-/// 假宿主写一条控制消息。
-fn answer(stream: &mut UnixStream, message: &HostMsg) {
-    let frame = Frame::control(message).unwrap();
-    write_frame(stream, frame.kind, 0, &frame.payload).unwrap();
 }
 
 /// 宿主回读屏带 `req` 时，超时的那次读屏晚到的回话丢掉：不交给下一次读屏，也不交给看这个会话的视图，
@@ -955,9 +918,7 @@ fn messages_the_reader_sends_back_stay_on_their_connection() {
 fn a_shutdown_goodbye_ends_every_session() {
     let link = fake_host(|mut stream| {
         wait_for_attach(&mut stream);
-        let goodbye = HostMsg::Goodbye { reason: runode_protocol::GoodbyeReason::Shutdown };
-        let frame = Frame::control(&goodbye).unwrap();
-        write_frame(&mut stream, frame.kind, 0, &frame.payload).unwrap();
+        answer(&mut stream, &HostMsg::Goodbye { reason: runode_protocol::GoodbyeReason::Shutdown });
     });
     let id = SessionId(1);
     let mut rx = link.attach(id, None, AttachMode::Snapshot);
@@ -980,25 +941,7 @@ fn theme_and_options_are_sent_again_after_reconnecting() {
     thread::spawn(move || {
         let mut stream = theirs;
         let _hello = read_frame(&mut stream).unwrap().unwrap();
-        let welcome = HostMsg::Welcome {
-            protocol: PROTOCOL_VERSION,
-            build: BuildId(BUILD.into()),
-            host_pid: 1,
-            snapshot_format: 1,
-            standalone: true,
-            handoff: 0,
-            keep_awake: false,
-            todos: false,
-            board: 0,
-            shells: false,
-            screen_req: false,
-            desktops: 0,
-            os: String::new(),
-            home: None,
-            paste_path: false,
-        };
-        let frame = Frame::control(&welcome).unwrap();
-        write_frame(&mut stream, frame.kind, 0, &frame.payload).unwrap();
+        answer(&mut stream, &welcome(1, 1, false));
         for _ in 0..2 {
             let frame = read_frame(&mut stream).unwrap().unwrap();
             seen.send(frame.message::<ClientMsg>().unwrap()).unwrap();

@@ -17,13 +17,7 @@ import Testing
 
     /// 扮演电脑走完门禁，收下 `speech_hello` 后回 `reply`。
     func admit(_ host: inout FakeHost, reply: String = #"{"type":"ready","installed":true}"#) async throws {
-        host.challenge()
-        _ = try #require(try await host.readControl())
-        host.send(.accepted(deviceId: machine.deviceId))
-        let hello = try #require(try await host.readControl())
-        #expect(hello["type"] as? String == "speech_hello")
-        #expect(hello["version"] as? Int == Int(speechVersion))
-        host.send(json: reply)
+        try await host.admit("speech_hello", version: speechVersion, deviceId: machine.deviceId, reply: reply)
     }
 
     func open() async throws -> SpeechConnection {

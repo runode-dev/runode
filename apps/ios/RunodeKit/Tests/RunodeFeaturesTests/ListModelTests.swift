@@ -942,15 +942,9 @@ actor UnwritableMachineStore: MachineStore {
 @Suite struct AppModelTests {
     /// 配对过的电脑一读进来就连上，进出它的页面不断开；终端页退出去就关掉。
     @Test func pairedMachinesStayConnected() async throws {
-        let store = MemoryMachineStore()
         let machine = machineRecord()
-        await store.upsert(machine)
         let link = FakeLink()
-        let app = AppModel(
-            dependencies: AppDependencies(
-                store: store, keyStore: MemoryDeviceKeyStore(),
-                pairing: FakePairing { _ in machine }, makeLink: { _ in link }, deviceName: "测试 iPhone"))
-        await app.machineList.load()
+        let app = await pairedApp([machine]) { _ in link }
         #expect(await eventually { link.starts == 1 })
         let list = try #require(app.sessionList(for: machine.id))
         app.path = [.machine(machine.id), .terminal(machine: machine.id, session: sessionA)]
@@ -969,15 +963,9 @@ actor UnwritableMachineStore: MachineStore {
 
     /// 显示的分屏结束了：切回同一个标签里上次看过、还没结束的分屏；看过的都结束了时切到第一个还没结束的。
     @Test func anEndedPaneReturnsToTheLastSeenPaneOfItsTab() async throws {
-        let store = MemoryMachineStore()
         let machine = machineRecord()
-        await store.upsert(machine)
         let link = FakeLink()
-        let app = AppModel(
-            dependencies: AppDependencies(
-                store: store, keyStore: MemoryDeviceKeyStore(),
-                pairing: FakePairing { _ in machine }, makeLink: { _ in link }, deviceName: "测试 iPhone"))
-        await app.machineList.load()
+        let app = await pairedApp([machine]) { _ in link }
         let list = try #require(app.sessionList(for: machine.id))
         func info(_ id: SessionId, exited: Bool = false) -> SessionInfo {
             SessionInfo(id: id, size: smallGrid, meta: SessionMeta(title: "zsh"), exited: exited)
@@ -1000,15 +988,9 @@ actor UnwritableMachineStore: MachineStore {
 
     /// 切到同一个标签里的另一个分屏：导航栈不动，栈顶的终端页改显示新会话，旧终端关掉。
     @Test func switchingPanesReplacesTheTerminalPage() async throws {
-        let store = MemoryMachineStore()
         let machine = machineRecord()
-        await store.upsert(machine)
         let link = FakeLink()
-        let app = AppModel(
-            dependencies: AppDependencies(
-                store: store, keyStore: MemoryDeviceKeyStore(),
-                pairing: FakePairing { _ in machine }, makeLink: { _ in link }, deviceName: "测试 iPhone"))
-        await app.machineList.load()
+        let app = await pairedApp([machine]) { _ in link }
         app.path = [.machine(machine.id), .terminal(machine: machine.id, session: sessionA)]
         let first = try #require(app.terminal(machine: machine.id, session: sessionA))
         first.setKeyboardVisible(true)
@@ -1026,15 +1008,8 @@ actor UnwritableMachineStore: MachineStore {
     }
 
     @Test func backgroundDisconnectsAndForegroundReconnects() async throws {
-        let store = MemoryMachineStore()
-        let machine = machineRecord()
-        await store.upsert(machine)
         let link = FakeLink()
-        let app = AppModel(
-            dependencies: AppDependencies(
-                store: store, keyStore: MemoryDeviceKeyStore(),
-                pairing: FakePairing { _ in machine }, makeLink: { _ in link }, deviceName: "测试 iPhone"))
-        await app.machineList.load()
+        let app = await pairedApp([machineRecord()]) { _ in link }
         #expect(await eventually { link.starts == 1 })
         app.setActive(false)
         #expect(await eventually { link.stops == 1 })
@@ -1044,19 +1019,11 @@ actor UnwritableMachineStore: MachineStore {
 
     /// 导航栈里有页面的电脑算在看，连不上时重试得勤；回到首页时都不算。
     @Test func machinesOnThePathAreFocused() async throws {
-        let store = MemoryMachineStore()
         let machine = machineRecord()
         let other = machineRecord(name: "Mac mini", fingerprintByte: 2)
-        await store.upsert(machine)
-        await store.upsert(other)
         let link = FakeLink()
         let otherLink = FakeLink()
-        let app = AppModel(
-            dependencies: AppDependencies(
-                store: store, keyStore: MemoryDeviceKeyStore(),
-                pairing: FakePairing { _ in machine }, makeLink: { $0.id == machine.id ? link : otherLink },
-                deviceName: "测试 iPhone"))
-        await app.machineList.load()
+        let app = await pairedApp([machine, other]) { $0.id == machine.id ? link : otherLink }
         #expect(link.focused.last == false)
         #expect(otherLink.focused.last == false)
         app.openTerminal(machine: machine.id, session: sessionA)
@@ -1067,15 +1034,8 @@ actor UnwritableMachineStore: MachineStore {
     }
 
     @Test func deletingAMachineLeavesItsPages() async throws {
-        let store = MemoryMachineStore()
         let machine = machineRecord()
-        await store.upsert(machine)
-        let link = FakeLink()
-        let app = AppModel(
-            dependencies: AppDependencies(
-                store: store, keyStore: MemoryDeviceKeyStore(),
-                pairing: FakePairing { _ in machine }, makeLink: { _ in link }, deviceName: "测试 iPhone"))
-        await app.machineList.load()
+        let app = await pairedApp([machine]) { _ in FakeLink() }
         app.path = [.machine(machine.id)]
         _ = app.sessionList(for: machine.id)
         await app.machineList.delete(machine.id)

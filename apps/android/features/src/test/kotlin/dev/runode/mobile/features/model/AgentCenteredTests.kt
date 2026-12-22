@@ -3,8 +3,6 @@ package dev.runode.mobile.features.model
 import dev.runode.mobile.connection.HostEvent
 import dev.runode.mobile.connection.LinkFailure
 import dev.runode.mobile.connection.LinkState
-import dev.runode.mobile.connection.MemoryDeviceKeyStore
-import dev.runode.mobile.connection.MemoryMachineStore
 import dev.runode.mobile.protocol.Agent
 import dev.runode.mobile.protocol.AgentKind
 import dev.runode.mobile.protocol.AgentState
@@ -323,6 +321,23 @@ class QuickReplyTests {
 
     private val link = FakeLink()
 
+    /** 连着的一台电脑的会话列表，[waiting] 上的 agent 在等回答。 */
+    private fun blockedModel(clock: TestTimeSource): SessionListModel {
+        val model = SessionListModel(machineRecord(), link, now = { clock.markNow() })
+        model.handle(HostEvent.Ready(1u))
+        model.handle(message(HostMsg.SessionList(listOf(info(waiting, AgentState.Blocked)))))
+        return model
+    }
+
+    /** 在 [waiting] 上按第一个快捷键，两秒后电脑回话说送到了。 */
+    private fun answer(model: SessionListModel, clock: TestTimeSource) {
+        link.clearSent()
+        model.quickReply(waiting).press(QuickKey.standard[0])
+        val req = assertIs<ClientMsg.SendKeys>(link.sent.first(), "the key was not sent").req
+        clock += 2.seconds
+        model.handle(message(HostMsg.Done(req)))
+    }
+
     /** 选提问里一项先重读屏幕，还是那一题（光标挪过了也算）才按读到的提问上要按的键，一次 `send_keys` 发完。 */
     @Test fun anOptionRereadsTheScreenBeforeAnswering() {
         val delivered = mutableListOf<SessionId>()
@@ -567,9 +582,7 @@ class QuickReplyTests {
     /** 列表上的快速回复：不用连上会话，送到后刷新这个会话的预览。 */
     @Test fun listRepliesRefreshThePreview() {
         val clock = TestTimeSource()
-        val model = SessionListModel(machineRecord(), link, now = { clock.markNow() })
-        model.handle(HostEvent.Ready(1u))
-        model.handle(message(HostMsg.SessionList(listOf(info(waiting, AgentState.Blocked)))))
+        val model = blockedModel(clock)
         model.handle(message(HostMsg.ScreenText(waiting, "x", false)))
         link.clearSent()
         val reply = model.quickReply(waiting)
@@ -586,28 +599,19 @@ class QuickReplyTests {
     /** 答完以后读到的还是所答的提问时不再认出来，提问换了才认新的；提问一直不换，读够次数后照旧认出来。 */
     @Test fun theAnsweredPromptDoesNotComeBackFromTheOldScreen() {
         val clock = TestTimeSource()
-        val model = SessionListModel(machineRecord(), link, now = { clock.markNow() })
-        model.handle(HostEvent.Ready(1u))
-        model.handle(message(HostMsg.SessionList(listOf(info(waiting, AgentState.Blocked)))))
+        val model = blockedModel(clock)
         val first = "────────\n Run the tests?\n ❯ 1. Yes\n   2. No\n\n"
         val second = "────────\n Push to main?\n ❯ 1. Yes\n   2. No\n\n"
-        fun answer() {
-            link.clearSent()
-            model.quickReply(waiting).press(QuickKey.standard[0])
-            val req = assertIs<ClientMsg.SendKeys>(link.sent.first(), "the key was not sent").req
-            clock += 2.seconds
-            model.handle(message(HostMsg.Done(req)))
-        }
         model.handle(message(HostMsg.ScreenText(waiting, first, false)))
         assertEquals(listOf("Run the tests?"), model.prompts[waiting]?.question)
-        answer()
+        answer(model, clock)
         assertNull(model.prompts[waiting])
         model.handle(message(HostMsg.ScreenText(waiting, first, false)))
         assertNull(model.prompts[waiting], "the agent has not redrawn yet")
         model.handle(message(HostMsg.ScreenText(waiting, second, false)))
         assertEquals(listOf("Push to main?"), model.prompts[waiting]?.question)
         // 按键没起作用、屏幕一直是那一幅：读够次数后提问回来。
-        answer()
+        answer(model, clock)
         repeat(SessionListModel.answeredRereads) {
             model.handle(message(HostMsg.ScreenText(waiting, second, false)))
             assertNull(model.prompts[waiting])
@@ -619,18 +623,12 @@ class QuickReplyTests {
     /** 答完以后屏幕上只有状态栏的秒数在走，提问还是那一个：不再认出来。 */
     @Test fun theAnsweredPromptDoesNotComeBackWhileOtherLinesChange() {
         val clock = TestTimeSource()
-        val model = SessionListModel(machineRecord(), link, now = { clock.markNow() })
-        model.handle(HostEvent.Ready(1u))
-        model.handle(message(HostMsg.SessionList(listOf(info(waiting, AgentState.Blocked)))))
+        val model = blockedModel(clock)
         val before = "────────\n Run the tests?\n ❯ 1. Yes\n   2. No\n\n 12s elapsed\n"
         val after = "────────\n Run the tests?\n ❯ 1. Yes\n   2. No\n\n 13s elapsed\n"
         model.handle(message(HostMsg.ScreenText(waiting, before, false)))
         assertEquals(listOf("Run the tests?"), model.prompts[waiting]?.question)
-        link.clearSent()
-        model.quickReply(waiting).press(QuickKey.standard[0])
-        val req = assertIs<ClientMsg.SendKeys>(link.sent.first(), "the key was not sent").req
-        clock += 2.seconds
-        model.handle(message(HostMsg.Done(req)))
+        answer(model, clock)
         model.handle(message(HostMsg.ScreenText(waiting, after, false)))
         assertNull(model.prompts[waiting], "only the status line changed")
     }
@@ -650,11 +648,7 @@ class QuickReplyTests {
         val moved = "────────\n Run the tests?\n │   1. Yes\n │ ❯ 2. No\n\n"
         model.handle(message(HostMsg.ScreenText(waiting, screen, false)))
         assertEquals(listOf("Run the tests?"), model.prompts[waiting]?.question)
-        link.clearSent()
-        model.quickReply(waiting).press(QuickKey.standard[0])
-        val req = assertIs<ClientMsg.SendKeys>(link.sent.first(), "the key was not sent").req
-        clock += 2.seconds
-        model.handle(message(HostMsg.Done(req)))
+        answer(model, clock)
         model.handle(message(HostMsg.ScreenText(waiting, moved, false)))
         assertNull(model.prompts[waiting], "only the marker moved")
         model.handle(message(HostMsg.Meta(waiting, since(2_000).meta, null)))
@@ -668,14 +662,8 @@ class NavigationTests {
 
     /** 从列表打开终端页：列表知道有没有电脑在显示它，据此决定一开始就适配手机还是跟随电脑。 */
     @Test fun terminalsKnowWhetherTheMachineShowsThem() = runTest {
-        val store = MemoryMachineStore()
         val machine = machineRecord()
-        store.upsert(machine)
-        val link = FakeLink()
-        val app = AppModel(
-            AppDependencies(store, MemoryDeviceKeyStore(), FakePairing { machine }, { link }, "测试手机"),
-        )
-        app.machineList.load()
+        val app = pairedApp(machine) { FakeLink() }
         app.path = listOf(Route.Machine(machine.id))
         val list = assertNotNull(app.sessionList(machine.id))
         list.handle(HostEvent.Ready(1u))

@@ -3,14 +3,11 @@
 
 #![cfg(windows)]
 
-use std::{
-    ffi::OsString,
-    os::windows::ffi::OsStrExt as _,
-    path::{Path, PathBuf},
-    process::Command,
-    ptr,
-};
+mod common;
 
+use std::{ffi::OsString, os::windows::ffi::OsStrExt as _, path::Path, process::Command, ptr};
+
+use common::scratch;
 use runode_paths::{Dirs, replace_file};
 use windows_sys::Win32::{
     Foundation::{ERROR_SUCCESS, LocalFree},
@@ -25,13 +22,6 @@ use windows_sys::Win32::{
 const EVERYONE: &str = "S-1-1-0";
 const SYSTEM: &str = "S-1-5-18";
 const ADMINISTRATORS: &str = "S-1-5-32-544";
-
-fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("runode-acl-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
 
 fn dirs(home: &Path) -> Dirs {
     let home = OsString::from(home);

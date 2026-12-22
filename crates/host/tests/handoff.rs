@@ -515,6 +515,17 @@ fn wait_counted(peer: &mut Peer, id: SessionId, at: u32) {
     peer.wait_screen(id, Some(10), |text| counted(text).last().is_some_and(|&n| n >= at));
 }
 
+/// `counting` 的会话数到几为止。
+const COUNT: u32 = 200;
+
+/// 连上 `socket` 的宿主开一个数到 `COUNT` 的会话，等它数起来。
+fn counting(dir: &Path, socket: &Path) -> (Peer, SessionId) {
+    let mut cli = Peer::hello(socket, false);
+    let id = cli.spawn(&counter(dir, "count.sh", COUNT, 1, "0.01", 0));
+    wait_counted(&mut cli, id, 10);
+    (cli, id)
+}
+
 /// 收到的连接被交接断开：断开前最后一条是 `Goodbye { Handoff }`。
 fn assert_handoff_goodbye(peer: &Peer) {
     let messages = peer.until_closed();
@@ -752,24 +763,20 @@ fn input_the_old_host_could_not_write_arrives_exactly_once() {
     }
 }
 
-/// 新宿主收下会话后、回 `HandoffReady` 之前死掉：旧宿主回滚，什么都不丢，之后照样能交接。
-#[test]
-fn a_successor_that_dies_before_it_is_ready_changes_nothing() {
-    let dir = temp_dir("dies");
+/// 新宿主收下会话后照 `mode` 死掉：会话接着数、一行不丢一行不重，之后照样能交接。
+fn a_dying_successor_changes_nothing(name: &str, mode: &str) {
+    let dir = temp_dir(name);
     let (_old, socket) = old_here(&dir);
-    let mut cli = Peer::hello(&socket, false);
-    let count = 200;
-    let id = cli.spawn(&counter(&dir, "count.sh", count, 1, "0.01", 0));
-    wait_counted(&mut cli, id, 10);
+    let (cli, id) = counting(&dir, &socket);
 
-    let mut fake = Role::start("fake", &dir, &[(FAKE, "die")]);
+    let mut fake = Role::start("fake", &dir, &[(FAKE, mode)]);
     assert_eq!(wait_file(&dir.join("fake.received")), "1");
     assert!(fake.wait().success());
     assert_handoff_goodbye(&cli);
 
     // 又接受连接了，会话接着数。
     let mut again = Peer::hello(&socket, false);
-    assert_counted(&mut again, id, count);
+    assert_counted(&mut again, id, COUNT);
     // 再交接一次照样成。
     drop(again);
     let (_successor, result) = take_over(&dir, &[]);
@@ -778,29 +785,17 @@ fn a_successor_that_dies_before_it_is_ready_changes_nothing() {
     new.wait_screen(id, Some(10), |text| text.contains("end"));
 }
 
+/// 新宿主收下会话后、回 `HandoffReady` 之前死掉：旧宿主回滚，什么都不丢，之后照样能交接。
+#[test]
+fn a_successor_that_dies_before_it_is_ready_changes_nothing() {
+    a_dying_successor_changes_nothing("dies", "die");
+}
+
 /// 新宿主收到 `Commit` 后没回 `HandoffDone` 就死了，收下的 master 也早关了：旧宿主用自己留着的那份
 /// 把会话接回来，shell 没收到 SIGHUP，数数的程序一行不丢一行不重地数完，之后照样能交接。
 #[test]
 fn a_successor_that_dies_after_the_commit_gives_the_sessions_back() {
-    let dir = temp_dir("diescommit");
-    let (_old, socket) = old_here(&dir);
-    let mut cli = Peer::hello(&socket, false);
-    let count = 200;
-    let id = cli.spawn(&counter(&dir, "count.sh", count, 1, "0.01", 0));
-    wait_counted(&mut cli, id, 10);
-
-    let mut fake = Role::start("fake", &dir, &[(FAKE, "die-after-commit")]);
-    assert_eq!(wait_file(&dir.join("fake.received")), "1");
-    assert!(fake.wait().success());
-    assert_handoff_goodbye(&cli);
-
-    let mut again = Peer::hello(&socket, false);
-    assert_counted(&mut again, id, count);
-    drop(again);
-    let (_successor, result) = take_over(&dir, &[]);
-    assert_eq!(result, "ok 1");
-    let (mut new, _) = hello_build(&socket);
-    new.wait_screen(id, Some(10), |text| text.contains("end"));
+    a_dying_successor_changes_nothing("diescommit", "die-after-commit");
 }
 
 /// 旧宿主收到 `HandoffReady` 后没发 `Commit` 就死了：新宿主当作它提交了，照样接手，会话接着能用。
@@ -842,10 +837,7 @@ fn a_stuck_or_giving_up_successor_is_rolled_back() {
     let dir = temp_dir("stuck");
     let (old, socket) = old_here(&dir);
     old.set_handoff_deadline(Duration::from_millis(500));
-    let mut cli = Peer::hello(&socket, false);
-    let count = 200;
-    let id = cli.spawn(&counter(&dir, "count.sh", count, 1, "0.01", 0));
-    wait_counted(&mut cli, id, 10);
+    let (cli, id) = counting(&dir, &socket);
 
     let mut fake = Role::start("fake", &dir, &[(FAKE, "hang")]);
     assert_eq!(wait_file(&dir.join("fake.received")), "1");
@@ -858,7 +850,7 @@ fn a_stuck_or_giving_up_successor_is_rolled_back() {
     assert!(fake.wait().success());
 
     let mut again = Peer::hello(&socket, false);
-    assert_counted(&mut again, id, count);
+    assert_counted(&mut again, id, COUNT);
 }
 
 /// 新宿主一个字节一个字节地慢慢回 `HandoffReady`：每个字节都按时到，合起来却过了期限，旧宿主照样
@@ -868,10 +860,7 @@ fn a_successor_sending_ready_slowly_is_rolled_back() {
     let dir = temp_dir("trickle");
     let (old, socket) = old_here(&dir);
     old.set_handoff_deadline(Duration::from_millis(500));
-    let mut cli = Peer::hello(&socket, false);
-    let count = 200;
-    let id = cli.spawn(&counter(&dir, "count.sh", count, 1, "0.01", 0));
-    wait_counted(&mut cli, id, 10);
+    let (cli, id) = counting(&dir, &socket);
 
     let mut fake = Role::start("fake", &dir, &[(FAKE, "trickle")]);
     assert_eq!(wait_file(&dir.join("fake.received")), "1");
@@ -880,7 +869,7 @@ fn a_successor_sending_ready_slowly_is_rolled_back() {
     assert_handoff_goodbye(&cli);
 
     let mut again = Peer::hello(&socket, false);
-    assert_counted(&mut again, id, count);
+    assert_counted(&mut again, id, COUNT);
 }
 
 /// 新宿主收到 `Commit` 后一个字节一个字节地慢慢回 `HandoffDone`，合起来过了等它的期限：旧宿主当它没确认，
@@ -889,10 +878,7 @@ fn a_successor_sending_ready_slowly_is_rolled_back() {
 fn a_successor_confirming_slowly_gives_the_sessions_back() {
     let dir = temp_dir("trickledone");
     let (_old, socket) = old_here(&dir);
-    let mut cli = Peer::hello(&socket, false);
-    let count = 200;
-    let id = cli.spawn(&counter(&dir, "count.sh", count, 1, "0.01", 0));
-    wait_counted(&mut cli, id, 10);
+    let (cli, id) = counting(&dir, &socket);
 
     let mut fake = Role::start("fake", &dir, &[(FAKE, "trickle-done")]);
     assert_eq!(wait_file(&dir.join("fake.received")), "1");
@@ -901,7 +887,7 @@ fn a_successor_confirming_slowly_gives_the_sessions_back() {
     assert_handoff_goodbye(&cli);
 
     let mut again = Peer::hello(&socket, false);
-    assert_counted(&mut again, id, count);
+    assert_counted(&mut again, id, COUNT);
 }
 
 /// 程序正在大量输出时交接：输出一行不丢、一行不重。程序一批一批地写满 PTY，交接完了测试才

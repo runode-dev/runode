@@ -17,11 +17,17 @@ import Testing
         try keys.save(StoredDeviceKey(kind: .software, data: P256.Signing.PrivateKey().rawRepresentation), for: machine.id)
     }
 
-    func connection() -> HostConnection {
+    /// `record` 不给时连 `machine`，`open` 不给时用 `supply` 里准备好的连接。
+    func connection(
+        record: MachineRecord? = nil, discovery: any HostDiscovery = NoDiscovery(),
+        policy: ReconnectPolicy = ReconnectPolicy(base: .milliseconds(10), maximum: .milliseconds(20)),
+        open: TransportOpener? = nil, tunnel: @escaping TunnelOpener = IrohDialer.open(node:fingerprint:secret:),
+        networkChange: @escaping @Sendable () async -> Void = awaitNetworkChange
+    ) -> HostConnection {
         HostConnection(
-            machine: machine, keyStore: keys, machines: store, discovery: NoDiscovery(),
-            identity: ClientIdentity(build: "ios-test", deviceName: "测试 iPhone"),
-            policy: ReconnectPolicy(base: .milliseconds(10), maximum: .milliseconds(20)), open: supply.opener)
+            machine: record ?? machine, keyStore: keys, machines: store, discovery: discovery,
+            identity: ClientIdentity(build: "ios-test", deviceName: "测试 iPhone"), policy: policy,
+            open: open ?? supply.opener, tunnel: tunnel, networkChange: networkChange)
     }
 
     /// 扮演宿主走完门禁和握手，返回 `Hello` 的内容。
@@ -43,42 +49,50 @@ import Testing
         return nil
     }
 
-    /// `keepAwake` 只发给在 `Welcome` 里说认得它的宿主：宿主对不认得的消息回不带编号的 `Error`，会被别的页面认错。
-    @Test(arguments: [false, true]) func keepAwakeOnlyGoesToHostsThatKnowIt(_ knows: Bool) async throws {
+    /// 连好的一条连接和扮演宿主的一方，`hello` 是宿主收到的 `Hello`。
+    struct Connected {
+        let link: HostConnection
+        let transport: FakeTransport
+        var host: FakeHost
+        var events: AsyncStream<HostEvent>.Iterator
+        let hello: [String: Any]
+        let generation: UInt64
+    }
+
+    /// 建一条连接，扮演宿主放它进来，等到 `ready`。
+    func connected(welcome: String = FakeHost.welcome) async throws -> Connected {
         let transport = FakeTransport()
         supply.add(transport)
         let link = connection()
         var events = await link.events().makeAsyncIterator()
         await link.start()
         var host = FakeHost(transport)
-        let welcome =
-            knows ? FakeHost.welcome.replacingOccurrences(of: "}", with: #","keep_awake":true}"#) : FakeHost.welcome
-        _ = try await admit(&host, welcome: welcome)
-        _ = try #require(await waitReady(&events))
-        link.send(.keepAwake)
-        link.send(.listSessions)
-        let first = try await host.readControl()?["type"] as? String
+        let hello = try await admit(&host, welcome: welcome)
+        let generation = try #require(await waitReady(&events))
+        return Connected(link: link, transport: transport, host: host, events: events, hello: hello, generation: generation)
+    }
+
+    /// `keepAwake` 只发给在 `Welcome` 里说认得它的宿主：宿主对不认得的消息回不带编号的 `Error`，会被别的页面认错。
+    @Test(arguments: [false, true]) func keepAwakeOnlyGoesToHostsThatKnowIt(_ knows: Bool) async throws {
+        var c = try await connected(
+            welcome: knows
+                ? FakeHost.welcome.replacingOccurrences(of: "}", with: #","keep_awake":true}"#) : FakeHost.welcome)
+        c.link.send(.keepAwake)
+        c.link.send(.listSessions)
+        let first = try await c.host.readControl()?["type"] as? String
         #expect(first == (knows ? "keep_awake" : "list_sessions"))
-        await link.stop()
+        await c.link.stop()
     }
 
     /// `findCommands` 也只发给在 `Welcome` 里说认得它的宿主。
     @Test(arguments: [false, true]) func findCommandsOnlyGoesToHostsThatKnowIt(_ knows: Bool) async throws {
-        let transport = FakeTransport()
-        supply.add(transport)
-        let link = connection()
-        var events = await link.events().makeAsyncIterator()
-        await link.start()
-        var host = FakeHost(transport)
-        let welcome =
-            knows ? FakeHost.welcome.replacingOccurrences(of: "}", with: #","shells":true}"#) : FakeHost.welcome
-        _ = try await admit(&host, welcome: welcome)
-        _ = try #require(await waitReady(&events))
-        link.send(.findCommands(req: 1, path: nil, programs: ["claude"]))
-        link.send(.listSessions)
-        let first = try await host.readControl()?["type"] as? String
+        var c = try await connected(
+            welcome: knows ? FakeHost.welcome.replacingOccurrences(of: "}", with: #","shells":true}"#) : FakeHost.welcome)
+        c.link.send(.findCommands(req: 1, path: nil, programs: ["claude"]))
+        c.link.send(.listSessions)
+        let first = try await c.host.readControl()?["type"] as? String
         #expect(first == (knows ? "find_commands" : "list_sessions"))
-        await link.stop()
+        await c.link.stop()
     }
 
     /// `pastePath` 也只发给在 `Welcome` 里说认得它的宿主，认不认得也同步报给界面。
@@ -128,36 +142,29 @@ import Testing
         var renamed = machine
         renamed.name = "改过名"
         await store.upsert(renamed)
-        let transport = FakeTransport()
-        supply.add(transport)
-        let link = connection()
-        var events = await link.events().makeAsyncIterator()
-        await link.start()
-        var host = FakeHost(transport)
-        let hello = try await admit(&host)
-        #expect(hello["type"] as? String == "hello")
-        #expect(hello["client"] as? String == "mobile")
-        #expect(hello["device"] as? String == "测试 iPhone")
-        #expect((hello["caps"] as? [String: Bool]) == ["snapshot": false, "vt_replay": true, "shell_report": true])
-        let generation = try #require(await waitReady(&events))
+        var c = try await connected()
+        #expect(c.hello["type"] as? String == "hello")
+        #expect(c.hello["client"] as? String == "mobile")
+        #expect(c.hello["device"] as? String == "测试 iPhone")
+        #expect((c.hello["caps"] as? [String: Bool]) == ["snapshot": false, "vt_replay": true, "shell_report": true])
 
-        link.send(.listSessions)
-        #expect(try await host.readControl()?["type"] as? String == "list_sessions")
+        c.link.send(.listSessions)
+        #expect(try await c.host.readControl()?["type"] as? String == "list_sessions")
         // 旧连接的输入丢掉，当前的照常写出。
-        link.sendInput(Data("stale".utf8), channel: 1, generation: generation + 1)
-        link.sendInput(Data("ls\r".utf8), channel: 1, generation: generation)
-        let input = try #require(try await host.readFrame())
+        c.link.sendInput(Data("stale".utf8), channel: 1, generation: c.generation + 1)
+        c.link.sendInput(Data("ls\r".utf8), channel: 1, generation: c.generation)
+        let input = try #require(try await c.host.readFrame())
         #expect(input.kind == .input)
         #expect(input.payload == Data("ls\r".utf8))
 
-        host.send(json: #"{"type":"bell","id":"0123456789abcdef0011223344556677"}"#)
-        host.send(frame: Frame(kind: .output, channel: 3, payload: Data("hi".utf8)))
+        c.host.send(json: #"{"type":"bell","id":"0123456789abcdef0011223344556677"}"#)
+        c.host.send(frame: Frame(kind: .output, channel: 3, payload: Data("hi".utf8)))
         var sawBell = false
-        while let event = await events.next() {
+        while let event = await c.events.next() {
             if case .message(.bell) = event { sawBell = true }
             if case .frame(let frame, let frameGeneration) = event {
                 #expect(frame.payload == Data("hi".utf8))
-                #expect(frameGeneration == generation)
+                #expect(frameGeneration == c.generation)
                 break
             }
         }
@@ -165,7 +172,7 @@ import Testing
         // 记下实际连上的地址。
         #expect(await store.all().first?.lastAddress == "192.168.1.20")
         #expect(await store.all().first?.name == "改过名")
-        await link.stop()
+        await c.link.stop()
     }
 
     @Test func helloCarriesTheRenamedDevice() async throws {
@@ -211,10 +218,8 @@ import Testing
         let tunnelled = FakeTransport(remoteAddress: nil)
         let dialed = Mutex<[String]>([])
         let secrets = Mutex<[Data]>([])
-        let link = HostConnection(
-            machine: remote, keyStore: keys, machines: store, discovery: NoDiscovery(),
-            identity: ClientIdentity(build: "ios-test", deviceName: "测试 iPhone"),
-            policy: ReconnectPolicy(base: .milliseconds(10), maximum: .milliseconds(20)), open: supply.opener,
+        let link = connection(
+            record: remote,
             tunnel: { node, _, secret in
                 dialed.withLock { $0.append(node) }
                 secrets.withLock { $0.append(secret) }
@@ -231,22 +236,15 @@ import Testing
     }
 
     @Test func reconnectsAfterTheHostGoesAway() async throws {
-        let first = FakeTransport()
+        var c = try await connected()
         let second = FakeTransport()
-        supply.add(first)
         supply.add(second)
-        let link = connection()
-        var events = await link.events().makeAsyncIterator()
-        await link.start()
-        var host = FakeHost(first)
-        _ = try await admit(&host)
-        let generation = try #require(await waitReady(&events))
-        first.close()
+        c.transport.close()
         var host2 = FakeHost(second)
         _ = try await admit(&host2)
-        let next = try #require(await waitReady(&events))
-        #expect(next == generation + 1)
-        await link.stop()
+        let next = try #require(await waitReady(&c.events))
+        #expect(next == c.generation + 1)
+        await c.link.stop()
     }
 
     /// `unknown_device`（电脑上撤销了这台设备）不自动重连：不换下一个地址、不按退避重试，App 回到前台
@@ -333,11 +331,9 @@ import Testing
     /// 电脑离线（连不上）时不按退避一遍遍试：等它在局域网里重新公布服务，公布了马上连。
     @Test func anOfflineHostIsNotPolledUntilItReappears() async throws {
         let discovery = SignalDiscovery()
-        let link = HostConnection(
-            machine: machine, keyStore: keys, machines: store, discovery: discovery,
-            identity: ClientIdentity(build: "ios-test", deviceName: "测试 iPhone"),
-            policy: ReconnectPolicy(base: .milliseconds(10), maximum: .milliseconds(20), offlineRetry: .seconds(30)),
-            open: supply.opener)
+        let link = connection(
+            discovery: discovery,
+            policy: ReconnectPolicy(base: .milliseconds(10), maximum: .milliseconds(20), offlineRetry: .seconds(30)))
         var events = await link.events().makeAsyncIterator()
         await link.start()
         // 没有准备连接，连不上：进入等待，下次兜底的重试在很久以后。
@@ -370,13 +366,11 @@ import Testing
                 .address("192.168.1.30", port: 7290)
             }
         }
-        let link = HostConnection(
-            machine: machine, keyStore: keys, machines: store, discovery: Published(),
-            identity: ClientIdentity(build: "ios-test", deviceName: "测试 iPhone"),
+        let link = connection(
+            discovery: Published(),
             policy: ReconnectPolicy(
                 base: .milliseconds(10), maximum: .milliseconds(20), idleMaximum: .milliseconds(800),
-                offlineRetry: .seconds(30)),
-            open: supply.opener)
+                offlineRetry: .seconds(30)))
         var events = await link.events().makeAsyncIterator()
         await link.start()
         while let event = await events.next() {
@@ -401,11 +395,9 @@ import Testing
     /// 经记着的地址连的电脑离线（没有 Bonjour 可等）：本机网络恢复或变化时马上再试，不等兜底的重试。
     @Test func anOfflineHostIsRetriedWhenTheNetworkChanges() async throws {
         let network = NetworkSignal()
-        let link = HostConnection(
-            machine: machine, keyStore: keys, machines: store, discovery: NoDiscovery(),
-            identity: ClientIdentity(build: "ios-test", deviceName: "测试 iPhone"),
+        let link = connection(
             policy: ReconnectPolicy(base: .milliseconds(10), maximum: .milliseconds(20), offlineRetry: .seconds(30)),
-            open: supply.opener, networkChange: { await network.wait() })
+            networkChange: { await network.wait() })
         var events = await link.events().makeAsyncIterator()
         await link.start()
         while let event = await events.next() {
@@ -431,11 +423,9 @@ import Testing
     /// 网络接连变化（换接口、连 VPN）时也守着退避：离上次失败不到退避的时长不再试，到了才试。
     @Test func networkChangesDoNotBypassTheBackoff() async throws {
         let network = NetworkSignal()
-        let link = HostConnection(
-            machine: machine, keyStore: keys, machines: store, discovery: NoDiscovery(),
-            identity: ClientIdentity(build: "ios-test", deviceName: "测试 iPhone"),
+        let link = connection(
             policy: ReconnectPolicy(base: .milliseconds(600), maximum: .milliseconds(600), offlineRetry: .seconds(30)),
-            open: supply.opener, networkChange: { await network.wait() })
+            networkChange: { await network.wait() })
         var events = await link.events().makeAsyncIterator()
         await link.start()
         while let event = await events.next() {
@@ -464,14 +454,10 @@ import Testing
         let transport = FakeTransport()
         // 第一个地址打不开（没有准备连接），第二个连上。
         let opener = supply.opener
-        let flaky = HostConnection(
-            machine: machine, keyStore: keys, machines: store, discovery: NoDiscovery(),
-            identity: ClientIdentity(build: "ios-test", deviceName: "测试 iPhone"),
-            policy: ReconnectPolicy(base: .milliseconds(10), maximum: .milliseconds(20)),
-            open: { target, fingerprint in
-                if target.label == "192.168.1.20" { throw LinkFailure.connectionFailed("refused") }
-                return try await opener(target, fingerprint)
-            })
+        let flaky = connection(open: { target, fingerprint in
+            if target.label == "192.168.1.20" { throw LinkFailure.connectionFailed("refused") }
+            return try await opener(target, fingerprint)
+        })
         supply.add(transport)
         var events = await flaky.events().makeAsyncIterator()
         await flaky.start()
@@ -490,10 +476,7 @@ import Testing
                 return nil
             }
         }
-        let link = HostConnection(
-            machine: machine, keyStore: keys, machines: store, discovery: SlowDiscovery(),
-            identity: ClientIdentity(build: "ios-test", deviceName: "测试 iPhone"),
-            policy: ReconnectPolicy(base: .milliseconds(10), maximum: .milliseconds(20)), open: supply.opener)
+        let link = connection(discovery: SlowDiscovery())
         let transport = FakeTransport()
         supply.add(transport)
         var events = await link.events().makeAsyncIterator()
@@ -508,23 +491,16 @@ import Testing
 
     /// 一次读到的帧里，同一通道上连着的输出拼成一帧交出去；控制消息和别的通道把它隔开，先后不变。
     @Test func mergesConsecutiveOutputFrames() async throws {
-        let link = connection()
-        let transport = FakeTransport()
-        supply.add(transport)
-        var events = await link.events().makeAsyncIterator()
-        await link.start()
-        var host = FakeHost(transport)
-        _ = try await admit(&host)
-        #expect(await waitReady(&events) != nil)
+        var c = try await connected()
         func output(_ channel: UInt32, _ text: String) throws -> Data {
             try Frame(kind: .output, channel: channel, payload: Data(text.utf8)).encoded()
         }
         let bell = try Frame(
             kind: .control, channel: 0, payload: Data(#"{"type":"bell","id":"0123456789abcdef0011223344556677"}"#.utf8)
         ).encoded()
-        transport.inbound.push(try output(1, "ab") + output(1, "cd") + bell + output(1, "ef") + output(2, "gh"))
+        c.transport.inbound.push(try output(1, "ab") + output(1, "cd") + bell + output(1, "ef") + output(2, "gh"))
         var seen: [String] = []
-        while seen.count < 4, let event = await events.next() {
+        while seen.count < 4, let event = await c.events.next() {
             switch event {
             case .frame(let frame, _): seen.append("\(frame.channel):\(String(decoding: frame.payload, as: UTF8.self))")
             case .message(.bell): seen.append("bell")
@@ -532,30 +508,23 @@ import Testing
             }
         }
         #expect(seen == ["1:abcd", "bell", "1:ef", "2:gh"])
-        await link.stop()
+        await c.link.stop()
     }
 
     /// 订阅者不取输出、积压过了上限时不再往下读，积压留在网络和宿主那边；取走以后接着读，一帧不丢。
     @Test func stopsReadingWhileASubscriberFallsBehind() async throws {
-        let link = connection()
-        let transport = FakeTransport()
-        supply.add(transport)
-        var events = await link.events().makeAsyncIterator()
-        await link.start()
-        var host = FakeHost(transport)
-        _ = try await admit(&host)
-        #expect(await waitReady(&events) != nil)
+        var c = try await connected()
         let chunk = try Frame(kind: .output, channel: 1, payload: Data(count: 64 << 10)).encoded()
-        for _ in 0..<16 { transport.inbound.push(chunk) }
+        for _ in 0..<16 { c.transport.inbound.push(chunk) }
         try await Task.sleep(for: .milliseconds(200))
-        #expect(transport.inbound.pending > 8)
+        #expect(c.transport.inbound.pending > 8)
         var frames = 0
-        while frames < 16, let event = await events.next() {
+        while frames < 16, let event = await c.events.next() {
             if case .frame = event { frames += 1 }
         }
         #expect(frames == 16)
-        #expect(transport.inbound.pending == 0)
-        await link.stop()
+        #expect(c.transport.inbound.pending == 0)
+        await c.link.stop()
     }
 
     @Test func missingKeyIsFatal() async throws {
@@ -584,12 +553,9 @@ import Testing
 
     /// 不在看的电脑连不上时退避到 `idleMaximum`；变回在看时不等这么久，马上重试。
     @Test func focusingAnIdleMachineRetriesAtOnce() async throws {
-        let link = HostConnection(
-            machine: machine, keyStore: keys, machines: store, discovery: NoDiscovery(),
-            identity: ClientIdentity(build: "ios-test", deviceName: "测试 iPhone"),
+        let link = connection(
             // 第一次失败就等 5 秒，比 `maximum` 长得多，测试不用等它一档档涨上去。
-            policy: ReconnectPolicy(base: .seconds(5), maximum: .milliseconds(20), idleMaximum: .seconds(30)),
-            open: supply.opener)
+            policy: ReconnectPolicy(base: .seconds(5), maximum: .milliseconds(20), idleMaximum: .seconds(30)))
         link.setFocused(false)
         var events = await link.events().makeAsyncIterator()
         await link.start()

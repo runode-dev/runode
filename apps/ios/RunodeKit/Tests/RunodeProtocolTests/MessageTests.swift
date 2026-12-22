@@ -5,14 +5,7 @@ import Testing
 
 /// 宿主（Rust）序列化出来的各条消息样例，按名字存着 JSON，由 `runode_protocol` 的测试 `message_fixture` 生成。
 enum RustSamples {
-    static let url: URL = URL(filePath: #filePath)
-        .deletingLastPathComponent()  // RunodeProtocolTests
-        .deletingLastPathComponent()  // Tests
-        .deletingLastPathComponent()  // RunodeKit
-        .deletingLastPathComponent()  // ios
-        .deletingLastPathComponent()  // apps
-        .deletingLastPathComponent()  // 仓库根
-        .appending(path: "crates/protocol/tests/fixtures/messages.json")
+    static let url = repository.appending(path: "crates/protocol/tests/fixtures/messages.json")
 
     /// 每条样例重新编成的 JSON，按名字。
     static let messages: [String: Data] = {

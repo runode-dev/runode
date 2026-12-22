@@ -74,13 +74,12 @@ pub(crate) fn fingerprint(cert_der: &[u8]) -> [u8; FINGERPRINT_LEN] {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::temp_dirs;
 
     /// 只有旧证书、补写私钥后写证书失败：旧证书已经删了，下次重新生成一对，不拿旧证书配新私钥。
     #[test]
     fn a_failed_certificate_write_does_not_leave_a_mismatched_pair() {
-        let root = std::env::temp_dir().join(format!("rra-identity-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        let dirs = Dirs::from_vars(|_| Some(root.clone().into()));
+        let (_root, dirs) = temp_dirs("rra-identity");
         dirs.create_remote_access_dir().unwrap();
         let cert_path = dirs.remote_access_cert_file().unwrap();
         let key_path = dirs.remote_access_key_file().unwrap();
@@ -97,6 +96,5 @@ mod tests {
         assert_ne!(identity.cert.as_ref(), stale.as_slice());
         assert_eq!(read_optional(&cert_path).unwrap().as_deref(), Some(identity.cert.as_ref()));
         assert_ne!(read_optional(&key_path).unwrap().as_deref(), Some(b"new key".as_slice()));
-        let _ = std::fs::remove_dir_all(&root);
     }
 }

@@ -54,10 +54,10 @@ impl FakeHost {
     /// 起一个假宿主，`script` 对收到的每条控制消息和每段输入给出要回的消息；对 `Hello` 什么都不回时
     /// 由假宿主回 `welcome(false)`。
     pub fn start_with_input(name: &str, script: impl FnMut(&Received) -> Vec<HostMsg> + Send + 'static) -> Self {
-        let dir = std::env::temp_dir().join(format!("rnc-{}-{name}", std::process::id()));
+        let socket = socket_path(name);
+        let dir = socket.parent().unwrap().to_path_buf();
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let socket = dir.join("host.sock");
         let listener = UnixListener::bind(&socket).unwrap();
         let (tx, received) = mpsc::channel();
         let script = Arc::new(Mutex::new(script));
@@ -83,6 +83,11 @@ impl FakeHost {
         }
         all
     }
+}
+
+/// 名叫 `name` 的假宿主听的 socket；路径只由名字定，宿主起来之前就能用。
+pub fn socket_path(name: &str) -> std::path::PathBuf {
+    std::env::temp_dir().join(format!("rnc-{}-{name}", std::process::id())).join("host.sock")
 }
 
 /// 一条连接从头到尾：收到的交给 `script`，它不回 `Hello` 时替它回。

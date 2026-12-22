@@ -1,6 +1,27 @@
+use std::path::Path;
+
 use runode_protocol::todo::{BLOCKED_GIVE_UP, holds_schedule};
 
 use super::*;
+
+/// 一个空的临时目录和一个没打开看板的宿主。
+fn scratch(name: &str) -> (PathBuf, Host) {
+    let dir = std::env::temp_dir().join(format!("rnh-unit-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    (dir, Host::new(runode_protocol::BuildId("test".into())))
+}
+
+/// 看板的库在空的临时目录里的宿主，不起定时的线程。
+fn board(name: &str) -> (PathBuf, Host) {
+    let (dir, host) = scratch(name);
+    host.shared.todos.lock().path = Some(dir.join("todos.db"));
+    (dir, host)
+}
+
+fn spec(dir: &Path) -> TodoSpec {
+    TodoSpec { title: "t".into(), dir: dir.into(), agent: "claude".into(), ..TodoSpec::default() }
+}
 
 #[test]
 fn a_todo_is_claimed_by_one_at_a_time() {
@@ -30,21 +51,12 @@ fn launches_are_counted_only_while_serving() {
 /// 标完成、取消完成也要占住任务：清工作树的、正在开始的占着时回一句让前端再试，不改库。
 #[test]
 fn marking_done_waits_for_a_claimed_todo() {
-    let dir = std::env::temp_dir().join(format!("rnh-unit-{}-todo-claim", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    let host = Host::new(runode_protocol::BuildId("test".into()));
+    let (dir, host) = scratch("todo-claim");
     host.serve_todos(dir.join("todos.db"));
-    let spec = TodoSpec {
-        title: "t".into(),
-        prompt: String::new(),
-        dir,
-        agent: "claude".into(),
-        worktree: false,
-        ..TodoSpec::default()
-    };
     let shared = &host.shared;
-    let HostMsg::TodoAdded { id, .. } = shared.add_todo(1, &spec).unwrap() else { panic!("expected the new todo") };
+    let HostMsg::TodoAdded { id, .. } = shared.add_todo(1, &spec(&dir)).unwrap() else {
+        panic!("expected the new todo")
+    };
     let done = |shared: &Shared| shared.todos.with_db(|db| db.todo_by_id(&id)).unwrap().unwrap().done_at;
 
     let claim = shared.todos.claim(&id).unwrap();
@@ -59,21 +71,11 @@ fn marking_done_waits_for_a_claimed_todo() {
 /// 看板变了的那一刻任务还占没占着。
 #[test]
 fn a_todo_marked_done_is_free_when_the_scheduler_wakes() {
-    let dir = std::env::temp_dir().join(format!("rnh-unit-{}-todo-wake", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    let host = Host::new(runode_protocol::BuildId("test".into()));
-    host.shared.todos.lock().path = Some(dir.join("todos.db"));
-    let spec = TodoSpec {
-        title: "t".into(),
-        prompt: String::new(),
-        dir,
-        agent: "claude".into(),
-        worktree: false,
-        ..TodoSpec::default()
-    };
+    let (dir, host) = board("todo-wake");
     let shared = &host.shared;
-    let HostMsg::TodoAdded { id, .. } = shared.add_todo(1, &spec).unwrap() else { panic!("expected the new todo") };
+    let HostMsg::TodoAdded { id, .. } = shared.add_todo(1, &spec(&dir)).unwrap() else {
+        panic!("expected the new todo")
+    };
 
     let todos = shared.todos.clone();
     let seen = todos.generation();
@@ -97,10 +99,7 @@ fn a_todo_marked_done_is_free_when_the_scheduler_wakes() {
 fn a_board_changed_by_another_process_is_announced() {
     use runode_protocol::{Caps, ClientKind, ClientMsg, Frame, FrameKind, PROTOCOL_VERSION, read_frame, write_frame};
 
-    let dir = std::env::temp_dir().join(format!("rnh-unit-{}-todo-elsewhere", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    let host = Host::new(runode_protocol::BuildId("test".into()));
+    let (dir, host) = scratch("todo-elsewhere");
     host.serve_todos(dir.join("todos.db"));
 
     let mut stream = host.connect_pair().unwrap();
@@ -130,15 +129,7 @@ fn a_board_changed_by_another_process_is_announced() {
     send(&ClientMsg::ListTodos { req: 1 });
     while frames.recv_timeout(wait).unwrap() == HostMsg::TodosChanged {}
 
-    let spec = TodoSpec {
-        title: "t".into(),
-        prompt: String::new(),
-        dir: dir.clone(),
-        agent: "claude".into(),
-        worktree: false,
-        ..TodoSpec::default()
-    };
-    Store::open(&dir.join("todos.db")).unwrap().add_todo(&spec, unix_now(), None).unwrap();
+    Store::open(&dir.join("todos.db")).unwrap().add_todo(&spec(&dir), unix_now(), None).unwrap();
     // 叫醒定时的线程，不等它睡满；没叫醒就接着叫。
     let deadline = Instant::now() + wait;
     loop {
@@ -155,12 +146,8 @@ fn a_board_changed_by_another_process_is_announced() {
 /// 要再干一轮活。
 #[test]
 fn auto_done_waits_for_the_agent_to_have_worked() {
-    let dir = std::env::temp_dir().join(format!("rnh-unit-{}-todo-auto-done", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    let host = Host::new(runode_protocol::BuildId("test".into()));
-    host.shared.todos.lock().path = Some(dir.join("todos.db"));
-    let spec = TodoSpec { title: "t".into(), dir, agent: "claude".into(), auto_done: true, ..TodoSpec::default() };
+    let (dir, host) = board("todo-auto-done");
+    let spec = TodoSpec { auto_done: true, ..spec(&dir) };
     let shared = &host.shared;
     let HostMsg::TodoAdded { id, .. } = shared.add_todo(1, &spec).unwrap() else { panic!("expected the new todo") };
     let session = SessionId(41);
@@ -197,12 +184,8 @@ fn auto_done_waits_for_the_agent_to_have_worked() {
 /// 报结局：记下结局和截过的结果，按编号也认；读不懂的结局不收。报了没做成的任务不再自动完成。
 #[test]
 fn a_report_records_the_outcome_and_a_failure_stops_auto_done() {
-    let dir = std::env::temp_dir().join(format!("rnh-unit-{}-todo-report", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    let host = Host::new(runode_protocol::BuildId("test".into()));
-    host.shared.todos.lock().path = Some(dir.join("todos.db"));
-    let spec = TodoSpec { title: "t".into(), dir, agent: "claude".into(), auto_done: true, ..TodoSpec::default() };
+    let (dir, host) = board("todo-report");
+    let spec = TodoSpec { auto_done: true, ..spec(&dir) };
     let shared = &host.shared;
     let HostMsg::TodoAdded { id, .. } = shared.add_todo(1, &spec).unwrap() else { panic!("expected the new todo") };
     let read = |shared: &Shared| shared.todos.with_db(|db| db.todo_by_id(&id)).unwrap().unwrap();
@@ -236,11 +219,7 @@ fn a_report_records_the_outcome_and_a_failure_stops_auto_done() {
 /// 做完了停在 shell 上等人看的不动。
 #[test]
 fn stuck_todos_are_failed_and_their_terminals_ended() {
-    let dir = std::env::temp_dir().join(format!("rnh-unit-{}-todo-stuck", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    let host = Host::new(runode_protocol::BuildId("test".into()));
-    host.shared.todos.lock().path = Some(dir.join("todos.db"));
+    let (dir, host) = board("todo-stuck");
     let shared = &host.shared;
     let add = |title: &str, time_limit, auto_done| {
         let spec = TodoSpec {
@@ -307,11 +286,7 @@ fn stuck_todos_are_failed_and_their_terminals_ended() {
 #[cfg(unix)]
 #[test]
 fn todos_whose_agent_fails_to_start_are_failed() {
-    let dir = std::env::temp_dir().join(format!("rnh-unit-{}-todo-start-fails", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    let host = Host::new(runode_protocol::BuildId("test".into()));
-    host.shared.todos.lock().path = Some(dir.join("todos.db"));
+    let (dir, host) = board("todo-start-fails");
     let shared = &host.shared;
     let add = |agent: &str| {
         let spec = TodoSpec { title: agent.into(), dir: dir.clone(), agent: agent.into(), ..TodoSpec::default() };
@@ -373,11 +348,7 @@ fn todos_whose_agent_fails_to_start_are_failed() {
 /// 排着队的任务按先后、在并发上限内开始；等的任务没做完时等着，没做成时一起记成没做成。
 #[test]
 fn queued_todos_start_within_the_limit_after_their_dependencies() {
-    let dir = std::env::temp_dir().join(format!("rnh-unit-{}-todo-queue", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    let host = Host::new(runode_protocol::BuildId("test".into()));
-    host.shared.todos.lock().path = Some(dir.join("todos.db"));
+    let (dir, host) = board("todo-queue");
     let shared = &host.shared;
     let add = |title: &str| {
         let spec = TodoSpec { title: title.into(), dir: dir.clone(), agent: "true".into(), ..TodoSpec::default() };
@@ -416,14 +387,10 @@ fn queued_todos_start_within_the_limit_after_their_dependencies() {
 /// 已不能改看板时手动触发不消费定时、不起命令：`Host::wait_for_schedule_runs` 拿到 `firing` 以后不再有新起的命令。
 #[test]
 fn firing_by_hand_while_stopping_starts_nothing() {
-    let dir = std::env::temp_dir().join(format!("rnh-unit-{}-todo-fire-stopping", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    let host = Host::new(runode_protocol::BuildId("test".into()));
-    host.shared.todos.lock().path = Some(dir.join("todos.db"));
+    let (dir, host) = board("todo-fire-stopping");
     let shared = &host.shared;
     shared.peers().phase = Phase::Stopping(Stopped::Shutdown);
-    let spec = TodoSpec { title: "t".into(), dir: dir.clone(), agent: "claude".into(), ..TodoSpec::default() };
+    let spec = spec(&dir);
     let when = runode_protocol::todo::When::Every { minutes: 60 };
     let add =
         |run: Option<&str>| shared.todos.with_db(|db| db.add_schedule(&spec, &when, run, None, unix_now())).unwrap();
@@ -443,14 +410,11 @@ fn firing_by_hand_while_stopping_starts_nothing() {
 /// 排着队没开始成的任务留在队里，隔一阵再试，试满次数记成没做成、不再挡着定时；不再排队的不再试。
 #[test]
 fn failed_starts_are_retried_then_failed() {
-    let dir = std::env::temp_dir().join(format!("rnh-unit-{}-todo-retry", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let (dir, host) = board("todo-retry");
     let work = dir.join("work");
-    std::fs::create_dir_all(&work).unwrap();
-    let host = Host::new(runode_protocol::BuildId("test".into()));
-    host.shared.todos.lock().path = Some(dir.join("todos.db"));
+    std::fs::create_dir(&work).unwrap();
     let shared = &host.shared;
-    let spec = TodoSpec { title: "t".into(), dir: work.clone(), agent: "claude".into(), ..TodoSpec::default() };
+    let spec = spec(&work);
     let HostMsg::TodoAdded { id, .. } = shared.add_todo(1, &spec).unwrap() else { panic!("no todo") };
     let HostMsg::TodoAdded { id: started, .. } = shared.add_todo(2, &spec).unwrap() else { panic!("no todo") };
     shared.todos.with_db(|db| db.set_started(&started, unix_now(), SessionId(43), None, true)).unwrap();

@@ -140,6 +140,24 @@ struct GatedPairing: Pairing {
     }
 }
 
+/// 配对过 `machines`、已经读进来的 App，每台的连接由 `makeLink` 给。
+@MainActor
+func pairedApp(
+    _ machines: [MachineRecord],
+    recents: DefaultsStore<RecentTerminal> = DefaultsStore("recentTerminal", defaults: .temporary()),
+    themes: DefaultsStore<AppTheme> = DefaultsStore("theme", defaults: .temporary()),
+    makeLink: @escaping @MainActor (MachineRecord) -> any HostLink
+) async -> AppModel {
+    let paired = machines.last!
+    let app = AppModel(
+        dependencies: AppDependencies(
+            store: MemoryMachineStore(machines), keyStore: MemoryDeviceKeyStore(),
+            pairing: FakePairing { _ in paired }, makeLink: makeLink, deviceName: "测试 iPhone", recents: recents,
+            themes: themes))
+    await app.machineList.load()
+    return app
+}
+
 let sessionA = SessionId("0123456789abcdef0011223344556677")!
 let sessionB = SessionId("ffffffffffffffff0000000000000000")!
 let sessionC = SessionId("cccccccccccccccc0000000000000000")!
