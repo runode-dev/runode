@@ -576,8 +576,10 @@ impl GitPanel {
             .items_center()
             .gap(px(6.))
             .when(ri > 0, |title| title.border_t_1().border_color(cx.theme().border))
-            .when(active, |title| title.bg(cx.theme().mix(0.04)))
-            .hover(|title| title.bg(cx.theme().accent))
+            .map(|title| match active {
+                true => title.bg(cx.theme().surface_selected.opacity(0.6)),
+                false => title.hover(|title| title.bg(cx.theme().surface_hover)),
+            })
             .text_color(fg_hsla)
             // 菜单开着时不弹路径提示：点了行上的「更多」，鼠标还停在这一行上，提示会盖住菜单的头几项。
             .when(self.menu().is_none(), |title| {
@@ -645,7 +647,7 @@ impl GitPanel {
         let spinning = busy.is_some_and(Busy::is_remote);
         let busy = busy.is_some();
         let fg_hsla = cx.theme().foreground;
-        let hover_bg = cx.theme().mix(0.08);
+        let hover_bg = cx.theme().surface_hover;
         let name = branch_name(info);
         let root = repo.root.clone();
         let branch = div()

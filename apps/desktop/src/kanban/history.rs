@@ -4,6 +4,7 @@
 use crate::ui::{
     a11y::Press,
     button::{Button, ButtonSize, ButtonVariant},
+    font_size::scaled,
     scrollbar::scrollbar,
     segmented::Segmented,
     theme::ActiveTheme as _,
@@ -205,7 +206,7 @@ impl Kanban {
             HistoryTab::Todos => self.render_done_todos(data, title, cx),
             HistoryTab::Runs => self.render_runs(cx),
         };
-        div().size_full().flex().flex_col().gap(px(8.)).children(tabs).child(body)
+        div().size_full().max_w(scaled(880.)).mx_auto().flex().flex_col().gap(px(8.)).children(tabs).child(body)
     }
 
     /// 完成了的任务一行一张，完成得晚的在前，翻到底下再要下一页。

@@ -58,6 +58,10 @@ pub struct Theme {
     pub subtle_foreground: Hsla,
     /// 非终端的卡片（右侧面板、看板列、设置卡）的底色。
     pub surface: Hsla,
+    /// `surface` 上的行悬停时的底色：深色主题里要比 `accent` 深一档才看得出。
+    pub surface_hover: Hsla,
+    /// `surface` 上选中的行的底色，比 `surface_hover` 深，调淡了也分得开。
+    pub surface_selected: Hsla,
     /// 嵌在窗口外框上的搜索框的底色。
     pub field: Hsla,
     /// 要用户出手的提醒（agent 在等你）：`warning` 用于标记和实底，`warning_text` 是写在普通底面上的
@@ -125,6 +129,8 @@ impl Theme {
             muted_foreground: hsla(fg).opacity(if light { 0.75 } else { 0.6 }),
             subtle_foreground: hsla(fg).opacity(if light { 0.85 } else { 0.8 }),
             surface: if light { hsla(bg) } else { mix(0.07) },
+            surface_hover: mix(if light { 0.06 } else { 0.09 }),
+            surface_selected: mix(0.15),
             field: if light { hsla(bg) } else { mix(0.016) },
             warning,
             warning_text: if light { hsla(WARNING_TEXT_LIGHT) } else { warning },
@@ -267,6 +273,8 @@ pub(crate) mod tests {
             assert_eq!((theme.muted_foreground, theme.subtle_foreground), (f.opacity(muted), f.opacity(subtle)));
             let (surface, field) = if light { (bg, bg) } else { (bg.mix(fg, 0.07), bg.mix(fg, 0.016)) };
             assert_eq!((theme.surface, theme.field), (hsla(surface), hsla(field)));
+            assert_eq!(theme.surface_selected, hsla(bg.mix(fg, 0.15)));
+            assert_eq!(theme.surface_hover, hsla(bg.mix(fg, if light { 0.06 } else { 0.09 })));
             // 状态色是固定值，不跟调色板。
             let rgb = |c: u32| hsla(Rgb((c >> 16) as u8, (c >> 8) as u8, c as u8));
             let (warning, warning_text, info, success) =

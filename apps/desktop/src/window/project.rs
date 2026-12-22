@@ -27,7 +27,7 @@ use crate::host_client::hosts::HostId;
 use crate::project_host::ProjectHost;
 use crate::ui::a11y::PressDown as _;
 pub(super) use crate::ui::panel::panel_message;
-use crate::ui::panel::panel_shell;
+use crate::ui::panel::{panel_shell, side_panel_bg};
 use crate::{
     ui::icons::PANEL_RIGHT_ICON,
     ui::tabs::{TabsList, TabsTrigger},
@@ -696,7 +696,7 @@ impl WindowView {
     ) -> Stateful<Div> {
         let cards = cards(cx);
         panel_shell(id, width, cards, cx)
-            .when(!cards, |shell| shell.bg(cx.theme().mix(0.03)))
+            .bg(side_panel_bg(cards, cx))
             .role(Role::Group)
             .aria_label(rust_i18n::t!("panel.label").into_owned())
             .child(self.render_panel_tabs(window, cx))

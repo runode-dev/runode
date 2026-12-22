@@ -538,8 +538,11 @@ impl SettingsView {
             .pb(px(4.))
             .text_size(FontSize::Display)
             .font_weight(gpui::FontWeight::SEMIBOLD);
+        let items: Vec<Item> = self.page.items().iter().copied().filter(|item| self.item_shown(item)).collect();
+        // 小标题自带上边距，别的内容离说明留出一段。
+        let titled = items.first().is_some_and(|item| item.opens_section());
         let description = static_text("settings-description", self.page.description())
-            .pb(px(2.))
+            .pb(px(if titled { 2. } else { 16. }))
             .text_size(FontSize::Medium)
             .text_color(theme.subtle_foreground);
         let page = div().flex().flex_col().child(title).child(description);
@@ -548,7 +551,6 @@ impl SettingsView {
         }
         // 小标题把一页分成几组，每组收进一张卡片。
         let mut cards = Cards::new(page, theme);
-        let items: Vec<Item> = self.page.items().iter().copied().filter(|item| self.item_shown(item)).collect();
         for item in items {
             self.push_item(&mut cards, item, theme, window, cx);
         }

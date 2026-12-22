@@ -20,7 +20,7 @@ pub(super) use ai_message::CommitMessageDialog;
 pub(super) use branch_picker::BranchPicker;
 
 use super::{Divider, WindowView, preview::DiffTarget, status_bar};
-use crate::ui::{font_size::FontSize, theme::ActiveTheme as _};
+use crate::ui::font_size::FontSize;
 
 impl WindowView {
     /// 对当前 workspace 的 Git 面板做 `f`：先告诉它是哪个 workspace。会让页重画，不能在画的时候调。
@@ -45,7 +45,6 @@ impl WindowView {
             panel.set_input(input);
         });
         self.side_panel_shell("git-panel", width, window, cx)
-            .bg(cx.theme().background)
             .text_size(FontSize::Body)
             .child(div().flex_1().min_h_0().child(self.git_panel.clone()))
     }

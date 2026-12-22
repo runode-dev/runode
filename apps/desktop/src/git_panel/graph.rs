@@ -21,6 +21,7 @@ use crate::ui::{
     hsla,
     icons::{ARROW_DOWN_ICON, REFRESH_ICON},
     menu::{MenuHost as _, MenuItem},
+    panel::side_panel_bg,
     panel::{DIVIDER_GRAB_WIDTH, TITLEBAR_HEIGHT, added_label, removed_label, split_handle},
     theme::{ADDED, ActiveTheme as _, REMOVED, RENAMED},
     tooltip::tooltip,
@@ -31,9 +32,11 @@ use gpui::{
     MouseButton, MouseDownEvent, PathBuilder, Pixels, PromptLevel, Role, Window, canvas, div, fill, img, point,
     prelude::*, px, quad, svg, uniform_list,
 };
+use runode_config::WindowStyle;
 use runode_git::{self as git, Commit, DiffSide, GraphRow, Half, LaneColor, RefKind};
 use runode_types::color::Rgb;
 
+use crate::config::AppConfig;
 use crate::project_host::ProjectRepo;
 
 use super::{
@@ -177,7 +180,7 @@ impl GitPanel {
             .border_t_1()
             .border_color(cx.theme().border)
             .text_color(fg_hsla)
-            .hover(|header| header.bg(cx.theme().accent))
+            .hover(|header| header.bg(cx.theme().surface_hover))
             .child(chevron(open, cx))
             .child(
                 div()
@@ -461,7 +464,8 @@ impl GitPanel {
             return div().into_any_element();
         };
         let (lane, width) = lane_geometry(graph.lanes);
-        let dim = cx.theme().foreground.opacity(0.5);
+        let bg = side_panel_bg(cx.global::<AppConfig>().0.window_style == WindowStyle::Cards, cx);
+        let dim = cx.theme().muted_foreground;
         let head = commit.refs.iter().any(|r| matches!(r.kind, RefKind::Head | RefKind::CurrentBranch));
         let when = commit.time.map(super::ago::ago);
         let mut detail = [Some(commit.author.as_str()), when.as_deref(), Some(commit.short_id())]
@@ -493,7 +497,7 @@ impl GitPanel {
             .aria_label(commit.subject.clone())
             .aria_description(detail)
             .tooltip(tooltip(tip, None))
-            .child(lanes_canvas(row.clone(), lane, width, commit.parents.len() > 1, head, cx.theme().background))
+            .child(lanes_canvas(row.clone(), lane, width, commit.parents.len() > 1, head, bg))
             .children(labels)
             .child(
                 div()

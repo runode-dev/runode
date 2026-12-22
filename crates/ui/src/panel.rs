@@ -106,6 +106,11 @@ pub fn panel_header(cards: bool, cx: &App) -> Div {
     header.h(px(TITLEBAR_HEIGHT)).on_mouse_down(MouseButton::Left, drag_window)
 }
 
+/// 窗口右侧面板各页的底色，卡片样式（`cards`）和经典样式下各一种。
+pub fn side_panel_bg(cards: bool, cx: &App) -> Hsla {
+    if cards { cx.theme().surface } else { cx.theme().mix(0.03) }
+}
+
 /// 右侧面板的外框：定宽、占满高度、竖着排。经典样式下左边一条分隔线，卡片样式（`cards`）下是一张
 /// `Theme::surface` 底的卡片。字号由调用方接着写，经典样式下的底色也是。
 pub fn panel_shell(id: &'static str, width: f32, cards: bool, cx: &App) -> Stateful<Div> {

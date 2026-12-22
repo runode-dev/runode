@@ -464,7 +464,9 @@ impl MobilePage {
             // 只在画出来时转大写：报给辅助工具的照文案写，全大写的词读屏会逐个字母念。
             .child(eyebrow_text.to_uppercase());
         div()
+            .w_full()
             .max_w(px(560.))
+            .mx_auto()
             .flex()
             .flex_col()
             .gap(px(18.))

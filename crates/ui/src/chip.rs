@@ -42,7 +42,7 @@ impl RenderOnce for Chip {
         let (fg, hover_bg) = if on {
             (theme.primary_foreground, theme.primary.opacity(0.9))
         } else {
-            (theme.foreground, theme.mix(0.07))
+            (theme.foreground, theme.surface_hover)
         };
         let mut div = div
             .h(scaled(24.))
