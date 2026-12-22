@@ -49,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -62,6 +63,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -165,7 +167,12 @@ fun SessionListView(
                     NewMenu(model, enabled = connected && !model.isSpawning)
                 },
             ) {
-                LeadingTitle(model.machine.name, Presentation.linkRoute(model.linkState, now).resolve())
+                // 「已连接」在前、地址在后，截开头会把连接状态截掉。
+                LeadingTitle(
+                    model.machine.name,
+                    Presentation.linkRoute(model.linkState, now).resolve(),
+                    subtitleOverflow = TextOverflow.Ellipsis,
+                )
             }
             PullToRefreshBox(
                 isRefreshing = false,
@@ -534,7 +541,7 @@ private fun RowScope.SectionDirectoryAndWindow(section: SessionSection) {
     val colors = themeColors
     Presentation.sectionDirectory(section)?.let { directory ->
         Spacer(Modifier.width(8.dp))
-        DirectoryText(directory, Modifier.weight(1f, fill = false))
+        DirectoryText(directory, Type.caption, colors.tertiary, Modifier.weight(1f, fill = false))
     }
     Presentation.sectionWindow(section)?.let { window ->
         Spacer(Modifier.width(8.dp))
@@ -543,22 +550,26 @@ private fun RowScope.SectionDirectoryAndWindow(section: SessionSection) {
 }
 
 /**
- * 等宽小字的目录，单行：量过能用的宽度，用 [Presentation.directoryCandidates] 里第一个放得下的写法；都放不下时用最短的
- * 那个、截掉开头，末尾的目录名留着。读屏念完整的目录。
+ * 等宽的目录，最多 [maxLines] 行：用 [Presentation.directoryCandidates] 里第一个放得下的写法；都放不下时用最短的那个、只写
+ * 一行、截掉开头，末尾的目录名留着。读屏念完整的目录。
  */
 @Composable
-private fun DirectoryText(directory: String, modifier: Modifier = Modifier) {
-    val style = LocalTextStyle.current.merge(Type.caption.copy(fontFamily = FontFamily.Monospace))
+internal fun DirectoryText(directory: String, style: TextStyle, color: Color, modifier: Modifier = Modifier, maxLines: Int = 1) {
+    val monospaced = LocalTextStyle.current.merge(style.copy(fontFamily = FontFamily.Monospace))
     val measurer = rememberTextMeasurer()
     val candidates = remember(directory) { Presentation.directoryCandidates(directory) }
     BoxWithConstraints(modifier.clearAndSetSemantics { text = AnnotatedString(directory) }) {
-        val shown = if (!constraints.hasBoundedWidth) {
-            candidates.first()
-        } else {
-            candidates.firstOrNull { measurer.measure(it, style, maxLines = 1, softWrap = false).size.width <= constraints.maxWidth }
-                ?: candidates.last()
+        val fitting = candidates.firstOrNull {
+            !measurer.measure(it, monospaced, maxLines = maxLines, constraints = constraints).hasVisualOverflow
         }
-        Text(shown, style = style, color = themeColors.tertiary, maxLines = 1, softWrap = false, overflow = TextOverflow.StartEllipsis)
+        Text(
+            fitting ?: candidates.last(),
+            style = monospaced,
+            color = color,
+            // 系统只给单行的文字截开头。
+            maxLines = if (fitting == null) 1 else maxLines,
+            overflow = TextOverflow.StartEllipsis,
+        )
     }
 }
 

@@ -391,16 +391,47 @@
         /// `trailingButtons` 是导航栏右边的按钮数，标题按它限宽。
         func leadingNavigationTitle(
             _ title: String, subtitle: String? = nil, subtitleTruncation: Text.TruncationMode = .head,
-            showsMark: Bool = false, trailingButtons: Int = 2
+            showsMark: Bool = false, trailingButtons: Int = 1
         ) -> some View {
-            navigationTitle(title)
+            modifier(
+                LeadingNavigationTitle(
+                    title: title, subtitle: subtitle, subtitleTruncation: subtitleTruncation, showsMark: showsMark,
+                    trailingButtons: trailingButtons))
+        }
+    }
+
+    private struct LeadingNavigationTitle: ViewModifier {
+        let title: String
+        let subtitle: String?
+        let subtitleTruncation: Text.TruncationMode
+        let showsMark: Bool
+        let trailingButtons: Int
+        /// 这一页的宽度，还没量到时按窄的手机算。
+        @State private var pageWidth: CGFloat = 375
+
+        func body(content: Content) -> some View {
+            content
+                .navigationTitle(title)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar(removing: .title)
                 .toolbar {
                     LeadingTitleItem(
                         title: title, subtitle: subtitle, subtitleTruncation: subtitleTruncation, showsMark: showsMark,
-                        maxWidth: trailingButtons > 2 ? 100 : 180)
+                        maxWidth: maxWidth)
                 }
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pageWidth = $0 }
+        }
+
+        /// 返回按钮和右边的按钮之外剩下的宽度。宽过它的项会被系统整个藏掉，连带把右边的按钮挤进「更多」。
+        private var maxWidth: CGFloat {
+            // iOS 26 以前返回按钮带着上一页的标题，剩多少说不准，只用窄的手机上也有的那么多。
+            guard #available(iOS 26, *) else { return trailingButtons > 2 ? 100 : 180 }
+            // 左右的边距在 414 点起的屏上是 20，窄的 16；返回按钮和右边的按钮连间距平均每个不超过 63。
+            let margin: CGFloat = pageWidth < 414 ? 16 : 20
+            let room = pageWidth - 2 * margin - 63 * CGFloat(trailingButtons + 1)
+            if UIDevice.current.userInterfaceIdiom == .phone { return max(0, room) }
+            // iPad 的窗口左上角可能有窗口按钮，连间距占 68；窄得连 100 也不剩时，右边的按钮挤进「更多」也要看得见标题。
+            return max(100, room - 68)
         }
     }
 
@@ -438,8 +469,7 @@
         let subtitle: String?
         let subtitleTruncation: Text.TruncationMode
         let showsMark: Bool
-        /// 375 点宽的手机上，返回按钮和右边的按钮之外剩下的宽度：右边两个按钮时 180，三个时 100。宽过导航栏的项会
-        /// 被系统整个藏掉，连带把右边的按钮挤进「更多」，所以限宽，长了截断。
+        /// 标题放不下时先缩小，还放不下才截断。
         let maxWidth: CGFloat
 
         var body: some ToolbarContent {
@@ -452,6 +482,7 @@
                         Text(title)
                             .font(.headline)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.7)
                         if let subtitle {
                             Text(subtitle)
                                 .font(.caption)

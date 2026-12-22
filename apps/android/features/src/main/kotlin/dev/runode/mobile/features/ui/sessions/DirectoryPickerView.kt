@@ -40,7 +40,6 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -115,13 +114,7 @@ internal fun DirectoryPickerView(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
                                 Icon(AppIcons.folder, null, tint = colors.primary, modifier = Modifier.size(20.dp))
-                                Text(
-                                    Presentation.directory(path) ?: path,
-                                    style = Type.headline,
-                                    fontFamily = FontFamily.Monospace,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.StartEllipsis,
-                                )
+                                DirectoryText(Presentation.directory(path) ?: path, Type.headline, colors.primary, maxLines = 2)
                             }
                             ListSectionFooter(
                                 stringResource(if (hasDesktopWindow) R.string.picker_footer_workspace else R.string.picker_footer_background),

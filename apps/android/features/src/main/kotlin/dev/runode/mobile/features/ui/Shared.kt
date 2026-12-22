@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -156,17 +157,31 @@ internal fun TopBar(
     }
 }
 
-/** 顶栏左边的标题，下面可以再带一行小字，前面可以带应用的标志。 */
+/**
+ * 顶栏左边的标题，下面可以再带一行小字，前面可以带应用的标志。标题放不下时先缩小，还放不下才截断；小字放不下时按
+ * [subtitleOverflow] 截：默认截掉开头，小字多是目录，末尾那段最要紧。
+ */
 @Composable
-internal fun RowScope.LeadingTitle(title: String, subtitle: String? = null, showsMark: Boolean = false) {
+internal fun RowScope.LeadingTitle(
+    title: String,
+    subtitle: String? = null,
+    showsMark: Boolean = false,
+    subtitleOverflow: TextOverflow = TextOverflow.StartEllipsis,
+) {
     if (showsMark) {
         RunodeMark(Modifier.size(28.dp))
         Spacer(Modifier.width(8.dp))
     }
     Column(Modifier.weight(1f).semantics(mergeDescendants = true) { heading() }) {
-        Text(title, style = Type.headline, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(
+            title,
+            autoSize = TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = Type.headline.fontSize),
+            style = Type.headline,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
         if (subtitle != null) {
-            Text(subtitle, style = Type.caption, color = themeColors.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, style = Type.caption, color = themeColors.secondary, maxLines = 1, overflow = subtitleOverflow)
         }
     }
 }

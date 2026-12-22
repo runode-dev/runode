@@ -4,10 +4,13 @@ import android.content.Context
 import android.view.inputmethod.EditorInfo
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.PlatformTextInputMethodRequest
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -19,7 +22,9 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -63,6 +68,7 @@ import dev.runode.mobile.protocol.TabLayout
 import dev.runode.mobile.protocol.WindowLayout
 import dev.runode.mobile.protocol.WorkspaceLayout
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -236,6 +242,40 @@ class PageTests {
         val parent = compose.onNodeWithText(context.getString(R.string.picker_parent)).getUnclippedBoundsInRoot()
         val note = compose.onNodeWithText(context.getString(R.string.picker_empty)).getUnclippedBoundsInRoot()
         assertTrue(note.top >= parent.bottom, "note $note, parent $parent")
+    }
+
+    /** 现在的目录两行放不下时，末尾的目录名照样看得见；目录名自己就比两行长时看得见它的结尾。 */
+    @Test fun theCurrentFolderStaysVisibleInALongPath() {
+        val picker = DirectoryPickerModel(link)
+        compose.setContent {
+            Box(Modifier.width(360.dp)) { DirectoryPickerView(picker, hasDesktopWindow = false, onCancel = {}, onChoose = { _, _ -> }) }
+        }
+        for (folder in listOf("current-folder", "n".repeat(300))) {
+            onMain {
+                picker.load(null)
+                val request = assertIs<ClientMsg.ListDirs>(link.sent.last())
+                picker.handle(HostMsg.Dirs(request.req, "/srv/" + "parent-folder/".repeat(20) + folder, emptyList(), truncated = false))
+            }
+            val layouts = mutableListOf<TextLayoutResult>()
+            val shown = hasText(folder, substring = true) and SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult)
+            compose.onNode(shown, useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            val layout = layouts.single()
+            assertEquals(layout.layoutInput.text.length, layout.getLineEnd(layout.lineCount - 1, visibleEnd = true))
+        }
+    }
+
+    /** 窄手机的顶栏上有三个按钮时，放不下的标题先缩小，不截成省略号。 */
+    @Test fun aTitleSqueezedByButtonsShrinks() {
+        val name = "Studio MacBook"
+        compose.setContent {
+            Box(Modifier.width(360.dp)) {
+                TopBar(onBack = {}, actions = { repeat(3) { CircleIconButton(AppIcons.back, "", onClick = {}) } }) { LeadingTitle(name) }
+            }
+        }
+        val layouts = mutableListOf<TextLayoutResult>()
+        val shown = hasText(name) and SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult)
+        compose.onNode(shown, useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertFalse(layouts.single().isLineEllipsized(0))
     }
 
     @Test fun tappingTheRemoteScreenClicksThere() {
