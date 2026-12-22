@@ -766,6 +766,19 @@ impl MenuHost for WindowView {
     fn menu(&self) -> Option<&Menu> {
         self.menu.as_ref()
     }
+
+    fn menu_label(&self) -> SharedString {
+        let key = match self.dropdown {
+            _ if self.new_worktree.is_some() => "worktree.title",
+            _ if self.commit_message_dialog.is_some() => "git.ai_message.title",
+            _ if !self.dropdown_open() => "a11y.context_menu",
+            Dropdown::Tasks => "tooltip.tasks",
+            Dropdown::NewTab => "menu.new_tab",
+            Dropdown::More => "tooltip.more",
+            Dropdown::WorkspaceHost => "workspace.host",
+        };
+        rust_i18n::t!(key).into_owned().into()
+    }
 }
 
 impl WindowView {

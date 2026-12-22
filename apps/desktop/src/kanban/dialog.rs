@@ -279,6 +279,10 @@ impl MenuHost for TodoDialog {
     fn menu(&self) -> Option<&Menu> {
         self.menu.as_ref()
     }
+
+    fn menu_label(&self) -> SharedString {
+        self.heading().into()
+    }
 }
 
 /// 一次性定时的时间栏 `text` 是哪一刻。和编辑前的 `original` 显示得一样（没改）时照原样，不重新解析：

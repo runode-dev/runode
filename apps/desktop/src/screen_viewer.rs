@@ -1465,6 +1465,10 @@ impl MenuHost for ScreenViewer {
     fn menu(&self) -> Option<&Menu> {
         self.menu.as_ref()
     }
+
+    fn menu_label(&self) -> SharedString {
+        rust_i18n::t!("status.screen").into_owned().into()
+    }
 }
 
 impl Render for ScreenViewer {

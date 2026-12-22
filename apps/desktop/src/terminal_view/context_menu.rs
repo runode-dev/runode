@@ -1,6 +1,6 @@
 //! 右键点终端弹出的菜单：拷贝、粘贴、全选、查找、清屏和分屏，派发给终端自己，分屏一路冒泡到窗口。
 
-use gpui::{Action, Context, Pixels, Point, Window};
+use gpui::{Action, Context, Pixels, Point, SharedString, Window};
 
 use super::{ClearScreen, StartSearch, TerminalView};
 use crate::{
@@ -20,6 +20,10 @@ impl MenuHost for TerminalView {
 
     fn menu(&self) -> Option<&Menu> {
         self.menu.as_ref()
+    }
+
+    fn menu_label(&self) -> SharedString {
+        self.title().to_owned().into()
     }
 }
 

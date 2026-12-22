@@ -483,6 +483,9 @@ pub trait MenuHost: Sized + 'static {
     /// 开着的菜单。
     fn menu(&self) -> Option<&Menu>;
 
+    /// 菜单报给辅助工具的名字，说它是哪一块的。
+    fn menu_label(&self) -> SharedString;
+
     /// 在 `position` 弹出 `items`，点了的那项先把焦点交给 `target` 再派发。
     fn open_context_menu(
         &mut self,
@@ -883,6 +886,7 @@ pub trait MenuHost: Sized + 'static {
         });
         let list = Popover::new("file-menu")
             .role(Role::Menu)
+            .aria_label(self.menu_label())
             .track_focus(&menu.focus)
             .on_key_down(cx.listener(Self::menu_key))
             .track_scroll(&menu.scroll)

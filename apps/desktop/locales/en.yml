@@ -1878,5 +1878,6 @@ onboarding:
   not_bound: "Not bound"
   start: "Start Using Runode"
 a11y:
+  context_menu: "Context Menu"
   action_for: "%{action}: %{title}"
   separator: ", "

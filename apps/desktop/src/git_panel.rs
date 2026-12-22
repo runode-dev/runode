@@ -270,6 +270,10 @@ impl MenuHost for GitPanel {
     fn menu(&self) -> Option<&Menu> {
         self.menu.as_ref()
     }
+
+    fn menu_label(&self) -> SharedString {
+        rust_i18n::t!("git.title").into_owned().into()
+    }
 }
 
 impl GitPanel {

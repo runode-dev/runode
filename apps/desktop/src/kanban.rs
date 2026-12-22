@@ -188,6 +188,10 @@ impl MenuHost for Kanban {
     fn menu(&self) -> Option<&Menu> {
         self.menu.as_ref()
     }
+
+    fn menu_label(&self) -> SharedString {
+        rust_i18n::t!("kanban.title").into_owned().into()
+    }
 }
 
 /// 顶上的提示条。

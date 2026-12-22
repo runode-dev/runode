@@ -572,6 +572,10 @@ impl MenuHost for PreviewPanel {
     fn menu(&self) -> Option<&Menu> {
         self.menu.as_ref()
     }
+
+    fn menu_label(&self) -> SharedString {
+        self.tabs().and_then(|tabs| tabs.active()).map(|tab| tab.name()).unwrap_or_default()
+    }
 }
 
 impl PreviewPanel {

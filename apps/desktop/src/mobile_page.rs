@@ -151,6 +151,10 @@ impl MenuHost for MobilePage {
     fn menu(&self) -> Option<&Menu> {
         self.menu.as_ref()
     }
+
+    fn menu_label(&self) -> SharedString {
+        rust_i18n::t!("mobile.page_title").into_owned().into()
+    }
 }
 
 impl Render for MobilePage {
