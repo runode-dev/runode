@@ -226,7 +226,10 @@
         @FocusState private var focused: Bool
 
         var body: some View {
-            TextField(settings.systemDeviceName, text: $text)
+            TextField(
+                settings.systemDeviceName, text: $text,
+                prompt: Text(settings.systemDeviceName).foregroundStyle(Color.secondary)
+            )
                 .focused($focused)
                 .submitLabel(.done)
                 .autocorrectionDisabled()
@@ -287,7 +290,10 @@
         private func form(_ machine: MachineRecord) -> some View {
             Form {
                 Section {
-                    TextField(machine.hostName, text: $name)
+                    TextField(
+                        machine.hostName, text: $name,
+                        prompt: Text(machine.hostName).foregroundStyle(Color.secondary)
+                    )
                         .focused($naming)
                         .submitLabel(.done)
                         .autocorrectionDisabled()

@@ -701,6 +701,12 @@ class StatusTextTests {
         assertEquals("MacBook Pro", Presentation.terminalSubtitle("MacBook Pro", connected, live).english)
         assertEquals("Connecting…", Presentation.terminalSubtitle("MacBook Pro", LinkState.Connecting, live).english)
         assertEquals("Connected", Presentation.terminalSubtitle(null, connected, live).english)
+        // 断线和正在连时横幅说连接状态，这里仍是电脑的名字。
+        val dropped = TerminalModel.Phase.Disconnected(UiText.Raw("断了"))
+        assertEquals("MacBook Pro", Presentation.terminalSubtitle("MacBook Pro", LinkState.Connecting, dropped).english)
+        val connecting = TerminalModel.Phase.Connecting
+        assertEquals("MacBook Pro", Presentation.terminalSubtitle("MacBook Pro", LinkState.Connecting, connecting).english)
+        assertEquals("Connecting…", Presentation.terminalSubtitle(null, LinkState.Connecting, connecting).english)
         assertEquals(
             "Shell exited",
             Presentation.terminalSubtitle("MacBook Pro", LinkState.Connecting, TerminalModel.Phase.Exited(0)).english,

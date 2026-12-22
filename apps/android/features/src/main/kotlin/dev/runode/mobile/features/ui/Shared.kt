@@ -561,7 +561,7 @@ private fun DraftField(model: QuickReplyModel, enabled: Boolean) {
                 Icon(
                     AppIcons.arrowUp,
                     contentDescription = null,
-                    tint = if (model.canSendDraft) colors.primary else colors.tertiary,
+                    tint = if (model.canSendDraft) colors.primary else colors.disabled,
                     modifier = Modifier.size(16.dp),
                 )
             }

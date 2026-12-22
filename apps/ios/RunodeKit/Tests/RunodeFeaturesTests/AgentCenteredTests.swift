@@ -720,6 +720,12 @@ private func workspace(_ index: UInt32, _ name: String, tabs: [[SessionId]], act
         #expect(Presentation.terminalSubtitle(machine: "MacBook Pro", link: connected, phase: .live) == "MacBook Pro")
         #expect(Presentation.terminalSubtitle(machine: "MacBook Pro", link: .connecting, phase: .live) == "连接中…")
         #expect(Presentation.terminalSubtitle(machine: nil, link: connected, phase: .live) == "已连接")
+        // 断线和正在连时横幅说连接状态，这里仍是电脑的名字。
+        #expect(
+            Presentation.terminalSubtitle(machine: "MacBook Pro", link: .connecting, phase: .disconnected("断了"))
+                == "MacBook Pro")
+        #expect(Presentation.terminalSubtitle(machine: "MacBook Pro", link: .connecting, phase: .connecting) == "MacBook Pro")
+        #expect(Presentation.terminalSubtitle(machine: nil, link: .connecting, phase: .connecting) == "连接中…")
         #expect(Presentation.terminalSubtitle(machine: "MacBook Pro", link: .connecting, phase: .exited(0)) == "shell 已退出")
         #expect(Presentation.terminalSubtitle(machine: "MacBook Pro", link: connected, phase: .gone("没了")) == "会话已结束")
     }

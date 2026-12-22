@@ -312,7 +312,7 @@ private fun StepButton(icon: ImageVector, label: String, enabled: Boolean, onCli
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, null, tint = if (enabled) colors.primary else colors.tertiary, modifier = Modifier.size(24.dp))
+        Icon(icon, null, tint = if (enabled) colors.primary else colors.disabled, modifier = Modifier.size(24.dp))
     }
 }
 

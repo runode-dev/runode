@@ -792,7 +792,7 @@ private fun PaneTabBar(panes: List<SplitPane>, current: SessionId, onSelect: (Se
                 Modifier
                     .widthIn(max = 220.dp)
                     .defaultMinSize(minHeight = 44.dp)
-                    .background(if (chosen) colors.raised else androidx.compose.ui.graphics.Color.Transparent, shape)
+                    .background(if (chosen) colors.fill else androidx.compose.ui.graphics.Color.Transparent, shape)
                     .clickable(role = Role.Tab, onClickLabel = if (chosen) null else switchHint) {
                         if (!chosen) {
                             haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)

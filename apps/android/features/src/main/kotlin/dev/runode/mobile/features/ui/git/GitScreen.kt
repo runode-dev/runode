@@ -466,7 +466,7 @@ private fun FileGroup(
             Text(
                 stringResource(if (staged) R.string.git_unstage_all else R.string.git_stage_all),
                 style = Type.subheadline,
-                color = if (busy) colors.tertiary else colors.primary,
+                color = if (busy) colors.disabled else colors.primary,
                 modifier = Modifier
                     .clickable(enabled = !busy, role = Role.Button, onClick = onStageAll)
                     .padding(start = 12.dp, top = 12.dp, end = 4.dp),
@@ -604,7 +604,7 @@ private fun StageButton(files: List<GitFile>, staged: Boolean, model: GitModel, 
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
-        val tint = if (busy) themeColors.tertiary else themeColors.primary
+        val tint = if (busy) themeColors.disabled else themeColors.primary
         Icon(if (staged) AppIcons.minusCircle else AppIcons.plusCircle, null, tint = tint, modifier = Modifier.size(24.dp))
     }
 }

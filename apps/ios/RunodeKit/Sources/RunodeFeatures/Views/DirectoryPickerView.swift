@@ -34,7 +34,11 @@
                         .themedRows()
                         if hasDesktopWindow {
                             Section("名字") {
-                                TextField((path as NSString).lastPathComponent, text: $name)
+                                let defaultName = (path as NSString).lastPathComponent
+                                TextField(
+                                    defaultName, text: $name,
+                                    prompt: Text(defaultName).foregroundStyle(Color.secondary)
+                                )
                                     .autocorrectionDisabled()
                                     .textInputAutocapitalization(.never)
                             }

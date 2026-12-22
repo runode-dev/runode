@@ -720,7 +720,9 @@
         /// 输入框，发送按钮在框里的右端：点按的范围比圆底大一圈，多出来的伸进框的右边距里。
         private var draftField: some View {
             HStack(spacing: 4) {
-                TextField("或者直接打字回复", text: $model.draft)
+                TextField(
+                    "或者直接打字回复", text: $model.draft, prompt: Text("或者直接打字回复").foregroundStyle(Color.secondary)
+                )
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .submitLabel(.send)

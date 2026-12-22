@@ -409,11 +409,16 @@ object Presentation {
         return section.window?.let { UiText.res(R.string.section_window, it.toInt()) }
     }
 
-    /** 终端页标题下面那行：shell 退出或会话没了时说这个，没连上时是连接状态，否则是电脑的名字。 */
+    /**
+     * 终端页标题下面那行：shell 退出或会话没了时说这个，否则是电脑的名字；断线和正在连时终端上另有横幅说连接状态，这里照样
+     * 写电脑的名字。不知道名字，或者会话还在、连接却没连上时是连接状态。
+     */
     fun terminalSubtitle(machine: String?, link: LinkState, phase: TerminalModel.Phase, now: Instant = Instant.now()): UiText =
         when (phase) {
             is TerminalModel.Phase.Exited -> UiText.res(R.string.terminal_shell_exited)
             is TerminalModel.Phase.Gone -> UiText.res(R.string.terminal_session_ended)
+            is TerminalModel.Phase.Disconnected, TerminalModel.Phase.Connecting ->
+                machine?.let { UiText.Raw(it) } ?: linkStatus(link, now)
             else -> if (link.isConnected && machine != null) UiText.Raw(machine) else linkStatus(link, now)
         }
 

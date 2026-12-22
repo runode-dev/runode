@@ -167,7 +167,9 @@
 
         private var commitCard: some View {
             VStack(alignment: .leading, spacing: 10) {
-                TextField("提交说明", text: $model.commitMessage, axis: .vertical)
+                TextField(
+                    "提交说明", text: $model.commitMessage, prompt: Text("提交说明").foregroundStyle(Color.secondary), axis: .vertical
+                )
                     .lineLimit(1...6)
                     .focused($editingMessage)
                     .padding(10)
@@ -509,10 +511,9 @@
 
         static func tint(_ status: GitFileStatus) -> Color {
             switch status {
-            case .modified: .orange
+            case .modified, .renamed: .blue
             case .added, .untracked: .green
             case .deleted, .conflicted: .red
-            case .renamed: .blue
             case .unknown: .secondary
             }
         }
@@ -640,7 +641,7 @@
         var body: some View {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(number)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
                     .frame(minWidth: 32, alignment: .trailing)
                 Text(marker)
                     .foregroundStyle(tint ?? .secondary)

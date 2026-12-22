@@ -73,8 +73,10 @@ data class ThemeColors(
     val primary: Color,
     /** 说明的字。 */
     val secondary: Color,
-    /** 更淡的字：目录、标签页号、箭头。 */
+    /** 更淡的字：目录、标签页号、箭头。在各种底色上也要读得清，浅色主题里浓一些。 */
     val tertiary: Color,
+    /** 按不了的按钮和图标。 */
+    val disabled: Color,
     val waiting: Color,
     val waitingFill: Color,
     val onWaitingFill: Color,
@@ -100,8 +102,9 @@ data class ThemeColors(
         strongHairline = theme.strongHairline.toColor(),
         stackEdge = theme.stackEdge.toColor(),
         primary = foreground,
-        secondary = foreground.copy(alpha = SECONDARY_ALPHA),
-        tertiary = foreground.copy(alpha = TERTIARY_ALPHA),
+        secondary = foreground.copy(alpha = if (theme.isDark) 0.64f else 0.80f),
+        tertiary = foreground.copy(alpha = if (theme.isDark) 0.58f else 0.75f),
+        disabled = foreground.copy(alpha = 0.40f),
         waiting = status.waiting.toColor(),
         waitingFill = status.waitingFill.toColor(),
         onWaitingFill = status.onWaitingFill.toColor(),
@@ -141,8 +144,6 @@ data class ThemeColors(
     private companion object {
         const val FILL_ALPHA = 0.10f
         const val PRESSED_ALPHA = 0.18f
-        const val SECONDARY_ALPHA = 0.64f
-        const val TERTIARY_ALPHA = 0.40f
     }
 }
 

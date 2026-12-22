@@ -339,13 +339,15 @@ public enum Presentation {
         return section.window.map { String(localized: "窗口 \($0)") }
     }
 
-    /// 终端页标题下面那行：shell 退出或会话没了时说这个，没连上时是连接状态，否则是电脑的名字。
+    /// 终端页标题下面那行：shell 退出或会话没了时说这个，否则是电脑的名字；断线和正在连时终端上另有横幅说连接
+    /// 状态，这里照样写电脑的名字。不知道名字，或者会话还在、连接却没连上时是连接状态。
     public static func terminalSubtitle(machine: String?, link: LinkState, phase: TerminalModel.Phase, now: Date = .now)
         -> String
     {
         switch phase {
         case .exited: return String(localized: "shell 已退出")
         case .gone: return String(localized: "会话已结束")
+        case .connecting, .disconnected: return machine ?? linkStatus(link, now: now)
         default:
             guard link.isConnected, let machine else { return linkStatus(link, now: now) }
             return machine

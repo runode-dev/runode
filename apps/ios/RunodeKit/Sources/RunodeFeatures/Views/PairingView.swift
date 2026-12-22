@@ -355,7 +355,10 @@
                         .foregroundStyle(.secondary)
                 }
                 if !confirmsOnly {
-                    TextField("runode://pair?…", text: $model.linkText, axis: .vertical)
+                    TextField(
+                        "runode://pair?…", text: $model.linkText,
+                        prompt: Text(verbatim: "runode://pair?…").foregroundStyle(Color.secondary), axis: .vertical
+                    )
                         .font(.footnote.monospaced())
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()

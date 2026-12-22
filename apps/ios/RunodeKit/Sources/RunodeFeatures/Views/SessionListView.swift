@@ -399,7 +399,7 @@
                 }
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, minHeight: Self.segmentHeight)
-                .background(selected ? colors.raised : .clear, in: shape)
+                .background(selected ? colors.fill : .clear, in: shape)
                 .contentShape(shape)
             }
             .buttonStyle(.plain)
@@ -544,7 +544,7 @@
                 if case .background = section.id, let detail = Presentation.sectionDetail(section) {
                     Text(detail)
                         .font(.caption)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.secondary)
                         .padding(.leading, iconWidth + 8)
                 }
             }
@@ -590,7 +590,7 @@
                         .fixedSize()
                 }
             }
-            .foregroundStyle(.tertiary)
+            .foregroundStyle(.secondary)
             .lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -736,7 +736,7 @@
                         if let tab {
                             Text("标签页 \(tab)")
                                 .font(.caption)
-                                .foregroundStyle(.tertiary)
+                                .foregroundStyle(.secondary)
                                 .lineLimit(1)
                                 .fixedSize()
                         }
@@ -744,7 +744,7 @@
                     if let directory = Presentation.sessionDirectory(session.meta.cwd, in: workspaceDir) {
                         Text(directory)
                             .font(.caption.monospaced())
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(.secondary)
                             .lineLimit(1)
                             .truncationMode(.head)
                     }

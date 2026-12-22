@@ -634,7 +634,7 @@
                     .opacity(pane.session.exited ? 0.5 : 1)
                     .padding(.horizontal, 14)
                     .frame(maxWidth: 220, minHeight: 44)
-                    .background(selected ? colors.raised : .clear, in: shape)
+                    .background(selected ? colors.fill : .clear, in: shape)
                     .contentShape(shape)
                 }
                 .buttonStyle(.plain)

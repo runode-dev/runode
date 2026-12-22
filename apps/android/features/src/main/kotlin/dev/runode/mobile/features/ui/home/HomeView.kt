@@ -424,7 +424,7 @@ private fun MachineRow(
                 Icon(
                     AppIcons.laptop,
                     contentDescription = null,
-                    tint = if (state.isConnected) colors.primary else colors.tertiary,
+                    tint = if (state.isConnected) colors.primary else colors.disabled,
                     modifier = Modifier.size(20.dp),
                 )
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
