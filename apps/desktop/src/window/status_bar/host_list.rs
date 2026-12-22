@@ -47,7 +47,7 @@ impl WindowView {
             .filter(|host| !matches!(hosts::status_of(host), Status::Connected(_) | Status::Idle))
             .count();
         let down_text = (down > 0).then(|| rust_i18n::t!("status.hosts_down", count = down).into_owned());
-        let icon = svg().flex_none().path(SERVER_ICON).size(px(13.)).text_color(cx.theme().foreground.opacity(0.6));
+        let icon = svg().flex_none().path(SERVER_ICON).size(px(13.)).text_color(cx.theme().muted_foreground);
         let description = match &down_text {
             Some(down_text) => format!("{label} {down_text}"),
             None => label.clone(),
@@ -64,14 +64,12 @@ impl WindowView {
     }
 
     pub(super) fn render_hosts_popover(&self, cx: &mut Context<Self>) -> AnyElement {
-        let fg = cx.theme().foreground;
         let remotes = hosts::remotes();
         let connected = remotes.iter().filter(|host| matches!(hosts::status_of(host), Status::Connected(_))).count();
         let header = popover_header(
             Some(SERVER_ICON),
             rust_i18n::t!("status.hosts_title").into_owned(),
             rust_i18n::t!("status.hosts_summary", connected = connected, total = remotes.len()).into_owned(),
-            fg,
             cx,
         );
         let rows: Vec<AnyElement> =
@@ -91,7 +89,7 @@ impl WindowView {
             .cursor_pointer()
             .hover(|row| row.bg(cx.theme().popover_hover))
             .child(div().flex_1().child(manage))
-            .child(svg().flex_none().path(CHEVRON_RIGHT_ICON).size(px(12.)).text_color(fg.opacity(0.5)))
+            .child(svg().flex_none().path(CHEVRON_RIGHT_ICON).size(px(12.)).text_color(cx.theme().muted_foreground))
             .on_press_down(cx, |this, window, cx| {
                 this.status_popover = None;
                 this.open_ssh_settings(window, cx);
@@ -157,7 +155,7 @@ impl WindowView {
             .items_center()
             .gap(px(10.))
             .child(div().flex_none().size(px(7.)).rounded_full().bg(dot_color(&status, fg)))
-            .child(svg().flex_none().path(icon).size(px(13.)).text_color(fg.opacity(0.55)))
+            .child(svg().flex_none().path(icon).size(px(13.)).text_color(cx.theme().muted_foreground))
             .child(
                 div()
                     .id("info")
@@ -173,7 +171,7 @@ impl WindowView {
                             .id("state")
                             .truncate()
                             .text_size(FontSize::Small)
-                            .text_color(fg.opacity(0.55))
+                            .text_color(cx.theme().muted_foreground)
                             .tooltip(tooltip(state.clone(), None))
                             .child(state),
                     ),

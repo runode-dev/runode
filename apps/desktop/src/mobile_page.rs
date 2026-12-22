@@ -459,8 +459,8 @@ impl MobilePage {
             .items_center()
             .gap(px(8.))
             .text_size(FontSize::Body)
-            .text_color(theme.foreground.opacity(0.5))
-            .child(svg().path(PHONE_ICON).size(px(14.)).text_color(theme.foreground.opacity(0.5)))
+            .text_color(theme.muted_foreground)
+            .child(svg().path(PHONE_ICON).size(px(14.)).text_color(theme.muted_foreground))
             // 只在画出来时转大写：报给辅助工具的照文案写，全大写的词读屏会逐个字母念。
             .child(eyebrow_text.to_uppercase());
         div()
@@ -1268,7 +1268,7 @@ fn step_line(n: u32, theme: &Theme) -> Stateful<Div> {
         .items_center()
         .gap(px(10.))
         .text_size(FontSize::Medium)
-        .text_color(theme.foreground.opacity(0.6))
+        .text_color(theme.muted_foreground)
         .child(
             div()
                 .size(px(26.))

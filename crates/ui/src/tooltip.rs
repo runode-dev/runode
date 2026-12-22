@@ -102,7 +102,9 @@ impl Render for Tooltip {
             })
             // 字放在能缩的一格里，长的一行才会在最宽处折行，不然撑出框外。
             .child(div().flex_1().min_w_0().child(self.text.clone()))
-            .children(self.shortcut.clone().map(|shortcut| div().text_color(fg.opacity(0.5)).child(shortcut)))
+            .children(
+                self.shortcut.clone().map(|shortcut| div().text_color(cx.theme().muted_foreground).child(shortcut)),
+            )
             .into_any_element()
     }
 }

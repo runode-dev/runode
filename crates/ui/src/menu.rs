@@ -309,14 +309,18 @@ fn row_ids(items: &[Option<MenuItem>]) -> Vec<ElementId> {
 }
 
 /// 菜单项的字，有说明时在下面另起一行淡淡地写。
-fn item_text(item: &MenuItem, fg: Hsla) -> Div {
+fn item_text(item: &MenuItem, theme: &Theme) -> Div {
     let text = match item.description.clone() {
         Some(description) => {
             div().flex_1().min_w_0().flex().flex_col().child(div().truncate().child(item.label.clone())).child(
                 div()
                     .truncate()
                     .text_size(FontSize::Small)
-                    .text_color(fg.opacity(if item.enabled { 0.55 } else { 0.3 }))
+                    .text_color(if item.enabled {
+                        theme.muted_foreground
+                    } else {
+                        theme.popover_foreground.opacity(0.3)
+                    })
                     .child(description),
             )
         }
@@ -364,9 +368,10 @@ fn menu_row(item: &MenuItem, id: ElementId, highlighted: bool, check_column: boo
             row.child(div().flex_none().w(px(10.)).mr(px(-8.)).children(item.checked.filter(|c| *c).map(|_| "✓")))
         })
         .children(
-            item.icon.map(|icon| svg().flex_none().path(icon).size(px(13.)).mr(px(-8.)).text_color(fg.opacity(0.7))),
+            item.icon
+                .map(|icon| svg().flex_none().path(icon).size(px(13.)).mr(px(-8.)).text_color(theme.subtle_foreground)),
         )
-        .child(item_text(item, fg))
+        .child(item_text(item, theme))
 }
 
 /// 子菜单各行的元素 id：按字取，同名的按第几次出现区分；和上一层的行 id 分开。
@@ -835,12 +840,18 @@ pub trait MenuHost: Sized + 'static {
                                 .flex_none()
                                 .max_w(relative(0.6))
                                 .truncate()
-                                .text_color(fg.opacity(0.45))
+                                .text_color(cx.theme().muted_foreground)
                                 .child(shortcut)
                         }),
                 )
                 .when(item.submenu.is_some(), |row| {
-                    row.child(svg().flex_none().path(CHEVRON_RIGHT_ICON).size(px(12.)).text_color(fg.opacity(0.6)))
+                    row.child(
+                        svg()
+                            .flex_none()
+                            .path(CHEVRON_RIGHT_ICON)
+                            .size(px(12.))
+                            .text_color(cx.theme().muted_foreground),
+                    )
                 })
                 .children(buttons.filter(|buttons| !buttons.is_empty()).map(|buttons| {
                     div().flex_none().mr(px(-6.)).flex().gap(px(2.)).children(buttons.iter().enumerate().map(

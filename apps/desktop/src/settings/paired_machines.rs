@@ -87,7 +87,7 @@ impl SettingsView {
                 .font_weight(gpui::FontWeight::MEDIUM)
                 .into_any_element(),
         };
-        let icon = svg().flex_none().path(MONITOR_ICON).size(px(16.)).text_color(theme.foreground.opacity(0.6));
+        let icon = svg().flex_none().path(MONITOR_ICON).size(px(16.)).text_color(theme.muted_foreground);
         let lines =
             div().child(name).children(host_name.map(|host_name| dim_line("host-name", host_name, theme))).child(
                 div()
@@ -98,7 +98,7 @@ impl SettingsView {
                     .text_color(if matches!(status, Status::Stopped { .. }) {
                         theme.destructive
                     } else {
-                        theme.foreground.opacity(0.55)
+                        theme.muted_foreground
                     })
                     .child(text),
             );

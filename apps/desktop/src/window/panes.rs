@@ -248,7 +248,6 @@ impl WindowView {
 
     /// 没有标签的 workspace 的终端区：一句说明和新建标签的按钮。接着窗口自己的焦点，快捷键照常派发。
     fn render_empty_tab(&self, cx: &mut Context<Self>) -> AnyElement {
-        let fg = cx.theme().foreground;
         let shortcut = shortcut_text(&NewTab, cx);
         let button = Button::new("empty-new-tab", rust_i18n::t!("menu.new_tab"))
             .variant(ButtonVariant::Outline)
@@ -256,9 +255,9 @@ impl WindowView {
             .py(px(6.))
             .gap(px(8.))
             .text_size(FontSize::Medium)
-            .text_color(fg.opacity(0.8))
+            .text_color(cx.theme().subtle_foreground)
             .child(rust_i18n::t!("menu.new_tab").into_owned())
-            .children(shortcut.map(|shortcut| div().text_color(fg.opacity(0.4)).child(shortcut)))
+            .children(shortcut.map(|shortcut| div().text_color(cx.theme().muted_foreground).child(shortcut)))
             .on_press_down(cx, |this, window, cx| this.new_tab(&NewTab, window, cx));
         let empty = div()
             .id("empty-tab")
@@ -270,7 +269,7 @@ impl WindowView {
             .justify_center()
             .gap(px(12.))
             .text_size(FontSize::Medium)
-            .text_color(fg.opacity(0.45))
+            .text_color(cx.theme().muted_foreground)
             .child(
                 div()
                     .id("empty-tab-hint")
@@ -986,7 +985,7 @@ fn driver_badge(id: impl Into<gpui::ElementId>, text: SharedString, cx: &gpui::A
         .rounded(px(6.))
         .bg(cx.theme().mix(0.12).opacity(0.92))
         .text_size(FontSize::Small)
-        .text_color(cx.theme().foreground.opacity(0.8))
+        .text_color(cx.theme().subtle_foreground)
 }
 
 #[cfg(test)]

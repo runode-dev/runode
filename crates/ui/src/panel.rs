@@ -123,7 +123,7 @@ pub fn chevron(expanded: bool, cx: &App) -> gpui::Svg {
         .flex_none()
         .path(if expanded { CHEVRON_DOWN_ICON } else { CHEVRON_RIGHT_ICON })
         .size(px(12.))
-        .text_color(cx.theme().foreground.opacity(0.45))
+        .text_color(cx.theme().muted_foreground)
 }
 
 /// 同步图标；`spinning` 时一直转圈，表示还在连远端。

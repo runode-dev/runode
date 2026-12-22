@@ -773,7 +773,7 @@ impl FileTree {
             svg()
                 .path(if row.expanded { CHEVRON_DOWN_ICON } else { CHEVRON_RIGHT_ICON })
                 .size(px(font_size))
-                .text_color(fg.opacity(0.5))
+                .text_color(cx.theme().muted_foreground)
         });
         // 并成一行的目录按最里层的名字挑图标。
         let last = row.path.file_name().map(|name| name.to_string_lossy()).unwrap_or_default();

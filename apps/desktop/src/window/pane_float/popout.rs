@@ -218,9 +218,9 @@ impl Render for PaneWindow {
             .items_center()
             .gap(px(6.))
             .text_size(FontSize::Body)
-            .child(svg().flex_none().path(TERMINAL_ICON).size(px(14.)).text_color(fg.opacity(0.6)))
+            .child(svg().flex_none().path(TERMINAL_ICON).size(px(14.)).text_color(cx.theme().muted_foreground))
             .child(div().flex_shrink_0().max_w(gpui::relative(0.6)).truncate().text_color(fg.opacity(0.9)).child(name))
-            .children(dir.map(|dir| div().min_w_0().truncate().text_color(fg.opacity(0.45)).child(dir)))
+            .children(dir.map(|dir| div().min_w_0().truncate().text_color(cx.theme().muted_foreground).child(dir)))
             .window_control_area(WindowControlArea::Drag)
             .on_mouse_down(MouseButton::Left, |event: &MouseDownEvent, window, cx| {
                 crate::ui::drag_window(event, window, cx);

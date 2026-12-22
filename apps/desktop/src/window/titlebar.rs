@@ -202,7 +202,7 @@ pub(super) fn agent_mark(mark: Option<Mark>, id: impl Into<ElementId>, size: f32
 }
 
 /// 标签上的小图标：这个标签里有分屏正被别的终端里的程序操作着（分屏右上角有驱动标记）。
-fn driven_icon(id: impl Into<ElementId>, fg: Hsla) -> Stateful<Div> {
+fn driven_icon(id: impl Into<ElementId>, color: Hsla) -> Stateful<Div> {
     div()
         .id(id)
         .role(Role::Image)
@@ -210,7 +210,7 @@ fn driven_icon(id: impl Into<ElementId>, fg: Hsla) -> Stateful<Div> {
         .flex_none()
         .text_size(px(15.))
         .line_height(px(15.))
-        .text_color(fg.opacity(0.8))
+        .text_color(color)
         .child("⌨")
 }
 
@@ -337,7 +337,7 @@ impl WindowView {
         let dragged = DraggedTab { id, ix, title: title.clone(), width };
         let compact = width < px(TAB_COMPACT_WIDTH);
         let bell_dot = || div().size(px(6.)).rounded_full().bg(fg.opacity(0.8));
-        let hint_color = if cards { cx.theme().muted_foreground } else { fg.opacity(0.35) };
+        let (hint_color, subtle) = (cx.theme().muted_foreground, cx.theme().subtle_foreground);
         // 右侧槽位的内容：响铃标记优先，其次快捷键提示。
         let side_content = |shortcut: Option<SharedString>| {
             if tab.bell {
@@ -412,9 +412,9 @@ impl WindowView {
                 (true, true) => tab.bg(active_bg).text_color(fg).font_weight(FontWeight::MEDIUM),
                 (true, false) => tab.text_color(cx.theme().subtle_foreground).hover(|tab| tab.bg(hover_bg)),
                 (false, true) => tab.bg(active_bg).text_color(fg),
-                (false, false) => {
-                    tab.text_color(fg.opacity(0.55)).hover(|tab| tab.bg(hover_bg).text_color(fg.opacity(0.8)))
-                }
+                (false, false) => tab
+                    .text_color(cx.theme().muted_foreground)
+                    .hover(|tab| tab.bg(hover_bg).text_color(cx.theme().subtle_foreground)),
             })
             .on_mouse_down(
                 MouseButton::Left,
@@ -487,7 +487,7 @@ impl WindowView {
                         );
                     el.child(agent_mark(mark, ("tab-agent", id), AGENT_MARK_SIZE, !active, cx))
                         .child(label)
-                        .children(driven_tooltip.map(|driven| driven_icon(("tab-driven", id), fg).tooltip(driven)))
+                        .children(driven_tooltip.map(|driven| driven_icon(("tab-driven", id), subtle).tooltip(driven)))
                         .map(|el| {
                             if compact {
                                 el.children(tab.bell.then(|| div().flex_none().child(bell_dot()))).child(close)
@@ -517,7 +517,7 @@ impl WindowView {
                 _ => el
                     .child(close)
                     .child(titled(title, mark, ("tab-agent", id), !active, cx).flex_1())
-                    .children(driven_tooltip.map(|driven| driven_icon(("tab-driven", id), fg).tooltip(driven)))
+                    .children(driven_tooltip.map(|driven| driven_icon(("tab-driven", id), subtle).tooltip(driven)))
                     .children(side_slot),
             })
     }
@@ -556,7 +556,7 @@ impl WindowView {
         };
         let label = if tab.dirty { rust_i18n::t!("preview.modified_tab", name = label).into_owned() } else { label };
         let icon = if tab.diff {
-            svg().path(DIFF_ICON).flex_none().size(px(14.)).text_color(fg.opacity(0.8)).into_any_element()
+            svg().path(DIFF_ICON).flex_none().size(px(14.)).text_color(cx.theme().subtle_foreground).into_any_element()
         } else {
             img(file_icon(&base_name(&tab.path))).flex_none().size(px(14.)).into_any_element()
         };
@@ -625,7 +625,7 @@ impl WindowView {
                     .children(shortcut.filter(|_| !active).map(|shortcut| {
                         div()
                             .text_size(FontSize::Small)
-                            .text_color(fg.opacity(0.35))
+                            .text_color(cx.theme().muted_foreground)
                             .group_hover(group.clone(), |hint| hint.invisible())
                             .child(shortcut)
                     }))

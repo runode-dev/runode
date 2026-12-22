@@ -290,7 +290,6 @@ impl WindowView {
             return None;
         }
         let rows: Vec<_> = sessions.iter().enumerate().map(|(ix, session)| background_row(ix, session, cx)).collect();
-        let fg = cx.theme().foreground;
         let header = div()
             .flex_none()
             .h(scaled(28.))
@@ -304,7 +303,7 @@ impl WindowView {
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .text_color(fg.opacity(0.45))
+                    .text_color(cx.theme().muted_foreground)
                     .child(rust_i18n::t!("background.title").into_owned()),
             )
             .child(
@@ -314,7 +313,7 @@ impl WindowView {
                     .px(px(6.))
                     .py(px(2.))
                     .rounded(px(4.))
-                    .text_color(fg.opacity(0.55))
+                    .text_color(cx.theme().muted_foreground)
                     .on_press_down(cx, |this, window, cx| this.end_background(window, cx)),
             );
         Some(
@@ -373,7 +372,7 @@ fn background_row(ix: usize, session: &SessionInfo, cx: &mut Context<WindowView>
             .flex()
             .gap(px(4.))
             .text_size(FontSize::Small)
-            .text_color(fg.opacity(0.45))
+            .text_color(cx.theme().muted_foreground)
             .whitespace_nowrap()
             .children(agent.map(|agent| div().flex_none().child(agent)))
             // 路径长时留下结尾：最后几级目录最能区分。
@@ -393,7 +392,7 @@ fn background_row(ix: usize, session: &SessionInfo, cx: &mut Context<WindowView>
         .items_center()
         .gap(px(6.))
         .text_size(FontSize::Body)
-        .text_color(fg.opacity(0.7))
+        .text_color(cx.theme().subtle_foreground)
         .hover(|row| row.bg(hover_bg).text_color(fg))
         .on_press_down(cx, move |this, window, cx| this.open_background(id, window, cx))
         .child(mark)

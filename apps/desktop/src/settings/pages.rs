@@ -750,7 +750,7 @@ impl SettingsView {
                     .map(|bytes| {
                         static_text("scrollback-size", mib(bytes))
                             .text_size(FontSize::Small)
-                            .text_color(theme.foreground.opacity(0.55))
+                            .text_color(theme.muted_foreground)
                     });
                 div().flex().items_center().gap(px(8.)).children(size).child(field).into_any_element()
             }
@@ -921,7 +921,7 @@ impl SettingsView {
                                 div()
                                     .w(px(18.))
                                     .text_size(FontSize::Small)
-                                    .text_color(theme.foreground.opacity(0.55))
+                                    .text_color(theme.muted_foreground)
                                     .child(ix.to_string()),
                             )
                             .child(swatch(color, 18., theme))

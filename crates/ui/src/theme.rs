@@ -51,7 +51,7 @@ pub struct Theme {
     /// 次要按钮的底色和字色。
     pub secondary: Hsla,
     pub secondary_foreground: Hsla,
-    /// 不起眼的底色和淡下去的字。
+    /// 不起眼的底色和淡下去的字。字在各种底面上都要读得清，浅色主题里要浓一些。
     pub muted: Hsla,
     pub muted_foreground: Hsla,
     /// 次一级的字，比 `foreground` 淡、比 `muted_foreground` 浓。
@@ -122,8 +122,8 @@ impl Theme {
             secondary: mix(0.16),
             secondary_foreground: hsla(fg),
             muted: mix(0.04),
-            muted_foreground: hsla(fg).opacity(0.5),
-            subtle_foreground: hsla(fg).opacity(0.7),
+            muted_foreground: hsla(fg).opacity(if light { 0.75 } else { 0.6 }),
+            subtle_foreground: hsla(fg).opacity(if light { 0.85 } else { 0.8 }),
             surface: if light { hsla(bg) } else { mix(0.07) },
             field: if light { hsla(bg) } else { mix(0.016) },
             warning,
@@ -210,7 +210,7 @@ pub fn tab_track_colors(fg: Rgb, bg: Rgb) -> (Rgb, Rgb) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     const DARK: (Rgb, Rgb) = (Rgb(0xE6, 0xE1, 0xD8), Rgb(0x17, 0x16, 0x18));
@@ -218,6 +218,11 @@ mod tests {
 
     fn palette() -> [Rgb; 16] {
         std::array::from_fn(|i| Rgb(i as u8 * 10, 0x40, 0x80))
+    }
+
+    /// 缺省深色的主题，给画部件的测试用。
+    pub(crate) fn dark() -> Theme {
+        Theme::new(DARK.0, DARK.1, palette())
     }
 
     /// 每个 token 逐值等于它的算式。
@@ -239,7 +244,6 @@ mod tests {
             assert_eq!(theme.secondary_foreground, f);
             // 面板里的说明（`panel_message`）。
             assert_eq!(theme.muted, hsla(bg.mix(fg, 0.04)));
-            assert_eq!(theme.muted_foreground, f.opacity(0.5));
             // 各处的悬停底色。
             assert_eq!(theme.accent, hsla(bg.mix(fg, 0.06)));
             // 分隔线和浮层的描边。
@@ -258,8 +262,9 @@ mod tests {
             assert_eq!((theme.tab_track, theme.tab_active), (hsla(track), hsla(pill)));
             assert_eq!(theme.frame_hover, if light { hsla(track) } else { theme.accent });
             assert_ne!(theme.frame_hover, theme.frame);
-            // 次一级的字和非终端的底面。
-            assert_eq!(theme.subtle_foreground, f.opacity(0.7));
+            // 淡下去的字、次一级的字和非终端的底面。
+            let (muted, subtle) = if light { (0.75, 0.85) } else { (0.6, 0.8) };
+            assert_eq!((theme.muted_foreground, theme.subtle_foreground), (f.opacity(muted), f.opacity(subtle)));
             let (surface, field) = if light { (bg, bg) } else { (bg.mix(fg, 0.07), bg.mix(fg, 0.016)) };
             assert_eq!((theme.surface, theme.field), (hsla(surface), hsla(field)));
             // 状态色是固定值，不跟调色板。
@@ -276,6 +281,24 @@ mod tests {
         }
         assert!(Theme::new(LIGHT.0, LIGHT.1, palette()).is_light);
         assert!(!Theme::new(DARK.0, DARK.1, palette()).is_light);
+    }
+
+    /// 自带的两个主题里，淡下去的字在窗口、外框、浮层和选中的行上对比度都够 4.5:1。
+    #[test]
+    fn dimmed_text_stays_readable() {
+        let channel = |c: f32| if c <= 0.03928 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) };
+        let luminance = |c: Rgb| {
+            let [r, g, b] = [c.0, c.1, c.2].map(|c| channel(f32::from(c) / 255.));
+            0.2126 * r + 0.7152 * g + 0.0722 * b
+        };
+        for (fg, bg) in [DARK, (Rgb(0x38, 0x3a, 0x43), Rgb(0xfa, 0xfa, 0xfa))] {
+            let alpha = Theme::new(fg, bg, palette()).muted_foreground.a;
+            for base in [bg, frame_color(fg, bg), bg.mix(fg, 0.07), bg.mix(fg, 0.10)] {
+                let (a, b) = (luminance(base), luminance(base.mix(fg, alpha)));
+                let contrast = (a.max(b) + 0.05) / (a.min(b) + 0.05);
+                assert!(contrast >= 4.5, "{fg:?} on {base:?}: {contrast}");
+            }
+        }
     }
 
     /// 调色板里后写的算数；强调色和出错色没配置时用缺省的蓝和红。

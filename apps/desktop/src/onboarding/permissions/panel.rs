@@ -318,7 +318,7 @@ impl Render for PanelView {
                 .child(text)
         } else {
             static_text("permissions-panel-hint", rust_i18n::t!("onboarding.permissions_panel_hint").into_owned())
-                .text_color(theme.foreground.opacity(0.75))
+                .text_color(theme.subtle_foreground)
                 .text_size(FontSize::Body)
                 .text_center()
         };

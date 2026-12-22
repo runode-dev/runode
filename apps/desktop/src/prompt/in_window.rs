@@ -111,7 +111,7 @@ impl Render for InWindowPrompt {
                         .flex()
                         .flex_col()
                         .gap(px(2.))
-                        .text_color(fg.opacity(0.8))
+                        .text_color(cx.theme().subtle_foreground)
                         .children(detail.lines().map(|line| div().child(line.to_owned())).collect::<Vec<_>>()),
                 )
                 .child(scrollbar("prompt-detail-scrollbar", self.scroll.clone(), Axis::Vertical))

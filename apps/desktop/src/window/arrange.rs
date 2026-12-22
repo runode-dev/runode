@@ -216,7 +216,7 @@ impl WindowView {
         let picker = self.arrange_picker.as_ref()?;
         let selected_bg = cx.theme().popover_selected;
         let hover_bg = cx.theme().popover_hover;
-        let fg = cx.theme().foreground;
+        let (fg, muted) = (cx.theme().foreground, cx.theme().muted_foreground);
         let choice = |id: (&'static str, usize), label: SharedString, selected: bool| -> Stateful<Div> {
             div()
                 .id(id)
@@ -267,7 +267,7 @@ impl WindowView {
                 .flex()
                 .items_center()
                 .gap(px(6.))
-                .child(div().w(scaled(48.)).flex_none().text_color(fg.opacity(0.6)).child(label))
+                .child(div().w(scaled(48.)).flex_none().text_color(muted).child(label))
         };
         let open = Button::new("arrange-open", rust_i18n::t!("layout.open"))
             .variant(ButtonVariant::Secondary)
@@ -307,7 +307,7 @@ impl WindowView {
                     .border_t_1()
                     .border_color(cx.theme().border)
                     .text_size(FontSize::Small)
-                    .text_color(fg.opacity(0.45))
+                    .text_color(cx.theme().muted_foreground)
                     .child(rust_i18n::t!("layout.hint").into_owned()),
             );
         // 外层铺满窗口宽度、只为把浮层摆到正中，没有鼠标处理，不挡下面的点击。

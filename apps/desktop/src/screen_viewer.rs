@@ -1149,7 +1149,6 @@ impl ScreenViewer {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let open = self.menu_open(kind);
-        let fg = cx.theme().foreground;
         // 菜单挂在按钮下面，按钮下沿就是画面区域的上沿。
         let bottom = self.bounds.get().map_or(0., |(bounds, _)| f32::from(bounds.origin.y));
         Button::new(id, label)
@@ -1159,7 +1158,7 @@ impl ScreenViewer {
             // 菜单开着时不挂提示：按下就开，鼠标停在按钮上，提示到点会盖在菜单上面。
             .when(!open, |button| button.tooltip(tooltip(tip, None)))
             .child(current)
-            .child(svg_icon(CHEVRON_DOWN_ICON, fg.opacity(0.6)))
+            .child(svg_icon(CHEVRON_DOWN_ICON, cx.theme().muted_foreground))
             .opens_menu(cx, move |this| this.menu_open(kind), move |this, a11y, _, cx| this.show_menu(kind, a11y, cx))
             .when(open, |button| button.children(self.render_dropdown_menu(bottom, window, cx)))
             .into_any_element()
@@ -1321,7 +1320,7 @@ impl ScreenViewer {
             .flex()
             .items_center()
             .gap(px(6.))
-            .child(svg_icon(MONITOR_ICON, fg.opacity(0.6)))
+            .child(svg_icon(MONITOR_ICON, cx.theme().muted_foreground))
             .child(div().min_w_0().truncate().child(title))
             .when(titlebar.is_some(), |heading| heading.window_control_area(WindowControlArea::Drag))
             .on_mouse_down(

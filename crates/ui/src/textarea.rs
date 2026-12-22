@@ -791,6 +791,7 @@ mod tests {
         let text = Rc::new(Cell::new("one"));
         let shown = text.clone();
         let mut cx = gpui::TestAppContext::single();
+        cx.update(|cx| cx.set_global(crate::theme::tests::dark()));
         let (area, cx) = cx.add_window_view(|_, cx| {
             let mut area = TextareaState::new(cx);
             area.set_placeholder(move || shown.get(), cx);

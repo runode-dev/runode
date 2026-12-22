@@ -40,7 +40,7 @@ impl SelectTrigger {
 
 impl RenderOnce for SelectTrigger {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let chevron = cx.theme().foreground.opacity(0.6);
+        let chevron = cx.theme().muted_foreground;
         let Self { mut div, value, leading, trailing, extra } = self;
         let user = std::mem::take(div.style());
         let mut div = div

@@ -1294,7 +1294,6 @@ impl WindowView {
                 None => self.workspace().name.clone(),
             };
             let mark = self.tab().and_then(|tab| tab.mark(cx));
-            let fg = cx.theme().foreground;
             let inset = left_inset.max(right_inset);
             vec![
                 div()
@@ -1309,7 +1308,7 @@ impl WindowView {
                     .pl(px(inset - left_inset))
                     .pr(px(inset))
                     .flex()
-                    .text_color(fg.opacity(0.55))
+                    .text_color(cx.theme().muted_foreground)
                     .child(titled(title, mark, "window-agent", false, cx).flex_1())
                     .into_any_element(),
             ]

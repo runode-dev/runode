@@ -516,7 +516,7 @@ impl SettingsView {
                             div()
                                 .flex_1()
                                 .text_size(FontSize::Small)
-                                .text_color(theme.foreground.opacity(0.55))
+                                .text_color(theme.muted_foreground)
                                 .child(rust_i18n::t!("settings.keybind.custom_hint").into_owned()),
                         )
                         .child(open)
@@ -530,7 +530,7 @@ impl SettingsView {
                     .id("keybind-filter-empty")
                     .aria_static_text(rust_i18n::t!("search.no_results").into_owned())
                     .py(px(8.))
-                    .text_color(theme.foreground.opacity(0.55))
+                    .text_color(theme.muted_foreground)
                     .child(rust_i18n::t!("search.no_results").into_owned())
                     .into_any_element(),
             );
@@ -554,7 +554,7 @@ impl SettingsView {
                 .border_1()
                 .border_color(theme.control_border)
                 .text_size(FontSize::Small)
-                .text_color(theme.foreground.opacity(0.6))
+                .text_color(theme.muted_foreground)
                 .child(param.to_owned())
         });
         let title = div()
@@ -643,7 +643,7 @@ impl SettingsView {
                 RowKey::Digits(_) => rust_i18n::t!("settings.keybind.press_digit_hint"),
                 RowKey::Action(_) => rust_i18n::t!("settings.keybind.press_hint"),
             };
-            div().text_size(FontSize::Small).text_color(theme.foreground.opacity(0.55)).child(hint.into_owned())
+            div().text_size(FontSize::Small).text_color(theme.muted_foreground).child(hint.into_owned())
         });
         let conflict =
             self.keybinds.conflict.as_ref().filter(|conflict| conflict.target.row == row.key).map(|conflict| {
@@ -738,7 +738,7 @@ fn press_box(id: SharedString, theme: &Theme, cx: &mut Context<SettingsView>) ->
     Button::new(id, rust_i18n::t!("settings.keybind.press").into_owned())
         .variant(ButtonVariant::Outline)
         .border_color(theme.ring)
-        .text_color(theme.foreground.opacity(0.7))
+        .text_color(theme.subtle_foreground)
         .on_press(cx, |this, _, cx| {
             this.keybinds.stop_recording();
             cx.notify();

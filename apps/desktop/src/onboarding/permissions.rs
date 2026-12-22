@@ -345,9 +345,7 @@ fn row<V: 'static>(state: &Entity<Permissions>, kind: Kind, granted: bool, theme
                 )
                 .child(open),
         )
-        .child(
-            static_text(id("hint"), kind.hint()).text_color(theme.foreground.opacity(0.55)).text_size(FontSize::Small),
-        );
+        .child(static_text(id("hint"), kind.hint()).text_color(theme.muted_foreground).text_size(FontSize::Small));
     div().flex().items_center().gap(px(12.)).px(px(16.)).py(px(10.)).child(icon).child(text).child(status)
 }
 
@@ -403,7 +401,7 @@ impl Onboarding {
                         "onboarding-permissions-hint",
                         rust_i18n::t!("onboarding.permissions_drag_hint").into_owned(),
                     )
-                    .text_color(theme.foreground.opacity(0.75))
+                    .text_color(theme.subtle_foreground)
                     .flex_1()
                     .min_w_0()
                     .text_size(FontSize::Body),

@@ -855,7 +855,7 @@ impl Review {
 
         let a11y = window.is_a11y_active();
         let bg = theme.bg_rgb();
-        let dim = theme.foreground.opacity(0.4);
+        let dim = theme.muted_foreground;
         let selection = self.selection.map(ordered);
         let selected_bg = hsla(bg.mix(RENAMED, 0.30));
         let number = |n: Option<u32>| {

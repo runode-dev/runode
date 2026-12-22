@@ -527,7 +527,7 @@ impl GitPanel {
         let expanded = panel.repo_expanded(repo);
         let active = panel.active.as_deref() == Some(repo.root.as_path());
         let fg_hsla = cx.theme().foreground;
-        let dim = fg_hsla.opacity(0.5);
+        let dim = cx.theme().muted_foreground;
         let name = repo_name(repo);
         let kind = match repo.kind {
             RepoKind::Main => rust_i18n::t!("git.repo_kind.main"),
@@ -584,7 +584,7 @@ impl GitPanel {
                 title.tooltip(tooltip(format!("{kind} · {}", repo.root.display()), None))
             })
             .child(list::chevron(expanded, cx))
-            .child(svg().flex_none().path(GIT_ICON).size(px(13.)).text_color(fg_hsla.opacity(0.75)))
+            .child(svg().flex_none().path(GIT_ICON).size(px(13.)).text_color(cx.theme().subtle_foreground))
             .child(div().flex_initial().min_w_0().truncate().font_weight(gpui::FontWeight::SEMIBOLD).child(name))
             .child(div().flex_1().min_w_0().truncate().text_size(FontSize::Small).text_color(dim).child(detail))
             .child(more)
@@ -669,7 +669,7 @@ impl GitPanel {
                     cx.emit(GitPanelEvent::OpenBranchPicker { root: root.clone(), create_only: false, start: None })
                 }
             })
-            .child(svg().flex_none().path(BRANCH_ICON).size(px(14.)).text_color(fg_hsla.opacity(0.75)))
+            .child(svg().flex_none().path(BRANCH_ICON).size(px(14.)).text_color(cx.theme().subtle_foreground))
             .child(div().min_w_0().truncate().child(name));
         // 没提交的改动一共加减了多少行，为 0 的那边不画。
         let (added, removed) = (repo.added(), repo.removed());
@@ -1278,7 +1278,7 @@ impl Render for GitPanel {
         }
         self.sync_graphs(cx);
         let panel = self.state();
-        let dim = cx.theme().foreground.opacity(0.5);
+        let dim = cx.theme().muted_foreground;
         let multi = panel.git.as_ref().is_some_and(|git| panel.multi(git));
         let main_root = panel.git.as_ref().map(|git| git.main.root.clone());
         // 多个仓库时各块的忙碌状态写在块头上。

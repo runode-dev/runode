@@ -261,7 +261,7 @@ impl Kanban {
                 .child(label_row(
                     "todo-schedules-hint",
                     rust_i18n::t!("kanban.schedules_need_host").into_owned(),
-                    fg.opacity(0.6),
+                    cx.theme().muted_foreground,
                 ))
                 .child(open)
         });
@@ -342,12 +342,12 @@ impl Kanban {
                 .child(label_row(
                     "todo-schedules-empty",
                     rust_i18n::t!("kanban.no_schedules").into_owned(),
-                    fg.opacity(0.6),
+                    cx.theme().muted_foreground,
                 ))
                 .child(div().max_w(scaled(320.)).text_center().child(label_row(
                     "todo-schedules-empty-detail",
                     rust_i18n::t!("kanban.no_schedules_detail").into_owned(),
-                    fg.opacity(0.45),
+                    cx.theme().muted_foreground,
                 )))
                 .child(add)
         });
@@ -423,7 +423,7 @@ impl Kanban {
                     .py(px(2.))
                     .rounded(px(4.))
                     .text_size(FontSize::Small)
-                    .text_color(fg.opacity(0.7))
+                    .text_color(cx.theme().subtle_foreground)
                     .hover(move |row| row.bg(hover_bg))
                     .cursor_pointer()
                     .child(label);
@@ -513,8 +513,6 @@ impl Kanban {
                 .aria_label(action_for(&label, title))
                 .on_press(cx, move |this, window, cx| this.remove_schedule(id.clone(), window, cx))
         };
-        // 停用的字各调淡一档，一眼和还在排的分开；下面的记录链接照样能点，不跟着淡。
-        let (title_alpha, details_alpha) = if schedule.paused { (0.6, 0.4) } else { (1., 0.55) };
         let run_line = run_line_in(schedule, now, &rust_i18n::locale());
         let failed = run_line.as_ref().is_some_and(|(_, failed)| *failed);
         let spoken_next = match &held_text {
@@ -528,8 +526,7 @@ impl Kanban {
         let theme = cx.theme();
         let (destructive, warning, muted) = (theme.destructive, theme.warning_text, theme.muted_foreground);
         let small = |text: String, color| div().text_size(FontSize::Small).text_color(color).truncate().child(text);
-        let run_line =
-            run_line.map(|(line, failed)| small(line, if failed { destructive } else { fg.opacity(details_alpha) }));
+        let run_line = run_line.map(|(line, failed)| small(line, if failed { destructive } else { muted }));
         // 这一行是要用户留意的提醒，折行写全，不截断。
         let held_line = held_text.map(|text| div().text_size(FontSize::Small).text_color(warning).child(text));
         let idle = schedule.paused || schedule.next_fire.is_none();
@@ -541,19 +538,18 @@ impl Kanban {
         } else if idle {
             (CLOCK_ICON, muted)
         } else {
-            (CLOCK_ICON, fg.opacity(0.7))
+            (CLOCK_ICON, cx.theme().subtle_foreground)
         };
         // 下一次什么时候是最要紧的一条，和标题放在一行、靠右；停用和不会再跑时调淡。
         let next_color = if idle { muted } else { fg };
         // 说明那一行：规则、项目、agent、工作树，agent 画成 logo。辅助工具读上面的 `description`。放不下时
         // 规则留全，后面几段各自截断。
-        let meta_color = fg.opacity(details_alpha);
         let parts = [div().flex_none().child(rule).into_any_element()]
             .into_iter()
             .chain(place.map(detail_text))
-            .chain([agent_badge(&schedule.spec.agent, meta_color)])
+            .chain([agent_badge(&schedule.spec.agent, muted)])
             .chain(worktree.map(detail_text));
-        let meta = detail_row(parts, meta_color);
+        let meta = detail_row(parts, muted);
         div()
             .id(named("todo-schedule", &schedule.id))
             .role(Role::ListItem)
@@ -589,7 +585,8 @@ impl Kanban {
                                     .min_w_0()
                                     .truncate()
                                     .font_weight(FontWeight::MEDIUM)
-                                    .text_color(fg.opacity(title_alpha))
+                                    // 停用的标题调淡，一眼和还在排的分开。
+                                    .text_color(if schedule.paused { muted } else { fg })
                                     .child(schedule.spec.title.clone()),
                             )
                             .child(

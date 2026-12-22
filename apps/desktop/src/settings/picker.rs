@@ -289,7 +289,7 @@ impl SettingsView {
                             div()
                                 .flex_none()
                                 .text_size(FontSize::Small)
-                                .text_color(theme.foreground.opacity(0.45))
+                                .text_color(theme.muted_foreground)
                                 .child(detail)
                         }))
                         .into_any_element(),
@@ -313,7 +313,7 @@ impl SettingsView {
             static_text("picker-empty", rust_i18n::t!("settings.no_matches").into_owned())
                 .px(px(12.))
                 .py(px(10.))
-                .text_color(theme.foreground.opacity(0.5))
+                .text_color(theme.muted_foreground)
         });
         let panel = Popover::new("picker")
             .role(Role::Dialog)
@@ -330,7 +330,7 @@ impl SettingsView {
                     .pt(px(10.))
                     .pb(px(4.))
                     .text_size(FontSize::Small)
-                    .text_color(theme.foreground.opacity(0.55))
+                    .text_color(theme.muted_foreground)
                     .child(picker.title.clone()),
             )
             .child(Input::new(&picker.field).h(scaled(30.)).mx(px(8.)).bg(theme.mix(0.10)))

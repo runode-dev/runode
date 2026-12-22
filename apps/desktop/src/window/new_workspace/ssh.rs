@@ -518,7 +518,7 @@ impl WindowView {
     /// 对话框上面的一行：「主机」，按下弹出主机菜单的按钮，选着远端主机时它的连接状态。
     pub(super) fn render_host_picker(&self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
         let dialog = self.new_workspace.as_ref()?;
-        let fg = cx.theme().foreground;
+        let (fg, muted) = (cx.theme().foreground, cx.theme().muted_foreground);
         let open = self.host_menu_open();
         let name = display_name(&dialog.host, cx);
         let picker = Button::new(
@@ -532,7 +532,7 @@ impl WindowView {
         .aria_expanded(open)
         .when(open, |button| button.bg(cx.theme().mix(0.10)))
         .child(div().min_w_0().truncate().font_weight(gpui::FontWeight::MEDIUM).child(name))
-        .child(svg().flex_none().path(CHEVRON_DOWN_ICON).size(px(12.)).text_color(fg.opacity(0.6)))
+        .child(svg().flex_none().path(CHEVRON_DOWN_ICON).size(px(12.)).text_color(muted))
         .opens_menu(cx, Self::host_menu_open, |this, a11y, _, cx| this.open_host_menu(a11y, cx))
         // 菜单最高到窗口底边，按钮的下沿取对话框顶上这一行大致的位置。
         .when(open, |button| button.children(self.render_dropdown_menu_rightward(TITLEBAR_HEIGHT + 150., window, cx)));
@@ -556,7 +556,7 @@ impl WindowView {
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .text_color(fg.opacity(0.6))
+                        .text_color(muted)
                         .tooltip(tooltip(text.clone(), None))
                         .child(text),
                 )
@@ -576,9 +576,7 @@ impl WindowView {
                 .flex()
                 .items_center()
                 .gap(px(10.))
-                .child(
-                    div().flex_none().text_color(fg.opacity(0.6)).child(rust_i18n::t!("workspace.host").into_owned()),
-                )
+                .child(div().flex_none().text_color(muted).child(rust_i18n::t!("workspace.host").into_owned()))
                 .child(picker)
                 .children(status),
         )
@@ -586,7 +584,7 @@ impl WindowView {
 
     /// 「添加 SSH 主机」展开后的一栏：主机输入框和连接按钮，下面是 `~/.ssh/config` 里还没连过、对得上输入的主机。
     pub(super) fn render_add_host(&self, adding: &AddHost, cx: &mut Context<Self>) -> Div {
-        let fg = cx.theme().foreground;
+        let muted = cx.theme().muted_foreground;
         let field_bg = cx.theme().mix(0.03);
         let hover_bg = cx.theme().accent;
         let connect = Button::new("ssh-connect", rust_i18n::t!("workspace.ssh_connect"))
@@ -642,14 +640,14 @@ impl WindowView {
             .child(
                 div()
                     .text_size(FontSize::Small)
-                    .text_color(fg.opacity(0.55))
+                    .text_color(muted)
                     .child(rust_i18n::t!("workspace.host_add_detail").into_owned()),
             )
             .when(!hosts.is_empty(), |body| {
                 body.child(
                     div()
                         .text_size(FontSize::Small)
-                        .text_color(fg.opacity(0.55))
+                        .text_color(muted)
                         .child(rust_i18n::t!("workspace.host_add_config").into_owned()),
                 )
                 .child(div().id("ssh-hosts").role(Role::List).flex().flex_col().children(hosts))
@@ -659,25 +657,25 @@ impl WindowView {
     /// 远端主机上展开的一种来源：目录浏览，克隆和新建另有名字框；主机还没连上时是连接状态。
     pub(super) fn render_remote_source(&self, source: Source, cx: &mut Context<Self>) -> Option<Div> {
         let dialog = self.new_workspace.as_ref().filter(|dialog| !dialog.host.is_local())?;
-        let fg = cx.theme().foreground;
+        let (fg, muted) = (cx.theme().foreground, cx.theme().muted_foreground);
         let field_bg = cx.theme().mix(0.03);
         let hover_bg = cx.theme().accent;
         let body = div().flex().flex_col().gap(px(8.)).pl(px(48.)).pr(px(16.)).pb(px(12.));
         let Some(browse) = dialog.browse.as_ref() else {
             let text = rust_i18n::t!("workspace.remote_waiting", status = status_text(&hosts::status_of(&dialog.host)))
                 .into_owned();
-            return Some(body.child(
-                div().id("ssh-waiting").aria_static_text(text.clone()).text_color(fg.opacity(0.55)).child(text),
-            ));
+            return Some(
+                body.child(div().id("ssh-waiting").aria_static_text(text.clone()).text_color(muted).child(text)),
+            );
         };
         let row = |id: SharedString, label: String, icon: AnyElement, dim: bool| {
-            list_row(id, label.clone(), hover_bg).child(icon).child(
-                div().flex_1().min_w_0().truncate().when(dim, |text| text.text_color(fg.opacity(0.55))).child(label),
-            )
+            list_row(id, label.clone(), hover_bg)
+                .child(icon)
+                .child(div().flex_1().min_w_0().truncate().when(dim, |text| text.text_color(muted)).child(label))
         };
         let up = browse.path.as_deref().and_then(Path::parent).map(Path::to_path_buf);
         let up_row = up.map(|parent| {
-            let icon = svg().flex_none().path(ARROW_UP_ICON).size(px(14.)).text_color(fg.opacity(0.6));
+            let icon = svg().flex_none().path(ARROW_UP_ICON).size(px(14.)).text_color(muted);
             row("ssh-parent-dir".into(), rust_i18n::t!("workspace.ssh_up").into_owned(), icon.into_any_element(), false)
                 .on_press(cx, move |this, _, cx| this.list_remote(Some(parent.clone()), None, cx))
                 .into_any_element()
@@ -691,9 +689,8 @@ impl WindowView {
                 .into_any_element()
         });
         let dirs: Vec<AnyElement> = dirs.collect();
-        let label = |key: &str| {
-            div().text_size(FontSize::Small).text_color(fg.opacity(0.55)).child(rust_i18n::t!(key).into_owned())
-        };
+        let label =
+            |key: &str| div().text_size(FontSize::Small).text_color(muted).child(rust_i18n::t!(key).into_owned());
         let open = (source == Source::Browse).then(|| {
             Button::new("ssh-open", rust_i18n::t!("workspace.ssh_open"))
                 .variant(ButtonVariant::Default)
@@ -715,7 +712,7 @@ impl WindowView {
             )
         });
         let error = browse.error.clone().or_else(|| dialog.error.clone()).map(|error| {
-            div().id("ssh-error").aria_static_text(error.clone()).text_color(fg.opacity(0.7)).child(error)
+            div().id("ssh-error").aria_static_text(error.clone()).text_color(cx.theme().subtle_foreground).child(error)
         });
         Some(
             body.child(label(dir_label))

@@ -313,7 +313,6 @@ impl Kanban {
         a11y: bool,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let fg = cx.theme().foreground;
         let name = column_name(column);
         let count = rust_i18n::t!("kanban.count", count = cards.len()).into_owned();
         let rows: Vec<_> = cards
@@ -342,7 +341,11 @@ impl Kanban {
                 .items_center()
                 .justify_center()
                 .gap(px(4.))
-                .child(label_row(("todo-column-empty", column_index(column)), text.into_owned(), fg.opacity(0.4)))
+                .child(label_row(
+                    ("todo-column-empty", column_index(column)),
+                    text.into_owned(),
+                    cx.theme().muted_foreground,
+                ))
                 .children(add)
         });
         let theme = cx.theme();
@@ -1109,7 +1112,7 @@ fn pull_row(pr: &PullRequest, todo: &str, cx: &mut Context<Kanban>) -> Stateful<
         ("OPEN", Checks::Passing) => svg().path(SUCCESS_ICON).text_color(hsla(ADDED)),
         ("OPEN", Checks::Failing) => svg().path(FAILURE_ICON).text_color(hsla(REMOVED)),
         ("OPEN", Checks::Pending) => svg().path(PENDING_ICON).text_color(hsla(MODIFIED)),
-        _ => svg().path(GIT_ICON).text_color(fg.opacity(0.45)),
+        _ => svg().path(GIT_ICON).text_color(cx.theme().muted_foreground),
     };
     let summary = pull_summary(pr);
     let url = pr.url.clone();
@@ -1122,7 +1125,7 @@ fn pull_row(pr: &PullRequest, todo: &str, cx: &mut Context<Kanban>) -> Stateful<
         .gap(px(4.))
         .min_w_0()
         .text_size(FontSize::Small)
-        .text_color(fg.opacity(0.55))
+        .text_color(cx.theme().muted_foreground)
         .cursor_pointer()
         .hover(move |row| row.text_color(fg))
         .child(icon.flex_none().size(px(11.)))

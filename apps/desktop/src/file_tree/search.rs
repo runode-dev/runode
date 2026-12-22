@@ -708,7 +708,7 @@ impl FileTree {
                     if on {
                         item.bg(on_bg).text_color(fg)
                     } else {
-                        item.text_color(fg.opacity(0.55)).hover(|item| item.text_color(fg))
+                        item.text_color(muted).hover(|item| item.text_color(fg))
                     }
                 })
                 .tooltip(tooltip(tip, None))
@@ -729,7 +729,7 @@ impl FileTree {
         let clear = has_query.then(|| {
             small_button("search-clear", rust_i18n::t!("files.clear_search").into_owned(), false)
                 .role(Role::Button)
-                .child(svg().path(CLOSE_ICON).size(px(12.)).text_color(fg.opacity(0.6)))
+                .child(svg().path(CLOSE_ICON).size(px(12.)).text_color(cx.theme().muted_foreground))
                 .on_press(cx, |this, _, cx| {
                     this.search.field.update(cx, |field, cx| field.set_query(String::new(), cx));
                     this.sync_file_search(cx);
@@ -773,7 +773,7 @@ impl FileTree {
                 .child(
                     div()
                         .text_size(FontSize::Body)
-                        .text_color(fg.opacity(0.7))
+                        .text_color(cx.theme().subtle_foreground)
                         .child(rust_i18n::t!(label).into_owned()),
                 )
                 .child(input_box(field, focused))
@@ -850,7 +850,7 @@ impl FileTree {
             .px(px(10.))
             .pb(px(4.))
             .text_size(FontSize::Body)
-            .text_color(cx.theme().foreground.opacity(0.5));
+            .text_color(cx.theme().muted_foreground);
         Some(
             div()
                 .flex_1()
@@ -961,7 +961,7 @@ impl FileTree {
                             .text_color(dim)
                             .child(line.line.to_string()),
                     )
-                    .child(div().flex_1().min_w_0().truncate().text_color(fg.opacity(0.7)).child(text));
+                    .child(div().flex_1().min_w_0().truncate().text_color(cx.theme().subtle_foreground).child(text));
                 let label = format!("{}: {}", line.line, line.text).into();
                 (*depth, format!("{}:{}", found.path.display(), line.line), content, label)
             }

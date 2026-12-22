@@ -177,7 +177,7 @@ impl WindowView {
                 .aria_static_text(text.clone())
                 .px(px(10.))
                 .py(px(10.))
-                .text_color(fg.opacity(0.5))
+                .text_color(cx.theme().muted_foreground)
                 .child(text.into_owned())
         });
         let rows: Vec<_> = rows
@@ -218,13 +218,15 @@ impl WindowView {
                                     .flex()
                                     .gap(px(6.))
                                     .child(div().flex_none().text_color(fg).child(entry.kind_name()))
-                                    .child(div().min_w_0().truncate().text_color(fg.opacity(0.6)).child(place)),
+                                    .child(
+                                        div().min_w_0().truncate().text_color(cx.theme().muted_foreground).child(place),
+                                    ),
                             )
                             // 路径长时留下结尾：最后几级目录最能区分。
                             .child(
                                 div()
                                     .text_size(FontSize::Small)
-                                    .text_color(fg.opacity(0.45))
+                                    .text_color(cx.theme().muted_foreground)
                                     .overflow_hidden()
                                     .whitespace_nowrap()
                                     .text_ellipsis_start()
@@ -235,7 +237,7 @@ impl WindowView {
                         div()
                             .flex_none()
                             .text_size(FontSize::Small)
-                            .text_color(fg.opacity(0.45))
+                            .text_color(cx.theme().muted_foreground)
                             .child(entry.mark.status.label()),
                     )
             })

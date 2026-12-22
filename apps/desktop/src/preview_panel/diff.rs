@@ -742,7 +742,7 @@ impl PreviewPanel {
         let actionable = self.diff_hunks_actionable(target, view);
         let theme = cx.theme().clone();
         let bg = theme.bg_rgb();
-        let dim = theme.foreground.opacity(0.4);
+        let dim = theme.muted_foreground;
         let selection = preview.diff_selection.selection.map(ordered);
         let selected_bg = hsla(bg.mix(RENAMED, 0.30));
         let worktree = target.side == DiffSide::Worktree;
@@ -897,7 +897,6 @@ impl PreviewPanel {
         buttons.push((Some(SPARKLE_ICON), "git.quote_hunk", None));
         // 按钮挂在 diff 的行里，跟着正文的 `preview-font-size` 走，不跟界面字号，才装得进这一行。
         let font_size = self.input.font_size;
-        let fg_hsla = cx.theme().foreground;
         let (header_bg, hover_bg) = (cx.theme().mix(0.05), cx.theme().mix(0.12));
         let check = check.map(|(state, action)| {
             let label = action_for(&rust_i18n::t!("git.stage_hunk"), &name);
@@ -913,7 +912,7 @@ impl PreviewPanel {
             .gap(px(6.))
             .bg(header_bg)
             .children(check)
-            .child(div().flex_1().min_w_0().truncate().text_color(fg_hsla.opacity(0.5)).child(title))
+            .child(div().flex_1().min_w_0().truncate().text_color(cx.theme().muted_foreground).child(title))
             .children(buttons.into_iter().enumerate().map(|(bi, (icon, key, action))| {
                 let text = rust_i18n::t!(key).into_owned();
                 div()
@@ -928,9 +927,9 @@ impl PreviewPanel {
                     .items_center()
                     .gap(px(4.))
                     .text_size(px(font_size - 2.))
-                    .text_color(fg_hsla.opacity(0.8))
+                    .text_color(cx.theme().subtle_foreground)
                     .hover(|button| button.bg(hover_bg))
-                    .children(icon.map(|icon| svg().path(icon).size(px(12.)).text_color(fg_hsla.opacity(0.75))))
+                    .children(icon.map(|icon| svg().path(icon).size(px(12.)).text_color(cx.theme().subtle_foreground)))
                     .child(text)
                     .on_press_down(cx, move |this, window, cx| this.hunk_button(tab, hunk, action, window, cx))
             }))

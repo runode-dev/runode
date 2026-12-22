@@ -111,7 +111,6 @@ impl WindowView {
     pub(super) fn render_ask(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         let dialog = self.asks.front()?;
         let id = dialog.id;
-        let fg = cx.theme().foreground;
         let title = rust_i18n::t!("ssh.ask_title", host = dialog.ask.host.as_str()).into_owned();
         // ssh 的提示常是好几行（主机指纹），照原样一行一行画。
         let prompt = div()
@@ -120,7 +119,7 @@ impl WindowView {
             .flex()
             .flex_col()
             .gap(px(2.))
-            .text_color(fg.opacity(0.8))
+            .text_color(cx.theme().subtle_foreground)
             .children(dialog.ask.prompt.lines().map(|line| div().child(line.to_owned())));
         let button = |key: &'static str, label: String, variant: ButtonVariant| {
             Button::new(key, label).variant(variant).h_auto().py(px(5.)).px(px(12.)).cursor_pointer()

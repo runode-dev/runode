@@ -556,7 +556,7 @@ impl WindowView {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(svg().path(icon).size(px(13.)).text_color(fg.opacity(0.6)))
+                    .child(svg().path(icon).size(px(13.)).text_color(cx.theme().muted_foreground))
                     .children(status_color.map(|color| {
                         div()
                             .absolute()

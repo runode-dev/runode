@@ -243,7 +243,7 @@ fn status_badge(id: &'static str, text: SharedString, done: bool) -> Badge {
 }
 
 fn body_color(theme: &Theme) -> gpui::Hsla {
-    theme.foreground.opacity(0.6)
+    theme.muted_foreground
 }
 
 /// 栏里的一段字。

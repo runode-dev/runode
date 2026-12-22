@@ -11,6 +11,7 @@ use super::{
     CARET_WIDTH, Metrics, PLACEHOLDER_INSET, TextareaState,
     rows::{Row, row_at, rows_from_lines, selection_spans, x_in_row},
 };
+use crate::theme::ActiveTheme as _;
 
 /// 留给光标的宽度之外才是折行宽度，免得行尾的光标被裁掉。
 fn wrap_width(width: Pixels) -> Pixels {
@@ -23,11 +24,11 @@ fn placeholder_wrap_width(width: Pixels) -> Pixels {
 }
 
 /// 提示文字的样式段：颜色调淡。
-fn placeholder_run(style: &TextStyle, len: usize) -> TextRun {
+fn placeholder_run(style: &TextStyle, len: usize, cx: &App) -> TextRun {
     TextRun {
         len,
         font: style.font(),
-        color: style.color.opacity(0.4),
+        color: style.color.opacity(cx.theme().muted_foreground.a),
         background_color: None,
         underline: None,
         strikethrough: None,
@@ -134,7 +135,7 @@ impl Element for TextareaText {
             let mut rows = count(area.content.clone().into(), &area.runs(&style), width.map(wrap_width), window);
             // 空着时提示文字折成几行就撑几行，免得被裁掉。
             if let Some(placeholder) = area.shown_placeholder() {
-                let run = placeholder_run(&style, placeholder.len());
+                let run = placeholder_run(&style, placeholder.len(), cx);
                 let wrap = width.map(placeholder_wrap_width);
                 rows = rows.max(count(placeholder, &[run], wrap, window));
             }
@@ -164,7 +165,7 @@ impl Element for TextareaText {
             .unwrap_or_default();
         let rows = rows_from_lines(&lines);
         let placeholder = area.shown_placeholder().map(|text| {
-            let run = placeholder_run(&style, text.len());
+            let run = placeholder_run(&style, text.len(), cx);
             let wrap = placeholder_wrap_width(bounds.size.width);
             window
                 .text_system()

@@ -328,14 +328,9 @@ impl WindowView {
 
     pub(in crate::window) fn render_add_task(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         let dialog = self.add_task.as_ref()?;
-        let fg = cx.theme().foreground;
+        let (fg, subtle) = (cx.theme().foreground, cx.theme().subtle_foreground);
         let field = |label: String, input: &Entity<InputState>| {
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(6.))
-                .child(div().text_color(fg.opacity(0.7)).child(label))
-                .child(Input::new(input))
+            div().flex().flex_col().gap(px(6.)).child(div().text_color(subtle).child(label)).child(Input::new(input))
         };
         // 对话框底下的按钮：比 `ButtonSize::Default` 高一些，高度由上下留白撑开。
         let button = |id: &'static str, label: String, variant: ButtonVariant| {
@@ -362,7 +357,7 @@ impl WindowView {
             .border_color(if dialog.recording.is_some() { fg.opacity(0.6) } else { fg.opacity(0.2) })
             .cursor_pointer()
             .when(dialog.shortcut.is_none() || dialog.recording.is_some(), |shortcut| {
-                shortcut.text_color(fg.opacity(0.55))
+                shortcut.text_color(cx.theme().muted_foreground)
             })
             .child(shortcut_label)
             .on_press(cx, |this, window, cx| this.record_task_shortcut(window, cx));
@@ -372,7 +367,7 @@ impl WindowView {
                 .px(px(6.))
                 .py(px(3.))
                 .rounded(px(4.))
-                .text_color(fg.opacity(0.6))
+                .text_color(cx.theme().muted_foreground)
                 .cursor_pointer()
                 .on_press(cx, |this, _, cx| {
                     if let Some(dialog) = &mut this.add_task {
@@ -424,7 +419,7 @@ impl WindowView {
                     div()
                         .id("add-task-bound-command")
                         .aria_static_text(command.clone())
-                        .text_color(fg.opacity(0.7))
+                        .text_color(cx.theme().subtle_foreground)
                         .child(command.clone()),
                 )
             })
@@ -437,7 +432,7 @@ impl WindowView {
                             .flex()
                             .items_center()
                             .gap(px(8.))
-                            .child(div().text_color(fg.opacity(0.7)).child(scope_label.clone()))
+                            .child(div().text_color(cx.theme().subtle_foreground).child(scope_label.clone()))
                             .child(
                                 Segmented::new("add-task-scope", scope_label)
                                     .option(
@@ -462,7 +457,7 @@ impl WindowView {
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .child(div().text_color(fg.opacity(0.7)).child(shortcut_title))
+                    .child(div().text_color(cx.theme().subtle_foreground).child(shortcut_title))
                     .child(shortcut_box)
                     .children(clear_shortcut),
             )
@@ -471,10 +466,16 @@ impl WindowView {
                 div()
                     .id("add-task-shortcut-taken")
                     .aria_static_text(text.clone())
-                    .text_color(fg.opacity(0.7))
+                    .text_color(cx.theme().subtle_foreground)
                     .child(text)
             }))
-            .child(div().id("add-task-hint").aria_static_text(hint.clone()).text_color(fg.opacity(0.55)).child(hint))
+            .child(
+                div()
+                    .id("add-task-hint")
+                    .aria_static_text(hint.clone())
+                    .text_color(cx.theme().muted_foreground)
+                    .child(hint),
+            )
             .children(dialog.error.clone().map(|error| {
                 div().id("add-task-error").aria_static_text(error.clone()).text_color(gpui::red()).child(error)
             }))

@@ -18,7 +18,7 @@ pub fn headline(id: &'static str, text: String, size: f32) -> Stateful<Div> {
 
 /// 大标题下面的一段说明。
 pub fn lead(id: &'static str, text: String, theme: &Theme) -> Stateful<Div> {
-    static_text(id, text).text_color(theme.foreground.opacity(0.6)).text_size(FontSize::Title).line_height(scaled(24.))
+    static_text(id, text).text_color(theme.muted_foreground).text_size(FontSize::Title).line_height(scaled(24.))
 }
 
 /// 主按钮：反色、圆角到底。`text` 是报给辅助工具的名字，`arrow` 时画出来的字后面带个箭头。

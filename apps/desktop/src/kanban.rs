@@ -874,7 +874,7 @@ impl Render for Kanban {
         let excerpt_sessions = if self.page == Page::Todos { self.running_sessions(data) } else { Vec::new() };
         self.follow_excerpts(excerpt_sessions, cx);
         let header = self.render_header(data, &history_title, window, cx);
-        let error = data.error.clone().map(|error| label_row("kanban-error", error, fg.opacity(0.75)));
+        let error = data.error.clone().map(|error| label_row("kanban-error", error, cx.theme().subtle_foreground));
         let (content, flights) = match self.page {
             Page::Todos => (self.render_columns(data, a11y, cx).into_any_element(), self.render_flights(data, cx)),
             Page::Schedules => (self.render_schedules(data, cx).into_any_element(), Vec::new()),

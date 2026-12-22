@@ -569,7 +569,7 @@ impl WindowView {
                 .flex()
                 .items_center()
                 .gap(px(5.))
-                .child(sync_icon("status-update-spinner", true, 13., fg_h.opacity(0.6)))
+                .child(sync_icon("status-update-spinner", true, 13., cx.theme().muted_foreground))
                 .child(label)
         });
         let pinned = self.render_pinned_workflows(cx);
@@ -601,7 +601,7 @@ impl WindowView {
                 .tooltip(tooltip(crate::remote_hosts::status_text(&status), None))
                 .child(div().flex_none().size(px(6.)).rounded_full().bg(color))
                 .child(name)
-                .child(div().text_color(fg_h.opacity(0.5)).child(state))
+                .child(div().text_color(cx.theme().muted_foreground).child(state))
         });
         let hosts_item = (!cx.global::<AppConfig>().0.status_bar_hidden.contains(&StatusItem::Hosts))
             .then(|| self.render_hosts_item(cx));
@@ -836,7 +836,6 @@ impl WindowView {
             None,
             rust_i18n::t!("status.sleep_title").into_owned(),
             format!("{} · {state}", sleep_label(current)),
-            fg_h,
             cx,
         );
         let options = [
@@ -880,7 +879,7 @@ impl WindowView {
                         .child(
                             div()
                                 .text_size(FontSize::Small)
-                                .text_color(fg_h.opacity(0.55))
+                                .text_color(cx.theme().muted_foreground)
                                 .child(rust_i18n::t!(detail).into_owned()),
                         ),
                 )
@@ -910,7 +909,6 @@ impl WindowView {
     }
 
     fn render_resources_popover(&self, cx: &mut Context<Self>) -> AnyElement {
-        let fg_h = cx.theme().foreground;
         let Some(status) = cx.try_global::<Status>() else { return div().into_any_element() };
         let procs = &status.procs;
         let total = status.total();
@@ -932,7 +930,7 @@ impl WindowView {
                         .flex_none()
                         .w(scaled(CPU_WIDTH))
                         .text_right()
-                        .text_color(fg_h.opacity(0.7))
+                        .text_color(cx.theme().subtle_foreground)
                         .child(format_cpu(usage.cpu)),
                 )
                 .child(div().flex_none().w(scaled(MEMORY_WIDTH)).text_right().child(format_bytes(usage.memory)))
@@ -960,7 +958,7 @@ impl WindowView {
             rows.extend(terminals.into_iter().map(|(title, usage)| row(title, usage, true, false).into_any_element()));
         }
         if rows.is_empty() {
-            rows.push(empty_note(rust_i18n::t!("status.no_terminals").into_owned(), fg_h).into_any_element());
+            rows.push(empty_note(rust_i18n::t!("status.no_terminals").into_owned(), cx).into_any_element());
         }
         let app = std::process::id();
         let helpers = procs.helpers().into_iter().map(|(helper, pid)| {
@@ -985,7 +983,7 @@ impl WindowView {
             .flex()
             .items_center()
             .text_size(FontSize::Small)
-            .text_color(fg_h.opacity(0.5))
+            .text_color(cx.theme().muted_foreground)
             .border_b_1()
             .border_color(cx.theme().border)
             .child(div().flex_1().child(rust_i18n::t!("status.name").into_owned()))
@@ -1005,7 +1003,6 @@ impl WindowView {
                 Some(MEMORY_ICON),
                 rust_i18n::t!("status.resources_title").into_owned(),
                 format!("{} · {}", format_cpu(total.cpu), format_bytes(total.memory)),
-                fg_h,
                 cx,
             ))
             .child(columns)
@@ -1016,7 +1013,7 @@ impl WindowView {
     /// 端口浮层里当前工作区所在的远端主机 `host` 那一节：标题和那台机器上在监听的端口，点了转到本机再打开，
     /// 转着的写出本机的端口、能停掉。
     fn render_remote_ports(&self, host: &HostId, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let fg_h = cx.theme().foreground;
+        let subtle = cx.theme().subtle_foreground;
         let hover_bg = cx.theme().popover_hover;
         let ports = cx.try_global::<Status>().and_then(|status| status.remote_ports.get(host).cloned());
         let forwarded = hosts::forward::forwarded(host);
@@ -1029,12 +1026,12 @@ impl WindowView {
                 .px(px(8.))
                 .flex()
                 .items_center()
-                .text_color(fg_h.opacity(0.55))
+                .text_color(cx.theme().muted_foreground)
                 .into_any_element(),
         ];
         let ports = ports.unwrap_or_default();
         if ports.is_empty() {
-            rows.push(empty_note(rust_i18n::t!("status.no_remote_ports").into_owned(), fg_h).into_any_element());
+            rows.push(empty_note(rust_i18n::t!("status.no_remote_ports").into_owned(), cx).into_any_element());
         }
         for port in ports {
             let local = forwarded.iter().find(|(remote, _)| *remote == port.port).map(|&(_, local)| local);
@@ -1050,10 +1047,10 @@ impl WindowView {
                     .on_press_down(cx, move |_, _, cx| stop_remote_port(host.clone(), number, cx))
             });
             rows.push(
-                port_row("remote-port", &port, to.as_deref(), fg_h, hover_bg, move |cx| {
+                port_row("remote-port", &port, to.as_deref(), subtle, hover_bg, move |cx| {
                     open_remote_port(open_host.clone(), number, cx)
                 })
-                .children(to.map(|to| div().flex_none().text_color(fg_h.opacity(0.5)).child(to)))
+                .children(to.map(|to| div().flex_none().text_color(cx.theme().muted_foreground).child(to)))
                 .children(stop)
                 .into_any_element(),
             );
@@ -1063,7 +1060,7 @@ impl WindowView {
     }
 
     fn render_ports_popover(&self, external_open: bool, cx: &mut Context<Self>) -> AnyElement {
-        let fg_h = cx.theme().foreground;
+        let subtle = cx.theme().subtle_foreground;
         let host = self.workspace().host.clone();
         let remote = if host.is_local() { Vec::new() } else { self.render_remote_ports(&host, cx) };
         let Some(status) = cx.try_global::<Status>() else { return div().into_any_element() };
@@ -1081,9 +1078,10 @@ impl WindowView {
         let view = cx.entity().downgrade();
         let local_row = |id: &'static str, port: &Port, workspace: Option<SharedString>| {
             let url = format!("http://localhost:{}", port.port);
-            port_row(id, port, workspace.as_deref(), fg_h, hover_bg, move |cx| cx.open_url(&url)).children(
-                workspace
-                    .map(|name| div().flex_none().max_w(px(120.)).truncate().text_color(fg_h.opacity(0.5)).child(name)),
+            port_row(id, port, workspace.as_deref(), subtle, hover_bg, move |cx| cx.open_url(&url)).children(
+                workspace.map(|name| {
+                    div().flex_none().max_w(px(120.)).truncate().text_color(cx.theme().muted_foreground).child(name)
+                }),
             )
         };
         let mut body: Vec<AnyElement> = ours
@@ -1091,7 +1089,7 @@ impl WindowView {
             .map(|(port, owner)| local_row("port", port, names.get(owner).cloned()).into_any_element())
             .collect();
         if body.is_empty() {
-            body.push(empty_note(rust_i18n::t!("status.no_ports").into_owned(), fg_h).into_any_element());
+            body.push(empty_note(rust_i18n::t!("status.no_ports").into_owned(), cx).into_any_element());
         }
         let external_header = div()
             .id("external-ports")
@@ -1112,10 +1110,10 @@ impl WindowView {
                 svg()
                     .path(if external_open { CHEVRON_DOWN_ICON } else { CHEVRON_RIGHT_ICON })
                     .size(px(12.))
-                    .text_color(fg_h.opacity(0.6)),
+                    .text_color(cx.theme().muted_foreground),
             )
             .child(div().flex_1().child(rust_i18n::t!("status.external_ports").into_owned()))
-            .child(div().text_color(fg_h.opacity(0.5)).child(external.len().to_string()))
+            .child(div().text_color(cx.theme().muted_foreground).child(external.len().to_string()))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _, _, cx| {
@@ -1139,7 +1137,6 @@ impl WindowView {
                 Some(PLUG_ICON),
                 rust_i18n::t!("status.ports_title").into_owned(),
                 rust_i18n::t!("status.ports_summary", ours = ours.len(), external = external.len()).into_owned(),
-                fg_h,
                 cx,
             ))
             .child(
@@ -1199,7 +1196,7 @@ fn port_row(
     id: &'static str,
     port: &Port,
     note: Option<&str>,
-    fg: Hsla,
+    subtle: Hsla,
     hover_bg: Hsla,
     open: impl Fn(&mut App) + Clone + 'static,
 ) -> Stateful<Div> {
@@ -1227,11 +1224,11 @@ fn port_row(
         })
         .on_a11y_action(AccessibleAction::Click, move |_, _, cx| a11y_open(cx))
         .child(div().flex_none().w(scaled(52.)).font_weight(FontWeight::MEDIUM).child(number))
-        .child(div().flex_1().min_w_0().truncate().text_color(fg.opacity(0.7)).child(port.command.clone()))
+        .child(div().flex_1().min_w_0().truncate().text_color(subtle).child(port.command.clone()))
 }
 
 /// 浮层里没有内容时居中的一句说明。
-fn empty_note(text: String, fg: Hsla) -> Stateful<Div> {
+fn empty_note(text: String, cx: &App) -> Stateful<Div> {
     div()
         .id("empty-note")
         .aria_static_text(text.clone())
@@ -1239,12 +1236,12 @@ fn empty_note(text: String, fg: Hsla) -> Stateful<Div> {
         .flex()
         .items_center()
         .justify_center()
-        .text_color(fg.opacity(0.5))
+        .text_color(cx.theme().muted_foreground)
         .child(text)
 }
 
 /// 浮层顶上的一行：图标和标题在左，`detail` 淡淡地写在右边，下面一条分隔线。
-fn popover_header(icon: Option<&'static str>, title: String, detail: String, fg: Hsla, cx: &App) -> Stateful<Div> {
+fn popover_header(icon: Option<&'static str>, title: String, detail: String, cx: &App) -> Stateful<Div> {
     div()
         .id("popover-header")
         .role(Role::Heading)
@@ -1257,9 +1254,9 @@ fn popover_header(icon: Option<&'static str>, title: String, detail: String, fg:
         .gap(px(8.))
         .border_b_1()
         .border_color(cx.theme().border)
-        .children(icon.map(|icon| svg().flex_none().path(icon).size(px(14.)).text_color(fg.opacity(0.7))))
+        .children(icon.map(|icon| svg().flex_none().path(icon).size(px(14.)).text_color(cx.theme().subtle_foreground)))
         .child(div().flex_1().font_weight(FontWeight::SEMIBOLD).child(title))
-        .child(div().flex_none().text_color(fg.opacity(0.55)).child(detail))
+        .child(div().flex_none().text_color(cx.theme().muted_foreground).child(detail))
 }
 
 /// 显示或隐藏 `item` 之后 `status-bar-hidden` 要写回的各行：`written` 是 runode 配置文件里原来写的，`hidden`

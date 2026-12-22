@@ -722,7 +722,8 @@ impl WindowView {
         let dialog = self.new_worktree.as_ref()?;
         let projects = self.repo_projects();
         let project = projects.iter().find(|p| p.host == dialog.host && p.dir == dialog.project);
-        let fg = cx.theme().foreground;
+        let theme = cx.theme();
+        let (fg, muted, subtle) = (theme.foreground, theme.muted_foreground, theme.subtle_foreground);
         let title = rust_i18n::t!("worktree.title").into_owned();
         let optional = rust_i18n::t!("worktree.optional").into_owned();
         // 一栏上面的说明：`optional` 的在后面淡淡地注明可不填，右边可以挂一个按钮。
@@ -732,9 +733,9 @@ impl WindowView {
                 .items_center()
                 .gap(px(4.))
                 .min_h(scaled(20.))
-                .text_color(fg.opacity(0.7))
+                .text_color(subtle)
                 .child(rust_i18n::t!(key).into_owned())
-                .when(optional_mark, |row| row.child(div().text_color(fg.opacity(0.4)).child(optional.clone())))
+                .when(optional_mark, |row| row.child(div().text_color(muted).child(optional.clone())))
                 .child(div().flex_1())
                 .children(extra)
         };
@@ -773,7 +774,7 @@ impl WindowView {
         let project_icon = div().flex_none().size(px(16.)).flex().items_center().justify_center().map(|slot| {
             match project.and_then(|project| project.avatar.clone()) {
                 Some(avatar) => slot.child(img(avatar).size(px(16.)).rounded(px(4.))),
-                None => slot.child(svg().path(FOLDER_ICON).size(px(14.)).text_color(fg.opacity(0.6))),
+                None => slot.child(svg().path(FOLDER_ICON).size(px(14.)).text_color(cx.theme().muted_foreground)),
             }
         });
         let project_name = project.map(|project| project.name.clone()).unwrap_or_default();
@@ -784,7 +785,8 @@ impl WindowView {
             Some(project_icon.into_any_element()),
             cx,
         );
-        let host_icon = svg().flex_none().path(host_icon(&dialog.host)).size(px(14.)).text_color(fg.opacity(0.7));
+        let host_icon =
+            svg().flex_none().path(host_icon(&dialog.host)).size(px(14.)).text_color(cx.theme().subtle_foreground);
         let host_select = self.worktree_select(
             Combo::Host,
             rust_i18n::t!("worktree.host").into_owned(),
@@ -813,7 +815,12 @@ impl WindowView {
             }
             None => (
                 Some(
-                    svg().path(TERMINAL_ICON).flex_none().size(px(14.)).text_color(fg.opacity(0.7)).into_any_element(),
+                    svg()
+                        .path(TERMINAL_ICON)
+                        .flex_none()
+                        .size(px(14.))
+                        .text_color(cx.theme().subtle_foreground)
+                        .into_any_element(),
                 ),
                 rust_i18n::t!("worktree.blank_terminal").into_owned(),
             ),
@@ -845,7 +852,7 @@ impl WindowView {
                 svg()
                     .path(if dialog.advanced { CHEVRON_DOWN_ICON } else { CHEVRON_RIGHT_ICON })
                     .size(px(12.))
-                    .text_color(fg.opacity(0.7)),
+                    .text_color(cx.theme().subtle_foreground),
             )
             .on_press(cx, |this, window, cx| {
                 if let Some(dialog) = &mut this.new_worktree {
@@ -884,7 +891,7 @@ impl WindowView {
         let more_label = rust_i18n::t!("worktree.more").into_owned();
         let more = Switch::new("new-worktree-more", more_label.clone(), dialog.more)
             .label(more_label)
-            .text_color(fg.opacity(0.7))
+            .text_color(cx.theme().subtle_foreground)
             .cursor_pointer()
             .on_press(cx, |this, _, cx| {
                 if let Some(dialog) = &mut this.new_worktree {

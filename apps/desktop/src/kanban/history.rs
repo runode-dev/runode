@@ -210,12 +210,16 @@ impl Kanban {
 
     /// 完成了的任务一行一张，完成得晚的在前，翻到底下再要下一页。
     fn render_done_todos(&self, data: &TodoData, title: String, cx: &mut Context<Self>) -> Div {
-        let fg = cx.theme().foreground;
         let pages = &self.history.todos;
-        let error = pages.error.clone().map(|error| label_row("todo-history-error", error, fg.opacity(0.75)));
+        let error =
+            pages.error.clone().map(|error| label_row("todo-history-error", error, cx.theme().subtle_foreground));
         let rows: Vec<_> = pages.items.iter().map(|todo| self.render_done(todo, data, cx)).collect();
         let empty = (pages.loaded && rows.is_empty()).then(|| {
-            label_row("todo-history-empty", rust_i18n::t!("kanban.no_history").into_owned(), fg.opacity(0.45))
+            label_row(
+                "todo-history-empty",
+                rust_i18n::t!("kanban.no_history").into_owned(),
+                cx.theme().muted_foreground,
+            )
         });
         let more = pages.more.then(|| {
             div().flex_none().flex().justify_center().child(
@@ -253,7 +257,6 @@ impl Kanban {
     /// 记录页上的一张任务：标题，下面是编号、目录、agent、分支、完成的时间和来自哪个定时；右边打开终端（会话还在时）、
     /// 取消完成、删除。
     fn render_done(&self, todo: &Todo, data: &TodoData, cx: &mut Context<Self>) -> Stateful<Div> {
-        let fg = cx.theme().foreground;
         // 只看一个定时的记录时不再逐行写来自它。
         let schedule = todo
             .schedule
@@ -281,7 +284,7 @@ impl Kanban {
         let part = |(text, shrinks): (Option<String>, bool)| {
             text.map(|text| if shrinks { detail_text(text) } else { div().flex_none().child(text).into_any_element() })
         };
-        let color = fg.opacity(0.55);
+        let color = cx.theme().muted_foreground;
         let line = detail_row(
             before
                 .into_iter()

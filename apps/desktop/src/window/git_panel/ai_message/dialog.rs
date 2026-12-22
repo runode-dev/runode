@@ -259,15 +259,16 @@ impl WindowView {
         let selected_bg = cx.theme().mix(0.16);
         let fg = cx.theme().foreground;
         let border = fg.opacity(0.12);
+        let (muted, subtle) = (cx.theme().muted_foreground, cx.theme().subtle_foreground);
         let mono = self.font_family(cx);
         let section = |key: &str| {
             div()
                 .text_size(FontSize::Small)
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(fg.opacity(0.6))
+                .text_color(muted)
                 .child(rust_i18n::t!(key).into_owned())
         };
-        let note = |text: String| div().text_size(FontSize::Small).text_color(fg.opacity(0.5)).child(text);
+        let note = |text: String| div().text_size(FontSize::Small).text_color(muted).child(text);
         let close = Button::new("commit-message-close", rust_i18n::t!("git.ai_message.close"))
             .icon(CLOSE_ICON)
             .icon_size(12.)
@@ -350,7 +351,7 @@ impl WindowView {
                             .bg(chip_bg)
                             .font_family(mono.clone())
                             .text_size(FontSize::Small)
-                            .text_color(fg.opacity(0.85))
+                            .text_color(subtle)
                             .child(format!("$ {line}")),
                     )
                     .child(note(rust_i18n::t!(how).into_owned()))
@@ -381,12 +382,7 @@ impl WindowView {
             .items_center()
             .gap(px(4.))
             .text_size(FontSize::Small)
-            .child(
-                div()
-                    .mr(px(2.))
-                    .text_color(fg.opacity(0.5))
-                    .child(rust_i18n::t!("git.ai_message.variables").into_owned()),
-            )
+            .child(div().mr(px(2.)).text_color(muted).child(rust_i18n::t!("git.ai_message.variables").into_owned()))
             .children(VARIABLES.iter().map(|&name| {
                 div()
                     .id(name)
@@ -397,7 +393,7 @@ impl WindowView {
                     .rounded(px(4.))
                     .bg(chip_bg)
                     .font_family(mono.clone())
-                    .text_color(fg.opacity(0.85))
+                    .text_color(subtle)
                     .cursor_pointer()
                     .hover(move |chip| chip.bg(selected_bg))
                     .tooltip(code_tooltip(variable_preview(name), mono.clone()))
@@ -430,9 +426,7 @@ impl WindowView {
                 .rounded(px(4.))
                 .cursor_pointer()
                 .when(dialog.repo_only == repo_only, |pill| pill.bg(selected_bg))
-                .when(dialog.repo_only != repo_only, |pill| {
-                    pill.text_color(fg.opacity(0.6)).hover(move |pill| pill.bg(hover_bg))
-                })
+                .when(dialog.repo_only != repo_only, |pill| pill.text_color(muted).hover(move |pill| pill.bg(hover_bg)))
                 .child(rust_i18n::t!(key).into_owned())
                 .on_press(cx, move |this, _, cx| {
                     if let Some(dialog) = &mut this.commit_message_dialog {
@@ -451,7 +445,7 @@ impl WindowView {
             .when(dialog.saving, |button| button.opacity(0.5))
             .on_press(cx, |this, window, cx| this.save_dialog_recipe(window, cx));
         let status = match &dialog.status {
-            Some(Status::Saved) => Some((rust_i18n::t!("git.ai_message.saved").into_owned(), fg.opacity(0.5))),
+            Some(Status::Saved) => Some((rust_i18n::t!("git.ai_message.saved").into_owned(), muted)),
             Some(Status::Failed(err)) => Some((err.clone(), gpui::red())),
             None => None,
         }
@@ -499,10 +493,7 @@ impl WindowView {
                     .items_center()
                     .gap(px(8.))
                     .child(
-                        div()
-                            .flex_none()
-                            .text_color(fg.opacity(0.6))
-                            .child(rust_i18n::t!("git.ai_message.scope").into_owned()),
+                        div().flex_none().text_color(muted).child(rust_i18n::t!("git.ai_message.scope").into_owned()),
                     )
                     .child(
                         div()

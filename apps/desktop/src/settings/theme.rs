@@ -188,7 +188,7 @@ impl SettingsView {
         let tiles = [("pair", MONITOR_ICON, pair), ("single", PALETTE_ICON, vec![single])].into_iter().enumerate().map(
             |(ix, (mode, icon, looks))| {
                 let on = mode == choice.mode();
-                let tint = if on { theme.ring } else { theme.foreground.opacity(0.75) };
+                let tint = if on { theme.ring } else { theme.subtle_foreground };
                 let label = tr(&format!("settings.theme.{mode}"));
                 div()
                     .id(("theme-mode", ix))
@@ -241,7 +241,7 @@ impl SettingsView {
                     .gap(px(12.))
                     .children(tiles),
             )
-            .child(note("theme-hint", tr("settings.hint.theme"), theme.foreground.opacity(0.55)))
+            .child(note("theme-hint", tr("settings.hint.theme"), theme.muted_foreground))
             .children(self.errors.get("theme").cloned().map(|err| note("theme-error", err, theme.destructive)))
     }
 

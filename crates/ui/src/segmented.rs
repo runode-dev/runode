@@ -61,7 +61,7 @@ impl Segmented {
                 if selected {
                     item.bg(on_bg).text_color(fg)
                 } else {
-                    item.text_color(fg.opacity(0.7)).hover(move |item| item.bg(hover_bg))
+                    item.text_color(cx.theme().subtle_foreground).hover(move |item| item.bg(hover_bg))
                 }
             })
             .on_press(cx, pick)

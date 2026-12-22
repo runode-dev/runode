@@ -370,8 +370,8 @@ impl WindowView {
         let local = dialog.host.is_local();
         let panel_bg = cx.theme().mix(0.03);
         let hover_bg = cx.theme().accent;
-        let fg = cx.theme().foreground;
-        let border = fg.opacity(0.12);
+        let border = cx.theme().foreground.opacity(0.12);
+        let (muted, subtle) = (cx.theme().muted_foreground, cx.theme().subtle_foreground);
         // 内容比窗口高时整个对话框滚动，各块不压扁。
         let card = || Card::new().flex_none().flex().flex_col().overflow_hidden();
         // 一个来源一行：左边图标，右边标题和一行说明，整行可点。
@@ -396,7 +396,7 @@ impl WindowView {
                 .py(px(12.))
                 .cursor_pointer()
                 .hover(move |row| row.bg(hover_bg))
-                .child(svg().flex_none().path(icon).size(px(18.)).text_color(fg.opacity(0.75)))
+                .child(svg().flex_none().path(icon).size(px(18.)).text_color(subtle))
                 .child(
                     div()
                         .flex_1()
@@ -405,7 +405,7 @@ impl WindowView {
                         .flex_col()
                         .gap(px(2.))
                         .child(div().text_size(FontSize::Large).font_weight(FontWeight::SEMIBOLD).child(title))
-                        .child(div().text_color(fg.opacity(0.55)).child(hint)),
+                        .child(div().text_color(muted).child(hint)),
                 )
         };
         let press = |source: Source| {
@@ -511,7 +511,9 @@ impl WindowView {
             .children(pairing)
             .children(local_error)
             .child(card().child(div().child(browse).children(browse_body)))
-            .child(heading("new-workspace-other", 2, other).flex_none().pt(px(4.)).text_color(fg.opacity(0.6)))
+            .child(
+                heading("new-workspace-other", 2, other).flex_none().pt(px(4.)).text_color(cx.theme().muted_foreground),
+            )
             .child(
                 card()
                     .child(div().child(clone).children(clone_url).children(clone_body))

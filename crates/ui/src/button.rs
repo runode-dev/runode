@@ -225,9 +225,9 @@ impl RenderOnce for Button {
             // 只有图标时图标淡一些，悬停或切换着才全亮；有字时字照常。
             ButtonVariant::Outline | ButtonVariant::Ghost => {
                 let dim = !on && self.size.icon_box().is_some();
-                (if dim { fg.opacity(0.6) } else { fg }, None, Some(theme.mix(0.10)), Some(fg))
+                (if dim { theme.muted_foreground } else { fg }, None, Some(theme.mix(0.10)), Some(fg))
             }
-            ButtonVariant::Link => (if on { fg } else { fg.opacity(0.75) }, None, None, Some(fg)),
+            ButtonVariant::Link => (if on { fg } else { theme.subtle_foreground }, None, None, Some(fg)),
         };
         // 除了 `Link` 都描 1 点的边，看不见边的 variant 用透明色：高度由内容和留白撑开的几种并排时一样高。
         let border = match self.variant {
@@ -317,7 +317,7 @@ impl RenderOnce for Toggle {
                 .when(pressed, |div| div.bg(pressed_bg))
                 .when(report, |div| div.aria_toggled(Toggled::from(pressed)))
         });
-        let color = user_color.unwrap_or(fg.opacity(if pressed { 0.9 } else { 0.55 }));
+        let color = user_color.unwrap_or(if pressed { fg.opacity(0.9) } else { theme.muted_foreground });
         div.child(icon(self.icon, self.icon_size, color, Some(user_hover_color.unwrap_or(fg)), group))
             .children(children)
     }

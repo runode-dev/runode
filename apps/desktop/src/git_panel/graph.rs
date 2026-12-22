@@ -192,7 +192,7 @@ impl GitPanel {
                     .min_w_0()
                     .truncate()
                     .text_size(FontSize::Small)
-                    .text_color(fg_hsla.opacity(0.5))
+                    .text_color(cx.theme().muted_foreground)
                     .children(name),
             )
             .when_some(root.filter(|_| open), |header, root| {
@@ -555,7 +555,7 @@ impl GitPanel {
         } else {
             file.path.parent().map(|dir| dir.display().to_string()).unwrap_or_default()
         };
-        let dim = cx.theme().foreground.opacity(0.5);
+        let dim = cx.theme().muted_foreground;
         let side = DiffSide::Commit { id: commit.id.clone(), parent: commit.parents.first().cloned() };
         let target = Diff { root: repo.root.clone(), rel: file.path.clone(), old_rel: file.old_path.clone(), side };
         let open = target.clone();
@@ -656,17 +656,13 @@ impl GitPanel {
             return row
                 .pl(px(8. + INDENT))
                 .italic()
-                .text_color(cx.theme().foreground.opacity(0.45))
+                .text_color(cx.theme().muted_foreground)
                 .child(text.into_owned())
                 .into_any_element();
         };
         let row = row.child(lanes_tail(last, lane, width, true));
         if note != GraphNote::More {
-            return row
-                .italic()
-                .text_color(cx.theme().foreground.opacity(0.45))
-                .child(text.into_owned())
-                .into_any_element();
+            return row.italic().text_color(cx.theme().muted_foreground).child(text.into_owned()).into_any_element();
         }
         let accent = hsla(RENAMED);
         let root = repo.root.clone();
@@ -713,7 +709,7 @@ impl GitPanel {
             .children(self.lanes_below(&repo.root, ci))
             .pl(px(8. + width + INDENT))
             .italic()
-            .text_color(cx.theme().foreground.opacity(0.45))
+            .text_color(cx.theme().muted_foreground)
             .child(text.into_owned())
             .into_any_element()
     }
@@ -779,7 +775,9 @@ fn ref_labels(commit: &Commit, shown: usize, cx: &gpui::App) -> Vec<gpui::Div> {
                     .text_color(gpui::white())
                     .font_weight(gpui::FontWeight::SEMIBOLD),
                 RefKind::Branch => label.border_color(fg_hsla.opacity(0.35)).text_color(fg_hsla),
-                RefKind::Remote => label.border_color(hsla(REMOTE_LANE).opacity(0.6)).text_color(fg_hsla.opacity(0.7)),
+                RefKind::Remote => {
+                    label.border_color(hsla(REMOTE_LANE).opacity(0.6)).text_color(cx.theme().subtle_foreground)
+                }
                 RefKind::Tag => label
                     .bg(hsla(cx.theme().bg_rgb().mix(TAG_YELLOW, 0.18)))
                     .border_color(hsla(TAG_YELLOW).opacity(0.5))
@@ -793,7 +791,7 @@ fn ref_labels(commit: &Commit, shown: usize, cx: &gpui::App) -> Vec<gpui::Div> {
             div()
                 .flex_none()
                 .text_size(FontSize::Tiny)
-                .text_color(fg_hsla.opacity(0.5))
+                .text_color(cx.theme().muted_foreground)
                 .child(format!("+{}", commit.refs.len() - shown)),
         );
     }

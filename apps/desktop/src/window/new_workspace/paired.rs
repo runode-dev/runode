@@ -231,7 +231,7 @@ impl WindowView {
     /// 「Runode 配对」展开后的一栏：链接框、从哪里拿链接的说明、配对的进度或没配上的原因，下面是局域网里找到的
     /// 还没配对过的电脑。
     pub(super) fn render_pairing(&self, pairing: &Pairing, cx: &mut Context<Self>) -> Div {
-        let fg = cx.theme().foreground;
+        let (muted, subtle) = (cx.theme().muted_foreground, cx.theme().subtle_foreground);
         let field_bg = cx.theme().mix(0.03);
         let hover_bg = cx.theme().accent;
         let busy = matches!(pairing.state, PairState::Pairing { .. });
@@ -256,7 +256,7 @@ impl WindowView {
             .py(px(5.))
             .cursor_pointer()
             .on_press(cx, |this, window, cx| this.cancel_pairing(window, cx));
-        let note = |text: String| div().text_size(FontSize::Small).text_color(fg.opacity(0.55)).child(text);
+        let note = |text: String| div().text_size(FontSize::Small).text_color(muted).child(text);
         // 进度和没配上的原因读给辅助工具：状态一变就念出来。
         let status = match &pairing.state {
             PairState::Idle => None,
@@ -268,7 +268,7 @@ impl WindowView {
                 .id("pair-status")
                 .role(Role::Status)
                 .aria_label(text.clone())
-                .text_color(fg.opacity(if matches!(pairing.state, PairState::Failed(_)) { 0.85 } else { 0.6 }))
+                .text_color(if matches!(pairing.state, PairState::Failed(_)) { subtle } else { muted })
                 .child(text)
         });
         let known: Vec<[u8; 32]> = paired::machines().iter().map(|machine| machine.fingerprint).collect();
@@ -286,7 +286,7 @@ impl WindowView {
                 list_row(id, name.clone(), hover_bg)
                     .aria_description(rust_i18n::t!("workspace.pair_found_hint").into_owned())
                     .when(picked, |row| row.bg(hover_bg))
-                    .child(svg().flex_none().path(MONITOR_ICON).size(px(14.)).text_color(fg.opacity(0.6)))
+                    .child(svg().flex_none().path(MONITOR_ICON).size(px(14.)).text_color(muted))
                     .child(div().flex_1().min_w_0().truncate().child(name.clone()))
                     .on_press(cx, move |this, _, cx| {
                         if let Some(pairing) = this.pairing_mut() {
@@ -299,7 +299,7 @@ impl WindowView {
             .collect();
         let picked = pairing.picked.as_ref().map(|name| {
             let text = rust_i18n::t!("workspace.pair_found_picked", host = name.as_str()).into_owned();
-            div().id("pair-picked").role(Role::Status).aria_label(text.clone()).text_color(fg.opacity(0.7)).child(text)
+            div().id("pair-picked").role(Role::Status).aria_label(text.clone()).text_color(subtle).child(text)
         });
         div()
             .flex()

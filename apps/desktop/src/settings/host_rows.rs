@@ -66,7 +66,7 @@ pub(super) fn host_row(
 
 /// 名字下面的一行小字。
 pub(super) fn dim_line(id: &'static str, text: String, theme: &Theme) -> Stateful<Div> {
-    static_text(id, text).text_size(FontSize::Body).text_color(theme.foreground.opacity(0.55))
+    static_text(id, text).text_size(FontSize::Body).text_color(theme.muted_foreground)
 }
 
 /// 行里的一个按钮：写着 `key` 的译文，报给辅助工具的名字另带上主机 `title`。

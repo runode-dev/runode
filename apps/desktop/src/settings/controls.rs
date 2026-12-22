@@ -217,7 +217,7 @@ pub(super) fn swatch(color: Option<Hsla>, size: f32, theme: &Theme) -> Div {
             .items_center()
             .justify_center()
             .text_size(px(size * 0.7))
-            .text_color(theme.foreground.opacity(0.4))
+            .text_color(theme.muted_foreground)
             .child("∕"),
     }
 }

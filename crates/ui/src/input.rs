@@ -936,8 +936,9 @@ impl Element for InputText {
         let line = window.text_system().shape_line(shown.into(), font_size, &runs, None);
         let placeholder = field.placeholder.as_ref().filter(|_| field.text.is_empty()).map(|text| {
             let text = text();
-            let len = text.len();
-            window.text_system().shape_line(text, font_size, &[run(len, style.color.opacity(0.4))], None)
+            let color = style.color.opacity(cx.theme().muted_foreground.a);
+            let run = run(text.len(), color);
+            window.text_system().shape_line(text, font_size, &[run], None)
         });
 
         // 横向滚动到光标露出来为止，文字缩短时也别在右边留空。
@@ -1169,6 +1170,7 @@ mod tests {
         let text = Rc::new(Cell::new("Search"));
         let shown = text.clone();
         let mut cx = gpui::TestAppContext::single();
+        cx.update(|cx| cx.set_global(crate::theme::tests::dark()));
         let (field, cx) =
             cx.add_window_view(|_, cx| InputState::new(String::new(), cx).with_placeholder(move || shown.get()));
         let mut drawn = || {

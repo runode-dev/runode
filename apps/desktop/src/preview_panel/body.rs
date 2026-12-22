@@ -153,7 +153,7 @@ impl PreviewPanel {
                     - PANE_HEADER_HEIGHT
                     - self.input.status_bar_height;
                 let stacked = stack_images(width - 24., height - 24., &sizes);
-                let missing = cx.theme().foreground.opacity(0.5);
+                let missing = cx.theme().muted_foreground;
                 let side = |label: String, color: Rgb, image: &Option<std::sync::Arc<gpui::Image>>| {
                     div()
                         .id(SharedString::from(label.clone()))
@@ -305,7 +305,7 @@ impl PreviewPanel {
         let theme = cx.theme().clone();
         let selected = preview.selected_lines().unwrap_or(0..0);
         let selected_bg = hsla(theme.bg_rgb().mix(RENAMED, 0.30));
-        let dim = theme.foreground.opacity(0.4);
+        let dim = theme.muted_foreground;
         let last = lines.len();
         let row_height = font_size + ROW_EXTRA_HEIGHT;
         let wrapped = self.wrap.then(|| wrap.current()).flatten();

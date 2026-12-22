@@ -243,7 +243,7 @@ impl WindowView {
         let selected_bg = cx.theme().popover_selected;
         let hover_bg = cx.theme().popover_hover;
         let fg = cx.theme().foreground;
-        let dim = fg.opacity(0.5);
+        let dim = cx.theme().muted_foreground;
         let empty = rows.is_empty().then(|| {
             let text = match &picker.branches {
                 None if !picker.create_only => rust_i18n::t!("git.picker.loading"),
@@ -318,7 +318,7 @@ impl WindowView {
                         }
                         this.confirm_branch_picker(window, cx);
                     })
-                    .child(svg().flex_none().path(icon).size(px(14.)).text_color(fg.opacity(0.7)))
+                    .child(svg().flex_none().path(icon).size(px(14.)).text_color(cx.theme().subtle_foreground))
                     .child(div().flex_none().max_w(px(PICKER_WIDTH * 0.5)).truncate().text_color(fg).child(name))
                     .child(div().flex_1().min_w_0().truncate().text_size(FontSize::Small).text_color(dim).child(detail))
             })

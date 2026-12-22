@@ -713,7 +713,7 @@ impl ActionsPanel {
                     .aria_static_text(text.clone())
                     .w_full()
                     .text_center()
-                    .text_color(cx.theme().foreground.opacity(0.6))
+                    .text_color(cx.theme().muted_foreground)
                     .child(text),
             )
             .child(
@@ -850,14 +850,7 @@ impl ActionsPanel {
             .child(chevron(expanded, cx))
             .child(state_icon(state, cx))
             .child(div().flex_initial().min_w_0().truncate().child(title))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .text_color(cx.theme().foreground.opacity(0.5))
-                    .child(detail.clone()),
-            )
+            .child(div().flex_1().min_w_0().truncate().text_color(cx.theme().muted_foreground).child(detail.clone()))
             .children(self.actions_row_buttons(ix, buttons, cx))
             .on_press_down(cx, move |this, _, cx| this.toggle_actions_node(node.clone(), cx));
         walk.rows.push(row.into_any_element());
@@ -999,7 +992,7 @@ impl ActionsPanel {
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .when(!active, |name| name.text_color(cx.theme().foreground.opacity(0.5)))
+                    .when(!active, |name| name.text_color(cx.theme().muted_foreground))
                     .child(label),
             )
             .children(self.actions_row_buttons(ix, buttons, cx))
@@ -1128,12 +1121,7 @@ impl ActionsPanel {
             .child(div().flex_none().w(px(12.)))
             .child(div().flex_initial().min_w_0().truncate().child(name.to_owned()))
             .children(value.map(|value| {
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .text_color(cx.theme().foreground.opacity(0.5))
-                    .child(value.to_owned())
+                div().flex_1().min_w_0().truncate().text_color(cx.theme().muted_foreground).child(value.to_owned())
             }))
             .when(value.is_none(), |row| row.child(div().flex_1()))
             .children(self.actions_row_buttons(ix, buttons, cx));
@@ -1162,7 +1150,7 @@ impl ActionsPanel {
             .aria_label(aria)
             .child(chevron(expanded, cx))
             .child(div().flex_none().text_size(FontSize::Small).font_weight(gpui::FontWeight::SEMIBOLD).child(label))
-            .child(div().flex_1().min_w_0().truncate().text_color(cx.theme().foreground.opacity(0.5)).children(detail))
+            .child(div().flex_1().min_w_0().truncate().text_color(cx.theme().muted_foreground).children(detail))
             .on_press_down(cx, move |this, _, cx| this.toggle_actions_node(node.clone(), cx));
         walk.rows.push(row.into_any_element());
     }
@@ -1204,7 +1192,7 @@ impl ActionsPanel {
             .flex()
             .items_center()
             .italic()
-            .text_color(cx.theme().foreground.opacity(0.45))
+            .text_color(cx.theme().muted_foreground)
             // gh 的错可能很长，折行显示完整。
             .child(div().flex_1().min_w_0().child(text));
         walk.rows.push(row.into_any_element());
@@ -1327,12 +1315,12 @@ fn state_icon(state: State, cx: &App) -> gpui::Svg {
     let (icon, color) = match state {
         State::Success => (SUCCESS_ICON, hsla(ADDED)),
         State::Failure => (FAILURE_ICON, hsla(REMOVED)),
-        State::Cancelled => (CANCELLED_ICON, cx.theme().foreground.opacity(0.5)),
-        State::Skipped => (SKIPPED_ICON, cx.theme().foreground.opacity(0.5)),
+        State::Cancelled => (CANCELLED_ICON, cx.theme().muted_foreground),
+        State::Skipped => (SKIPPED_ICON, cx.theme().muted_foreground),
         State::InProgress => (INPROGRESS_ICON, cx.theme().info),
         State::Queued => (QUEUED_ICON, cx.theme().info),
         State::Waiting | State::ActionRequired => (WAITING_ICON, cx.theme().warning),
-        State::Pending => (PENDING_ICON, cx.theme().foreground.opacity(0.5)),
+        State::Pending => (PENDING_ICON, cx.theme().muted_foreground),
     };
     svg().flex_none().path(icon).size(px(13.)).text_color(color)
 }

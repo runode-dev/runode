@@ -1405,11 +1405,10 @@ impl PreviewPanel {
             .min_w_0()
             .truncate()
             // 分屏时当前块的路径写得更清楚。
-            .text_color(cx.theme().foreground.opacity(match current {
-                None => 0.55,
-                Some(true) => 0.85,
-                Some(false) => 0.4,
-            }))
+            .text_color(match current {
+                Some(true) => cx.theme().foreground,
+                _ => cx.theme().muted_foreground,
+            })
             .child(ui::display_dir(&shown))
             .tooltip(tooltip(shown.display().to_string(), None));
         // 顶上这条是界面，不跟着正文的 `preview-font-size`；不拖动窗口，标题栏在它上面。

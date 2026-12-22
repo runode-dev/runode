@@ -90,12 +90,12 @@ impl Kanban {
 
     /// 检查记录一行一条，新的在前，翻到底下再要下一页。
     pub(super) fn render_runs(&self, cx: &mut Context<Self>) -> Div {
-        let fg = cx.theme().foreground;
         let pages = &self.history.runs;
-        let error = pages.error.clone().map(|error| label_row("todo-runs-error", error, fg.opacity(0.75)));
+        let error = pages.error.clone().map(|error| label_row("todo-runs-error", error, cx.theme().subtle_foreground));
         let rows: Vec<_> = pages.items.iter().map(|record| self.render_run(record, cx)).collect();
-        let empty = (pages.loaded && rows.is_empty())
-            .then(|| label_row("todo-runs-empty", rust_i18n::t!("kanban.no_runs").into_owned(), fg.opacity(0.45)));
+        let empty = (pages.loaded && rows.is_empty()).then(|| {
+            label_row("todo-runs-empty", rust_i18n::t!("kanban.no_runs").into_owned(), cx.theme().muted_foreground)
+        });
         let more = pages.more.then(|| {
             div().flex_none().flex().justify_center().child(
                 Button::new("todo-runs-more", rust_i18n::t!("kanban.load_more").into_owned())
@@ -133,7 +133,7 @@ impl Kanban {
     /// 任务还在时能打开那张任务，输出不止一行时能展开。
     fn render_run(&self, record: &ScheduleRunRecord, cx: &mut Context<Self>) -> Stateful<Div> {
         let theme = cx.theme();
-        let (fg, destructive, row_bg) = (theme.foreground, theme.destructive, theme.mix(0.03));
+        let (destructive, row_bg) = (theme.destructive, theme.mix(0.03));
         let outcome = record.run.outcome;
         let failed = outcome == RunOutcome::Failed;
         let heading = format!("{} · {}", dialog::full_time(record.run.at), outcome_text(record, &rust_i18n::locale()));
@@ -149,7 +149,7 @@ impl Kanban {
             RunOutcome::Unknown => CLOCK_ICON,
         };
         // 图标和输出同色，失败的标红。
-        let color = if failed { destructive } else { fg.opacity(0.55) };
+        let color = if failed { destructive } else { cx.theme().muted_foreground };
         let output = if expanded {
             Some(
                 div()

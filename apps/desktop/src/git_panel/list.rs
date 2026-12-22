@@ -114,7 +114,7 @@ impl GitPanel {
                 .flex()
                 .items_center()
                 .italic()
-                .text_color(cx.theme().foreground.opacity(0.45))
+                .text_color(cx.theme().muted_foreground)
                 .child(rust_i18n::t!("panel.no_changes").into_owned())
                 .into_any_element(),
             GitRow::Commit(_, ci) => self.render_commit(repo, ci, cx),
@@ -296,7 +296,7 @@ impl GitPanel {
             this.git_file_action(&check_action, window, cx)
         });
         let path = file.path.clone();
-        let dim = cx.theme().foreground.opacity(0.5);
+        let dim = cx.theme().muted_foreground;
         let deleted = file.status == FileStatus::Deleted;
         let side = if section == Section::Staged { DiffSide::Index } else { DiffSide::Worktree };
         let target = Diff { root: root.clone(), rel: path.clone(), old_rel: file.old_path.clone(), side };
@@ -509,7 +509,7 @@ impl GitPanel {
                 div()
                     .flex_none()
                     .text_size(FontSize::Small)
-                    .text_color(cx.theme().foreground.opacity(0.5))
+                    .text_color(cx.theme().muted_foreground)
                     .child(format!("#{index}")),
             )
             .child(div().flex_1().min_w_0().truncate().child(stash.message.clone()))

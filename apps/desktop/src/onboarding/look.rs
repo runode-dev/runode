@@ -281,7 +281,7 @@ impl Onboarding {
                 .justify_center()
                 .child(
                     static_text("onboarding-themes-loading", rust_i18n::t!("onboarding.themes_loading").into_owned())
-                        .text_color(theme.foreground.opacity(0.55))
+                        .text_color(theme.muted_foreground)
                         .text_size(FontSize::Body),
                 )
                 .into_any_element();
@@ -415,7 +415,7 @@ impl Onboarding {
             .child(card)
             .child(
                 static_text("onboarding-themes-hint", rust_i18n::t!("onboarding.themes_hint").into_owned())
-                    .text_color(theme.foreground.opacity(0.55))
+                    .text_color(theme.muted_foreground)
                     .px(px(4.))
                     .text_size(FontSize::Body),
             )
@@ -441,7 +441,7 @@ fn choice_name(text: impl Into<SharedString>, on: bool, theme: &Theme) -> Div {
         .truncate()
         .text_center()
         .text_size(FontSize::Body)
-        .text_color(if on { theme.foreground } else { theme.foreground.opacity(0.75) })
+        .text_color(if on { theme.foreground } else { theme.subtle_foreground })
         .when(on, |name| name.font_weight(FontWeight::SEMIBOLD))
         .child(text.into())
 }
