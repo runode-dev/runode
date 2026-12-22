@@ -15,7 +15,7 @@
 
 ## 0. 环境
 
-- **工具链**：用本机装的 zig（版本见 `CONTRIBUTING.md`）和 `rust-toolchain.toml` 指定的 Rust。
+- **工具链**：用本机装的 zig（版本见 `CONTRIBUTING.md`）和 `rust-toolchain.toml` 指定的 Rust。PATH 上的 cargo 可能是 Homebrew 装的、比指定的新（`rustc --version` 看一眼），上游用了新版才有的写法时本机编得过、CI 编不过；这时在 `$S` 下设一个单独的 `RUSTUP_HOME` 装上指定的版本，用它把 fork 和 runode 的 clippy 各跑一遍。
 - **Metal Toolchain**：`desktop`（包名 `runode`）和 `ui` 编 GPUI 时要用 Xcode 的 Metal 编译器。`xcrun -sdk macosx metal --version` 报 "missing Metal Toolchain" 时，这两个 crate 编不了，和升级无关；不要自己去装（`xcodebuild -downloadComponent MetalToolchain` 改的是系统），先用 `--exclude runode --exclude runode-ui` 把其余 crate 测掉，在报告里写明没测这两个和原因，让用户决定要不要装。
 - **在 runode 的 worktree 里做**（用户要求隔离时）：从**本地** main 开（`git worktree add <路径> -b <分支> main`），本地 main 常有还没推的提交，从 `origin/main` 开会漏掉它们，跟着上游改 runode 时可能重复做本地已经做过的事。会话自带的建 worktree 功能默认从 origin 开，而且它的隔离模式不让在子模块里跑 git，所以用 `git worktree add` 自己建。新 worktree 的子模块要自己初始化：
   ```sh
@@ -101,11 +101,15 @@ git clone vendor/libghostty-rs "$S/rs-gen"
 cp vendor/libghostty-rs/crates/libghostty-vt-sys/build.rs "$S/rs-gen/crates/libghostty-vt-sys/build.rs"
 cd "$S/rs-gen"
 GHOSTTY_SOURCE_DIR=$R/vendor/ghostty \
-  cargo run -p libghostty-vt-sys --features bindgen-tool --bin gen-bindings
-cp crates/libghostty-vt-sys/src/bindings.rs $R/vendor/libghostty-rs/crates/libghostty-vt-sys/src/bindings.rs
+  cargo run -p libghostty-vt-sys --features vendored,bindgen-tool --bin gen-bindings
+cargo fmt -p libghostty-vt-sys
+cp crates/libghostty-vt-sys/src/{bindings,layouts}.rs $R/vendor/libghostty-rs/crates/libghostty-vt-sys/src/
 ```
 
-（`GHOSTTY_SOURCE_DIR` 要绝对路径，所以用 `$R`。）
+- `GHOSTTY_SOURCE_DIR` 要绝对路径，所以用 `$R`。
+- 不带 `vendored` 时构建脚本去找系统里装的 libghostty-vt，找不到就报错。
+- `layouts.rs` 是编译期核对结构体布局的断言，和 `bindings.rs` 一起生成，要一起拷。
+- 生成器给每个目标平台各解析一遍头文件。Xcode 自带的 libclang 在 musl 目标上报找不到 `stddef.h` 时，换成 Homebrew 的 LLVM：`LIBCLANG_PATH=/opt/homebrew/opt/llvm@22/lib`。
 
 然后**仔细读绑定的 diff**，这是发现 C 接口变化最可靠的地方：
 
@@ -121,7 +125,10 @@ git -C vendor/libghostty-rs diff crates/libghostty-vt-sys/src/bindings.rs
 
 ```sh
 cd vendor/libghostty-rs
-GHOSTTY_SOURCE_DIR=$R/vendor/ghostty cargo test
+export GHOSTTY_SOURCE_DIR=$R/vendor/ghostty
+cargo test --workspace --features libghostty-vt/vendored,libghostty-vt/png
+cargo clippy -p libghostty-vt --all-targets --features vendored,png -- -D warnings
+cargo clippy -p libghostty-vt --all-targets --no-default-features --features vendored -- -D warnings
 ```
 
 改了 crate 版本号时还要 `cargo update -w --manifest-path example/Cargo.toml`，见它的 `AGENTS.md`。
@@ -135,7 +142,7 @@ GHOSTTY_SOURCE_DIR=$R/vendor/ghostty cargo test
 1. 读这些提交，和 fork 上我们的提交逐个比对（`git cherry` 标 `-` 的直接删）。上游加了和我们一样的能力、只是名字或形状不同的，**删掉我们的提交、改 runode 去用上游的接口**，这是 `vendor/AGENTS.md` 定的规矩。
 2. 上游新加的、我们没有的接口，记进报告的"新功能"。
 3. 把保留的提交挪到 `upstream/master` 上：`git checkout -B main upstream/master`，再按顺序 cherry-pick 保留的提交。`GHOSTTY_COMMIT` 相关的 `chore` 提交和上游的 pin 冲突时，以我们这次要的 `<new>` 为准。
-4. 同样跑 `cargo test`。
+4. 照第 4 节末尾同样跑测试和 clippy。
 
 ## 6. runode 这边
 
@@ -165,6 +172,13 @@ xcodebuild -project apps/ios/Runode.xcodeproj -scheme Runode -configuration Debu
 - 编不过的照新头文件改 `RunodeTerminal` 的 `VTerminal`，改名的跟着改名。
 - 编译器拦不住的要自己核：`ghostty_*_get`、`ghostty_*_set` 的值经 `void*` 传，某个选项换了值的类型、NULL 的含义或返回码时照样编得过。把 `VTerminal` 用到的每个选项和数据键对照新旧头文件里它的说明看一遍（`git -C vendor/ghostty diff <old> <new> -- include/ghostty`）。
 - 带类型转换的宏 Swift 导不进来，`VTerminal` 里照头文件手抄了一份（`StyleFlag`）；上游动了 `style.h` 时对照着核，`VTerminalTests` 里逐个属性的测试守着它。
+
+Android 端的 JNI 代码也直接用 C 头文件，同样要另编：
+
+```sh
+make android-vt
+cd apps/android && ./gradlew :terminal:testDebugUnitTest :terminal:assembleDebug
+```
 
 runode 的提交照用户的规范，例子见 SKILL.md 的"提交信息"。
 
