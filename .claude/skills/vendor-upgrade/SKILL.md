@@ -41,7 +41,7 @@ libghostty-rs 也是同一个道理，规矩在 `vendor/AGENTS.md`：Uzaaft 上�
 还有第三处容易漏的：runode 自己的代码里有些地方跟着 libghostty 的现状写，上游一变它们就该跟着变。有三种：
 
 - **绕着局限写的**，注释里通常会说"libghostty 没有…""还不…"之类（例如 `snapshot_format` 自己编一份快照去读格式版本，因为 libghostty 没单独给出这个数）。新上游给了正式的做法就改用上游的。
-- **照抄了 libghostty 的某条规则**，注释里会说"按它…同样的规则"。上游改了规则（尤其是安全修复），runode 的副本要照改，否则 runode 还留着上游已经修掉的漏洞。例如 `Session::paste` 自己判断粘贴安不安全，上游把未开 bracketed paste 时的回车也算成不安全后，这里要跟着改。读上游提交时，看到改的是一条规则，就去 runode 里搜有没有同一条规则的副本。
+- **照抄了 libghostty 的某条规则**，注释里会说"按它…同样的规则"。上游改了规则（尤其是安全修复），runode 的副本要照改，否则 runode 还留着上游已经修掉的漏洞。例如 `Session::paste` 在开了 bracketed paste 时自己判断粘贴安不安全（只看有没有结束序列），上游改了这条判断，这里要跟着改；没开时调的是 `paste::is_safe`，会自动跟上。读上游提交时，看到改的是一条规则，就去 runode 里搜有没有同一条规则的副本。
 - **测试里断言了局限**，比如 `replay_loses_what_the_formatter_cannot_express` 列着重放会丢的东西。上游补上了某样，这条断言就会挂；挂了先确认是上游有意的改进，再把它改成"保留"的断言（挪进对应的 `…_keeps_…` 测试），注释一起改。
 
 在 `crates/terminal` 和 `crates/host` 里搜这几类，没把握的列进报告让用户定。动手改之前先看本地 main 上还没推的提交（`git log origin/main..main`），用户可能已经照着上游修过了。这些改动是跟着上游修，不算擅自接新功能，但都要在报告的"行为变化"里写上。
