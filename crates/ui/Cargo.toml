@@ -15,6 +15,10 @@ gpui.workspace = true
 # 输入框按字位簇挪光标、删字。
 unicode-segmentation.workspace = true
 
+[dev-dependencies]
+# 输入框的测试要在测试窗口里画。
+gpui = { workspace = true, features = ["test-support"] }
+
 # 最大化着的窗口还原（`toggle_maximize`）：GPUI 在 Windows 上的 `zoom_window` 只会最大化。
 [target.'cfg(windows)'.dependencies]
 raw-window-handle.workspace = true

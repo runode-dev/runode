@@ -19,6 +19,8 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::i18n::tr;
+
 /// 填进 `input` 的值在标题、提示词里的写法。
 const INPUT: &str = "{{input}}";
 
@@ -80,9 +82,10 @@ impl Problem {
 pub(crate) struct Template {
     /// 内置的是 `BUILTIN` 里的 id，用户的是 `user:` 加文件名，元素 id 按它取。
     pub(crate) id: String,
-    pub(crate) name: String,
-    /// 要用户另外填的那一项的说明；为空时不用填。
-    pub(crate) input: Option<String>,
+    /// 用户的模板的名字，内置的空着。
+    name: String,
+    /// 用户的模板要另外填的那一项的说明，内置的和不用填的为空。
+    input: Option<String>,
     /// 要另外填的那一项先填好的值。
     pub(crate) input_default: String,
     pub(crate) title: String,
@@ -150,6 +153,20 @@ impl Template {
             run,
             run_timeout,
             problem,
+        }
+    }
+
+    /// 显示的名字，内置的按界面语言现取。
+    pub(crate) fn name(&self) -> String {
+        if self.name.is_empty() { tr(&format!("kanban.template.{}", self.id)) } else { self.name.clone() }
+    }
+
+    /// 要用户另外填的那一项的说明，内置的按界面语言现取；为空时不用填。
+    pub(crate) fn input(&self) -> Option<String> {
+        if self.name.is_empty() {
+            self.wants_input().then(|| tr(&format!("kanban.template.{}_input", self.id)))
+        } else {
+            self.input.clone()
         }
     }
 
@@ -250,16 +267,7 @@ fn script_command(path: &Path, home: Option<&Path>, windows: bool) -> Option<Str
 /// 内置的模板，再是 `dir` 下的 `*.md`（按文件名排）。读不了的文件跳过。`run` 里的 `{{script:…}}` 换成调用 `scripts`
 /// 下脚本的命令，`home` 是家目录。会读文件，放到后台调。
 pub(crate) fn load(dir: Option<&Path>, scripts: Option<&Path>, home: Option<&Path>) -> Vec<Template> {
-    let mut templates: Vec<_> = BUILTIN
-        .iter()
-        .map(|(id, text)| {
-            let mut template = Template::parse((*id).to_owned(), "", text);
-            let (name, input) = (format!("kanban.template.{id}"), format!("kanban.template.{id}_input"));
-            template.name = rust_i18n::t!(&name).into_owned();
-            template.input = template.wants_input().then(|| rust_i18n::t!(&input).into_owned());
-            template
-        })
-        .collect();
+    let mut templates: Vec<_> = BUILTIN.iter().map(|(id, text)| Template::parse((*id).to_owned(), "", text)).collect();
     let mut files: Vec<PathBuf> = dir
         .and_then(|dir| std::fs::read_dir(dir).ok())
         .into_iter()
@@ -473,9 +481,14 @@ mod tests {
         let home = Path::new("/Users/me");
         let scripts = home.join(".runode/schedule-scripts");
         let templates = load(None, Some(&scripts), Some(home));
-        let input = |id: &str| templates.iter().find(|template| template.id == id).unwrap().input.is_some();
-        assert!(["issue", "pr_fix", "pr_review", "new_issues"].into_iter().all(input));
-        assert!(!["watch_ci", "review_requests"].into_iter().any(input));
+        let input = |id: &str| templates.iter().find(|template| template.id == id).unwrap().input();
+        for id in ["issue", "pr_fix", "pr_review", "new_issues"] {
+            assert_eq!(input(id), Some(tr(&format!("kanban.template.{id}_input"))));
+        }
+        assert!(["watch_ci", "review_requests"].into_iter().all(|id| input(id).is_none()));
+        for template in &templates {
+            assert_eq!(template.name(), tr(&format!("kanban.template.{}", template.id)));
+        }
     }
 
     #[test]

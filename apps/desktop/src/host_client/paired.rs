@@ -257,6 +257,8 @@ impl std::fmt::Display for ChannelError {
     }
 }
 
+impl std::error::Error for ChannelError {}
+
 pub struct PairedState {
     /// 连着时 `Link` 用的 socket 的另一份，断开（`disconnect`）时关掉它。
     stream: Option<UnixStream>,

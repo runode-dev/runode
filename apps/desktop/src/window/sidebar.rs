@@ -966,14 +966,8 @@ impl WindowView {
         let id = workspace.id;
         let name = workspace.name.to_string();
         let select = name.len();
-        let edit = InlineEdit::new(
-            name,
-            select,
-            rust_i18n::t!("workspace.edit_name").into_owned(),
-            Self::finish_rename,
-            window,
-            cx,
-        );
+        let edit =
+            InlineEdit::new(name, select, || rust_i18n::t!("workspace.edit_name"), Self::finish_rename, window, cx);
         self.renaming = Some(Renaming { target: RenameTarget::Workspace(id), edit });
         self.sidebar_reveal = Some(id);
         cx.notify();
@@ -987,7 +981,7 @@ impl WindowView {
         let edit = InlineEdit::new(
             text,
             select,
-            rust_i18n::t!("workspace.edit_host_name").into_owned(),
+            || rust_i18n::t!("workspace.edit_host_name"),
             Self::finish_rename,
             window,
             cx,

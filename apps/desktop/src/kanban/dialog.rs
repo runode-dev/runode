@@ -521,10 +521,13 @@ impl TodoDialog {
         let worktree = spec.as_ref().is_some_and(|spec| spec.worktree);
         let creating = spec.is_none();
         let new_todo = creating && !schedule;
-        let field = |text: String, label: &str, placeholder: &str, cx: &mut Context<Self>| {
-            let (label, placeholder) = (rust_i18n::t!(label).into_owned(), rust_i18n::t!(placeholder).into_owned());
+        let field = |text: String, label: &'static str, placeholder: &'static str, cx: &mut Context<Self>| {
             let select = text.len();
-            cx.new(|cx| InputState::editing(text, select, cx).with_label(label).with_placeholder(placeholder))
+            cx.new(|cx| {
+                InputState::editing(text, select, cx)
+                    .with_label(move || rust_i18n::t!(label))
+                    .with_placeholder(move || rust_i18n::t!(placeholder))
+            })
         };
         let title = field(
             spec.as_ref().map(|spec| spec.title.clone()).unwrap_or_default(),
@@ -539,13 +542,9 @@ impl TodoDialog {
         let prompt = cx.new(|cx| {
             let mut area = TextareaState::new(cx);
             area.set_line_limits(3, 10, cx);
-            area.set_label(rust_i18n::t!("kanban.dialog.prompt"), cx);
-            area.set_placeholder(
-                rust_i18n::t!("kanban.dialog.prompt_placeholder", key = crate::keybinds::secondary_text("enter"))
-                    .into_owned()
-                    .into(),
-                cx,
-            );
+            area.set_label(|| rust_i18n::t!("kanban.dialog.prompt"), cx);
+            let key = crate::keybinds::secondary_text("enter");
+            area.set_placeholder(move || rust_i18n::t!("kanban.dialog.prompt_placeholder", key = key), cx);
             area.set_text(prompt_text, cx);
             area
         });
@@ -583,12 +582,11 @@ impl TodoDialog {
         };
         let run = field(run_text, "kanban.dialog.run", "kanban.dialog.run_placeholder", cx);
         let run_timeout = {
-            let label = rust_i18n::t!("kanban.dialog.run_timeout").into_owned();
             let select = run_timeout_text.len();
             cx.new(|cx| {
                 InputState::editing(run_timeout_text, select, cx)
-                    .with_label(label)
-                    .with_placeholder(DEFAULT_RUN_TIMEOUT.to_string())
+                    .with_label(|| rust_i18n::t!("kanban.dialog.run_timeout"))
+                    .with_placeholder(|| DEFAULT_RUN_TIMEOUT.to_string())
             })
         };
         let (queued, after) = match &editing {
@@ -825,14 +823,14 @@ impl TodoDialog {
             }
             None => {}
         }
-        let mut focus = match &template.input {
-            Some(label) => {
-                let (label, placeholder, value) = (label.clone(), label.clone(), template.input_default.clone());
-                self.input = cx.new(|cx| InputState::new(value, cx).with_label(label).with_placeholder(placeholder));
-                self.input_events = Some(Self::subscribe_input(&self.input, window, cx));
-                self.input.focus_handle(cx)
-            }
-            None => self.title.focus_handle(cx),
+        let mut focus = if template.input().is_some() {
+            let (value, picked) = (template.input_default.clone(), template.clone());
+            let label = move || picked.input().unwrap_or_default();
+            self.input = cx.new(|cx| InputState::new(value, cx).with_label(label.clone()).with_placeholder(label));
+            self.input_events = Some(Self::subscribe_input(&self.input, window, cx));
+            self.input.focus_handle(cx)
+        } else {
+            self.title.focus_handle(cx)
         };
         self.error = template.problem.as_ref().map(templates::Problem::message);
         if let Some(problem) = &template.problem {
@@ -894,7 +892,7 @@ impl TodoDialog {
             items.extend(
                 indexed()
                     .filter(|(_, template)| template.repeat.is_none())
-                    .map(|(index, template)| Some(item(Some(index), template.name.clone()))),
+                    .map(|(index, template)| Some(item(Some(index), template.name()))),
             );
             let schedules: Vec<_> = indexed().filter(|(_, template)| template.repeat.is_some()).collect();
             if !schedules.is_empty() {
@@ -907,7 +905,7 @@ impl TodoDialog {
                     (Some(problem), _) => Some(problem.message()),
                     (None, when) => when.map(|when| when::describe_when(&when)),
                 };
-                let entry = item(Some(index), template.name.clone());
+                let entry = item(Some(index), template.name());
                 Some(match description {
                     Some(description) => entry.with_description(description),
                     None => entry,
@@ -1701,7 +1699,7 @@ impl TodoDialog {
     /// 对话框里能打字的框，按显示的先后：模板要填的那一项、标题、提示词、自定义 agent 的命令、定时的时间、
     /// 定时先跑的命令和它的超时、自己定的时限。
     fn text_fields(&self, cx: &App) -> Vec<FocusHandle> {
-        let template_input = self.template.and_then(|index| self.templates[index].input.as_ref()).map(|_| &self.input);
+        let template_input = self.template.and_then(|index| self.templates[index].input()).map(|_| &self.input);
         let when = (self.schedule && self.kind.is_some()).then(|| self.kind_input());
         let command = self.agent.is_none().then_some(&self.command);
         let run = if self.schedule { vec![&self.run, &self.run_timeout] } else { Vec::new() };
@@ -1739,7 +1737,7 @@ impl TodoDialog {
         }
         let subtle = cx.theme().subtle_foreground;
         let name = rust_i18n::t!("kanban.dialog.templates").into_owned();
-        let picked = self.template.map(|index| self.templates[index].name.clone());
+        let picked = self.template.map(|index| self.templates[index].name());
         let value = picked.clone().unwrap_or_else(|| name.clone());
         // 没挑时框里写的是框的名字，报给辅助工具的值写空白。
         let state = picked.unwrap_or_else(|| rust_i18n::t!("kanban.dialog.template_blank").into_owned());
@@ -1850,7 +1848,7 @@ impl TodoDialog {
     /// 挑着的模板要另外填的那一项，放在各行的最上面。
     fn render_template_input(&self, cx: &App) -> Option<Div> {
         self.template
-            .and_then(|index| self.templates[index].input.clone())
+            .and_then(|index| self.templates[index].input())
             .map(|label| row(label, grow_input(&self.input), cx))
     }
 
@@ -2522,7 +2520,7 @@ impl TodoDialog {
                     let error = rust_i18n::t!("kanban.dialog.unknown_script", name = name).into_owned();
                     (error, self.run.focus_handle(cx))
                 });
-        if let Some(label) = self.template.and_then(|index| self.templates[index].input.as_ref()) {
+        if let Some(label) = self.template.and_then(|index| self.templates[index].input()) {
             let input = self.input.read(cx).query().trim();
             if input.is_empty() {
                 let error = rust_i18n::t!("kanban.dialog.need_input", label = label).into_owned();

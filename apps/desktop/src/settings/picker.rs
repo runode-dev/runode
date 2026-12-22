@@ -106,10 +106,11 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) {
         let title = title.into();
+        let label = title.clone();
         let field = cx.new(|cx| {
             InputState::new(String::new(), cx)
-                .with_label(title.clone())
-                .with_placeholder(rust_i18n::t!("search.placeholder"))
+                .with_label(move || label.clone())
+                .with_placeholder(|| rust_i18n::t!("search.placeholder"))
         });
         let subscription = cx.subscribe_in(&field, window, |this, _, event: &InputEvent, window, cx| match event {
             InputEvent::Changed(query) => {

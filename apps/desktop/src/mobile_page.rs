@@ -167,10 +167,11 @@ impl MobilePage {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let system_name = host_name();
         let saved = cx.global::<AppConfig>().0.remote_access_name.clone().unwrap_or_default();
+        let placeholder = system_name.clone();
         let name = cx.new(|cx| {
             InputState::new(saved.clone(), cx)
-                .with_placeholder(system_name.clone())
-                .with_label(rust_i18n::t!("mobile.name_label").into_owned())
+                .with_placeholder(move || placeholder.clone())
+                .with_label(|| rust_i18n::t!("mobile.name_label"))
         });
         let events = cx.subscribe_in(&name, window, |this, field, event: &InputEvent, window, cx| match event {
             InputEvent::Next => window.focus(&this.focus, cx),

@@ -968,9 +968,12 @@ impl SettingsView {
             return field.clone();
         }
         // 名字和占位文字各说一件事：读屏读空框时两样都念。
-        let label = rust_i18n::t!("settings.filter_for", name = key_title(EXCLUDE_KEY)).into_owned();
-        let placeholder = rust_i18n::t!("settings.agent_filter", count = exclude_choices(&[]).len()).into_owned();
-        let field = cx.new(|cx| InputState::new(String::new(), cx).with_label(label).with_placeholder(placeholder));
+        let count = exclude_choices(&[]).len();
+        let field = cx.new(|cx| {
+            InputState::new(String::new(), cx)
+                .with_label(|| rust_i18n::t!("settings.filter_for", name = key_title(EXCLUDE_KEY)))
+                .with_placeholder(move || rust_i18n::t!("settings.agent_filter", count = count))
+        });
         let changed = cx.subscribe_in(&field, window, |this, _, event: &InputEvent, window, cx| match event {
             InputEvent::Changed(_) => cx.notify(),
             InputEvent::Dismiss => window.focus(&this.focus_handle, cx),
@@ -1141,35 +1144,30 @@ impl SettingsView {
     }
 }
 
-/// 输入框空着时的提示：默认值，没有默认值的写「默认」；APNs 几项留空就是不用，给出写法的样子。
 /// 填密钥的键：输入框里遮住，录屏、共享屏幕时不露出来。
 pub(super) fn is_secret(key: &str) -> bool {
     matches!(key, "dictation-openai-key" | "dictation-doubao-key" | "dictation-polish-key")
 }
 
-pub(super) fn key_placeholder(key: &str) -> SharedString {
-    if is_secret(key) {
-        return SharedString::default();
-    }
-    match key {
-        "apns-key-file" => return "~/AuthKey_ABC123DEFG.p8".into(),
-        "apns-key-id" => return "ABC123DEFG".into(),
-        "apns-team-id" => return "DEF123GHIJ".into(),
-        "apns-bundle-id" => return "com.example.runode".into(),
-        "fcm-service-account-file" => return "~/runode-firebase-adminsdk.json".into(),
-        "dictation-words" => return "runode, Ghostty, GPUI".into(),
-        "dictation-polish-url" => return "https://api.deepseek.com/v1".into(),
-        "dictation-polish-model" => return "deepseek-chat".into(),
-        "ssh-program" => return "ssh".into(),
-        "ssh-control-persist" => return runode_ssh::DEFAULT_PERSIST_SECS.to_string().into(),
+/// 输入框空着时的提示：默认值；APNs 几项留空就是不用，给出写法的样子。没有默认值的是 `None`，框里写「默认」。
+pub(super) fn key_placeholder(key: &str) -> Option<SharedString> {
+    let text = match key {
+        _ if is_secret(key) => "",
+        "apns-key-file" => "~/AuthKey_ABC123DEFG.p8",
+        "apns-key-id" => "ABC123DEFG",
+        "apns-team-id" => "DEF123GHIJ",
+        "apns-bundle-id" => "com.example.runode",
+        "fcm-service-account-file" => "~/runode-firebase-adminsdk.json",
+        "dictation-words" => "runode, Ghostty, GPUI",
+        "dictation-polish-url" => "https://api.deepseek.com/v1",
+        "dictation-polish-model" => "deepseek-chat",
+        "ssh-program" => "ssh",
+        "ssh-control-persist" => return Some(runode_ssh::DEFAULT_PERSIST_SECS.to_string().into()),
         // 空着时配对的设备上显示系统的电脑名，就把它写出来。
-        "remote-access-name" => return runode_remote::host_name().into(),
-        _ => {}
-    }
-    match runode_config::Config::default().values(key).into_iter().next() {
-        Some(value) => value.into(),
-        None => rust_i18n::t!("settings.default").into_owned().into(),
-    }
+        "remote-access-name" => return Some(runode_remote::host_name().into()),
+        _ => return runode_config::Config::default().values(key).into_iter().next().map(Into::into),
+    };
+    Some(text.into())
 }
 
 #[cfg(test)]

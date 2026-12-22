@@ -136,9 +136,11 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> Self {
         let observe = cx.observe_global_in::<AppConfig>(window, |this, window, cx| this.config_changed(window, cx));
-        let label = rust_i18n::t!("settings.search").into_owned();
-        let placeholder = rust_i18n::t!("settings.search_placeholder").into_owned();
-        let search = cx.new(|cx| InputState::new(String::new(), cx).with_label(label).with_placeholder(placeholder));
+        let search = cx.new(|cx| {
+            InputState::new(String::new(), cx)
+                .with_label(|| rust_i18n::t!("settings.search"))
+                .with_placeholder(|| rust_i18n::t!("settings.search_placeholder"))
+        });
         // Esc 清掉搜索，焦点还给页面，再按一次才收起设置页。
         let search_events = cx.subscribe_in(&search, window, |this, _, event: &InputEvent, window, cx| match event {
             InputEvent::Changed(_) => cx.notify(),
@@ -256,21 +258,20 @@ impl SettingsView {
             return field.input.clone();
         }
         let text = self.field_text(&commit);
-        let label = match &commit {
-            Commit::Value(key) | Commit::Item(key, _) => pages::key_title(key),
-            Commit::Palette(ix) => format!("{} {ix}", pages::key_title("palette")),
-        };
-        let placeholder = match &commit {
-            Commit::Value(key) => Some(pages::key_placeholder(key)),
-            Commit::Item(..) => Some(rust_i18n::t!("settings.config_file_placeholder").into_owned().into()),
-            Commit::Palette(_) => None,
-        };
         let input = cx.new(|cx| {
-            let input = InputState::editing(text, 0, cx).with_label(label);
+            let input = InputState::editing(text, 0, cx);
             let input = if pages::is_secret(id) { input.with_masked() } else { input };
-            match placeholder {
-                Some(placeholder) => input.with_placeholder(placeholder),
-                None => input,
+            match commit {
+                Commit::Value(key) => {
+                    let placeholder = pages::key_placeholder(key);
+                    input.with_label(move || pages::key_title(key)).with_placeholder(move || {
+                        placeholder.clone().unwrap_or_else(|| rust_i18n::t!("settings.default").into())
+                    })
+                }
+                Commit::Item(key, _) => input
+                    .with_label(move || pages::key_title(key))
+                    .with_placeholder(|| rust_i18n::t!("settings.config_file_placeholder")),
+                Commit::Palette(ix) => input.with_label(move || format!("{} {ix}", pages::key_title("palette"))),
             }
         });
         let key = id.to_owned();

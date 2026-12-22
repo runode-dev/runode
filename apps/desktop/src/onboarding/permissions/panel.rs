@@ -240,7 +240,10 @@ impl PanelView {
         });
         let subscriptions = [
             cx.observe_in(&permissions, window, |this, _, window, cx| this.follow(window, cx)),
-            cx.observe_global::<AppConfig>(|_, cx| cx.notify()),
+            cx.observe_global_in::<AppConfig>(window, |_, window, cx| {
+                window.set_window_title(&rust_i18n::t!("onboarding.permissions_manage_title"));
+                cx.notify();
+            }),
         ];
         cx.on_release(|this: &mut Self, cx| ui::release_bitmap(this.icon.clone(), cx)).detach();
         let mut this = Self {

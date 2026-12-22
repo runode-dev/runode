@@ -87,8 +87,8 @@ impl WindowView {
         if dialog.pairing.is_none() {
             let field = cx.new(|cx| {
                 InputState::new(String::new(), cx)
-                    .with_placeholder(rust_i18n::t!("workspace.pair_link_placeholder").into_owned())
-                    .with_label(rust_i18n::t!("workspace.pair_link").into_owned())
+                    .with_placeholder(|| rust_i18n::t!("workspace.pair_link_placeholder"))
+                    .with_label(|| rust_i18n::t!("workspace.pair_link"))
             });
             let events = cx.subscribe_in(&field, window, |this, field, event: &InputEvent, window, cx| match event {
                 // 粘贴进来就认，不用再按回车。

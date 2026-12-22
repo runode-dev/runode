@@ -41,7 +41,9 @@ impl WindowView {
     pub(crate) fn show_ask(&mut self, mut ask: Ask, window: &mut Window, cx: &mut Context<Self>) {
         let id = self.next_id();
         let field = (ask.kind == Kind::Secret).then(|| {
-            let field = cx.new(|cx| InputState::new(String::new(), cx).with_masked().with_label(ask.prompt.clone()));
+            let prompt = ask.prompt.clone();
+            let field =
+                cx.new(|cx| InputState::new(String::new(), cx).with_masked().with_label(move || prompt.clone()));
             let events =
                 cx.subscribe_in(&field, window, move |this, field, event: &InputEvent, window, cx| match event {
                     InputEvent::Next => {

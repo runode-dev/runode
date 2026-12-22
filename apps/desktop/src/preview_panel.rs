@@ -228,6 +228,8 @@ enum Note {
     Binary,
     TooLarge,
     Unreadable(String),
+    /// diff 标签：git 读不出这份 diff。
+    DiffFailed(git::GitError),
     Missing,
     /// diff 标签：文件已经没有这一种改动了（比如全暂存了）。
     NoChanges,

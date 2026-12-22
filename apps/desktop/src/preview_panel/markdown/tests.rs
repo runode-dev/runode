@@ -87,7 +87,7 @@ fn quotes_keep_their_bar_across_rows_and_alerts_get_a_title() {
     assert!(!continues(doc.rows.first(), &doc.rows[1], 0), "引用的第一行上面留空");
     assert!(continues(doc.rows.get(1), &doc.rows[2], 0), "引用里的后几行竖线接着画");
     assert!(!continues(doc.rows.get(2), &doc.rows[3], 0), "挨着的另一段引用另画竖线");
-    assert!(matches!(&doc.rows[3].leaf, Leaf::AlertTitle(Alert::Warning, title) if !title.is_empty()));
+    assert!(matches!(&doc.rows[3].leaf, Leaf::AlertTitle(Alert::Warning)));
     assert_eq!(gap(&doc.rows, 4), 0.5);
 }
 

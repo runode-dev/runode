@@ -456,9 +456,9 @@ impl GitPanel {
             let area = cx.new(|cx| {
                 let mut area = TextareaState::new(cx);
                 area.set_line_limits(COMMIT_BOX_LINES.0, COMMIT_BOX_LINES.1, cx);
-                area.set_label(rust_i18n::t!("git.message_label"), cx);
+                area.set_label(|| rust_i18n::t!("git.message_label"), cx);
                 let key = crate::keybinds::secondary_text("enter");
-                area.set_placeholder(rust_i18n::t!("git.message_placeholder", key = key).into_owned().into(), cx);
+                area.set_placeholder(move || rust_i18n::t!("git.message_placeholder", key = key), cx);
                 area
             });
             let target = root.to_path_buf();

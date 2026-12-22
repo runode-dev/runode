@@ -82,10 +82,11 @@ impl WindowView {
         };
         let repo_only = saved.as_ref().is_some_and(|(_, own)| *own);
         let recipe = saved.map(|(recipe, _)| recipe).unwrap_or_default();
-        let field = |text: &str, placeholder: &'static str, label: &str, cx: &mut Context<Self>| {
-            let label = rust_i18n::t!(label).into_owned();
+        let field = |text: &str, placeholder: &'static str, label: &'static str, cx: &mut Context<Self>| {
             cx.new(|cx| {
-                InputState::editing(text.to_owned(), text.len(), cx).with_placeholder(placeholder).with_label(label)
+                InputState::editing(text.to_owned(), text.len(), cx)
+                    .with_placeholder(move || placeholder)
+                    .with_label(move || rust_i18n::t!(label))
             })
         };
         let args = field(&recipe.args, "--model sonnet", "git.ai_message.args", cx);
@@ -93,7 +94,7 @@ impl WindowView {
         let template = cx.new(|cx| {
             let mut area = TextareaState::new(cx);
             area.set_line_limits(6, 12, cx);
-            area.set_label(rust_i18n::t!("git.ai_message.template"), cx);
+            area.set_label(|| rust_i18n::t!("git.ai_message.template"), cx);
             area.set_text(recipe.template.clone(), cx);
             area
         });

@@ -21,6 +21,7 @@ pub(super) mod text;
 
 use crate::ui::a11y::RevealOnHover;
 use std::{
+    borrow::Cow,
     cell::Cell,
     collections::{HashMap, HashSet},
     hash::{DefaultHasher, Hash, Hasher},
@@ -229,8 +230,8 @@ pub(super) enum Marker {
 pub(super) enum Leaf {
     Heading(u8, Rich),
     Paragraph(Rich),
-    /// 提示块的标题行：种类和按界面语言翻好的名字。
-    AlertTitle(Alert, SharedString),
+    /// 提示块的标题行；写的字经 `alert_title` 按界面语言现取。
+    AlertTitle(Alert),
     Code {
         /// 制表符已展开、各行用换行接起来的样子；高亮的范围是它里面的字节位置。
         text: SharedString,
@@ -268,13 +269,13 @@ pub(super) struct RowImage {
 
 impl Leaf {
     /// 这一行能选中的各段文字，顺序和 `TextKey` 的第二项一样。
-    pub fn texts(&self) -> Vec<&str> {
+    pub fn texts(&self) -> Vec<Cow<'_, str>> {
         match self {
-            Leaf::Heading(_, rich) | Leaf::Paragraph(rich) => vec![&rich.text],
-            Leaf::AlertTitle(_, title) => vec![title],
-            Leaf::Code { text, .. } => vec![text],
+            Leaf::Heading(_, rich) | Leaf::Paragraph(rich) => vec![Cow::Borrowed(&*rich.text)],
+            Leaf::AlertTitle(alert) => vec![alert_title(*alert)],
+            Leaf::Code { text, .. } => vec![Cow::Borrowed(&**text)],
             Leaf::Table { head, rows, .. } => {
-                head.iter().chain(rows.iter().flatten()).map(|cell| cell.text.as_ref()).collect()
+                head.iter().chain(rows.iter().flatten()).map(|cell| Cow::Borrowed(&*cell.text)).collect()
             }
             Leaf::Rule | Leaf::Images(_) => Vec::new(),
         }
@@ -287,7 +288,7 @@ impl Leaf {
         match self {
             Leaf::Heading(level, rich) => (level, &rich.text).hash(&mut hasher),
             Leaf::Paragraph(rich) => rich.text.hash(&mut hasher),
-            Leaf::AlertTitle(alert, title) => (*alert as u8, title).hash(&mut hasher),
+            Leaf::AlertTitle(alert) => (*alert as u8).hash(&mut hasher),
             Leaf::Code { source, .. } => source.hash(&mut hasher),
             Leaf::Table { .. } => self.texts().hash(&mut hasher),
             Leaf::Rule => {}
@@ -472,7 +473,7 @@ impl Flatten<'_> {
                     let id = self.next_id();
                     nest.push(Nest::Quote { alert, id });
                     if let Some(alert) = alert {
-                        self.push(nest, Leaf::AlertTitle(alert, alert_title(alert).into()));
+                        self.push(nest, Leaf::AlertTitle(alert));
                     }
                     self.blocks(blocks, nest);
                     nest.pop();
@@ -601,7 +602,7 @@ impl Flatten<'_> {
     }
 }
 
-fn alert_title(alert: Alert) -> String {
+fn alert_title(alert: Alert) -> Cow<'static, str> {
     let key = match alert {
         Alert::Note => "preview.alert.note",
         Alert::Tip => "preview.alert.tip",
@@ -609,7 +610,7 @@ fn alert_title(alert: Alert) -> String {
         Alert::Warning => "preview.alert.warning",
         Alert::Caution => "preview.alert.caution",
     };
-    rust_i18n::t!(key).into_owned()
+    rust_i18n::t!(key)
 }
 
 /// 代码块各行展开制表符、过长的截断后用换行接起来，高亮的范围跟着换算。
@@ -1047,7 +1048,7 @@ impl PreviewPanel {
                 element.role(Role::Heading).aria_level(usize::from(*level)).aria_label(rich.text.clone())
             }
             Leaf::Paragraph(rich) => element.role(Role::Paragraph).aria_label(rich.text.clone()),
-            Leaf::AlertTitle(_, title) => element.aria_static_text(title.clone()),
+            Leaf::AlertTitle(alert) => element.aria_static_text(alert_title(*alert)),
             Leaf::Code { source, .. } => element.role(Role::Code).aria_label(source.clone()),
             Leaf::Table { .. } | Leaf::Rule | Leaf::Images(_) => element,
         };
@@ -1100,7 +1101,8 @@ impl PreviewPanel {
                     .into_any_element()
             }
             Leaf::Paragraph(rich) => div().child(paint.rich(rich, (ix, 0))).into_any_element(),
-            Leaf::AlertTitle(alert, title) => {
+            Leaf::AlertTitle(alert) => {
+                let title = SharedString::from(alert_title(*alert));
                 let color = colors.alert(*alert);
                 let icon = match alert {
                     Alert::Note => ALERT_NOTE_ICON,

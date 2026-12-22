@@ -22,8 +22,9 @@ use gpui::{
 use gpui::accesskit::ActionData;
 
 use super::input::{
-    EditKind, Frame, History, Snapshot, by_word, committed_text, copy_selection, forward_frame, ignores_input,
-    next_char, next_word, offset_to_utf16, previous_char, previous_word, range_from_utf16, range_to_utf16, to_edge,
+    EditKind, Frame, Hint, History, Snapshot, by_word, committed_text, copy_selection, forward_frame, hint,
+    ignores_input, next_char, next_word, offset_to_utf16, previous_char, previous_word, range_from_utf16,
+    range_to_utf16, to_edge,
 };
 use crate::actions::{Copy, Cut, Paste, Redo, SelectAll, Undo};
 use element::TextareaText;
@@ -68,10 +69,10 @@ pub struct TextareaState {
     replaced: String,
     /// 去掉组字后的文字，即 `text()` 交出去的。
     committed: String,
-    /// 空着时画的提示文字。
-    placeholder: SharedString,
+    /// 空着时画的提示文字，没设时不画。
+    placeholder: Option<Hint>,
     /// 报给辅助工具的名字；界面上不画。
-    label: Option<SharedString>,
+    label: Option<Hint>,
     /// 高度在这么多行之间伸缩。
     min_lines: usize,
     max_lines: usize,
@@ -121,7 +122,7 @@ impl TextareaState {
             marked: None,
             replaced: String::new(),
             committed: String::new(),
-            placeholder: SharedString::default(),
+            placeholder: None,
             label: None,
             min_lines: 1,
             max_lines: 10,
@@ -164,15 +165,20 @@ impl TextareaState {
     }
 
     /// 空着时画的提示文字，颜色调淡。
-    pub fn set_placeholder(&mut self, text: SharedString, cx: &mut Context<Self>) {
-        self.placeholder = text;
+    pub fn set_placeholder<T: Into<SharedString>>(&mut self, text: impl Fn() -> T + 'static, cx: &mut Context<Self>) {
+        self.placeholder = Some(hint(text));
         cx.notify();
     }
 
     /// 报给辅助工具的名字换成 `label`。
-    pub fn set_label(&mut self, label: impl Into<SharedString>, cx: &mut Context<Self>) {
-        self.label = Some(label.into());
+    pub fn set_label<T: Into<SharedString>>(&mut self, label: impl Fn() -> T + 'static, cx: &mut Context<Self>) {
+        self.label = Some(hint(label));
         cx.notify();
+    }
+
+    /// 这一帧要画的提示文字，框里有字时没有。
+    fn shown_placeholder(&self) -> Option<SharedString> {
+        self.placeholder.as_ref().filter(|_| self.content.is_empty()).map(|text| text())
     }
 
     /// 高度随内容在 `min..=max` 行之间变，超过 `max` 行时竖着滚动，始终让光标露出来。
@@ -569,8 +575,8 @@ impl Render for TextareaState {
         div()
             .id("text-area")
             .role(Role::MultilineTextInput)
-            .when_some(self.label.clone(), |el, label| el.aria_label(label))
-            .when(!self.placeholder.is_empty(), |el| el.aria_placeholder(self.placeholder.clone()))
+            .when_some(self.label.as_ref(), |el, label| el.aria_label(label()))
+            .when_some(self.placeholder.as_ref(), |el, placeholder| el.aria_placeholder(placeholder()))
             .aria_value(SharedString::from(self.committed.clone()))
             // 辅助工具直接写入的文字可撤销，发 `Changed`。
             .on_a11y_action(AccessibleAction::SetValue, move |data, _, cx| {
@@ -737,6 +743,10 @@ fn normalize_newlines(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::{cell::Cell, rc::Rc};
+
+    use gpui::{AvailableSpace, size};
+
     use super::*;
 
     #[test]
@@ -773,6 +783,30 @@ mod tests {
         assert_eq!(next_char(text, 5), 6);
         assert_eq!(next_char(text, text.len()), text.len());
         assert_eq!(previous_char(text, 0), 0);
+    }
+
+    /// 提示画的时候才取：换了语言折成的行数变了，框的高度跟着变。
+    #[test]
+    fn the_placeholder_is_read_when_drawn() {
+        let text = Rc::new(Cell::new("one"));
+        let shown = text.clone();
+        let mut cx = gpui::TestAppContext::single();
+        let (area, cx) = cx.add_window_view(|_, cx| {
+            let mut area = TextareaState::new(cx);
+            area.set_placeholder(move || shown.get(), cx);
+            area
+        });
+        let mut drawn_rows = || {
+            let space = size(AvailableSpace::Definite(px(200.)), AvailableSpace::MinContent);
+            cx.draw(point(px(0.), px(0.)), space, |_, _| TextareaText { area: area.clone() });
+            area.read_with(cx, |area, _| {
+                let metrics = area.metrics.as_ref().unwrap();
+                metrics.bounds.size.height / metrics.line_height
+            })
+        };
+        assert_eq!(drawn_rows(), 1.);
+        text.set("one\ntwo");
+        assert_eq!(drawn_rows(), 2.);
     }
 
     #[test]

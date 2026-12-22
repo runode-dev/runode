@@ -19,7 +19,7 @@ use std::{
 };
 
 use runode_files::{Changes, Limited, Listings, Stamp};
-use runode_git::UntrackedCache;
+use runode_git::{GitError, UntrackedCache};
 
 pub(crate) use repo::ProjectRepo;
 pub(crate) use scan::{Scan, scan};
@@ -234,12 +234,9 @@ impl ProjectHost {
         query: &runode_git::GrepQuery,
         limit: usize,
         cancel: &std::sync::atomic::AtomicBool,
-    ) -> Result<Vec<runode_git::GrepMatch>, String> {
+    ) -> Result<Vec<runode_git::GrepMatch>, GitError> {
         let client = match self {
-            Self::Local => {
-                return runode_git::grep(root, query, limit, cancel)
-                    .map_err(|err| crate::git_view::git_error_text(&err));
-            }
+            Self::Local => return runode_git::grep(root, query, limit, cancel),
             Self::Remote(client) => client,
         };
         let call = Call::Grep {
@@ -251,9 +248,9 @@ impl ProjectHost {
             pathspecs: query.pathspecs.to_vec(),
             limit,
         };
-        match client.call_cancellable(call, SCAN_TIMEOUT, cancel)? {
+        match client.call_cancellable(call, SCAN_TIMEOUT, cancel).map_err(GitError::Other)? {
             (Reply::Found(found), _) => Ok(found),
-            (other, _) => Err(unexpected(&other)),
+            (other, _) => Err(GitError::Other(unexpected(&other))),
         }
     }
 

@@ -37,7 +37,7 @@ use gpui::{
     uniform_list,
 };
 use regex::{Regex, RegexBuilder};
-use runode_git::GrepQuery;
+use runode_git::{GitError, GrepQuery};
 
 use crate::project_host::ProjectHost;
 use serde::{Deserialize, Serialize};
@@ -199,7 +199,7 @@ pub(crate) struct FileSearch {
     include: Entity<InputState>,
     exclude: Entity<InputState>,
     /// 上次搜出了错（比如正则按 git 的写法不对）时是报错。
-    error: Option<String>,
+    error: Option<GitError>,
     /// 排成树还是列表，整个窗口一个设置，存进窗口存档；树形式时收起的目录。
     pub(crate) tree: bool,
     collapsed: HashSet<PathBuf>,
@@ -221,9 +221,9 @@ pub(crate) struct FileSearch {
 
 impl FileSearch {
     pub(crate) fn new(cx: &mut Context<FileTree>) -> Self {
-        let placeholder = rust_i18n::t!("files.search_placeholder").into_owned();
-        let field = cx
-            .new(|cx| InputState::new(String::new(), cx).with_label(placeholder.clone()).with_placeholder(placeholder));
+        let placeholder = || rust_i18n::t!("files.search_placeholder");
+        let field =
+            cx.new(|cx| InputState::new(String::new(), cx).with_label(placeholder).with_placeholder(placeholder));
         let events = cx.subscribe(&field, |this, field, event: &InputEvent, cx| match event {
             InputEvent::Changed(_) => this.sync_file_search(cx),
             // 没选中时打开第一个文件，跳过树形式开头的目录。
@@ -245,9 +245,12 @@ impl FileSearch {
                 }
             }
         });
-        let filter = |label: &str, placeholder: &str, cx: &mut Context<FileTree>| {
-            let (label, placeholder) = (rust_i18n::t!(label).into_owned(), rust_i18n::t!(placeholder).into_owned());
-            let field = cx.new(|cx| InputState::new(String::new(), cx).with_label(label).with_placeholder(placeholder));
+        let filter = |label: &'static str, placeholder: &'static str, cx: &mut Context<FileTree>| {
+            let field = cx.new(|cx| {
+                InputState::new(String::new(), cx)
+                    .with_label(move || rust_i18n::t!(label))
+                    .with_placeholder(move || rust_i18n::t!(placeholder))
+            });
             let events = cx.subscribe(&field, |this, _, event: &InputEvent, cx| {
                 if let InputEvent::Changed(_) = event {
                     this.sync_file_search(cx);
@@ -410,7 +413,7 @@ fn found(root: &Path, rel: PathBuf, lines: Vec<FoundLine>) -> Found {
 }
 
 /// 按 `key` 搜；在后台跑。按名称找时在 `names` 里找，还没列出时先列。git grep 报错时是它的报错。
-fn run_search(key: &SearchKey, names: &NameList, cancel: &AtomicBool) -> Result<Vec<Found>, String> {
+fn run_search(key: &SearchKey, names: &NameList, cancel: &AtomicBool) -> Result<Vec<Found>, GitError> {
     let SearchKey { root, query, options, .. } = key;
     match key.mode {
         SearchMode::Name => {
@@ -806,7 +809,7 @@ impl FileTree {
             let text = if search.pending.is_some() {
                 String::new()
             } else if let Some(error) = &search.error {
-                rust_i18n::t!("files.search_failed", error = error).into_owned()
+                rust_i18n::t!("files.search_failed", error = crate::git_view::git_error_text(error)).into_owned()
             } else {
                 rust_i18n::t!("files.search_empty").into_owned()
             };

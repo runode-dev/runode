@@ -107,17 +107,16 @@ impl WindowView {
             .filter(|wt| wt.root != root)
             .filter_map(|wt| Some((wt.info.branch.clone()?, wt.root.clone())))
             .collect();
-        let placeholder = match &start {
-            Some(start) => {
-                rust_i18n::t!("git.picker.new_branch_at", id = start.chars().take(7).collect::<String>())
-            }
+        let short_start = start.as_ref().map(|start| start.chars().take(7).collect::<String>());
+        let placeholder = move || match &short_start {
+            Some(id) => rust_i18n::t!("git.picker.new_branch_at", id = id),
             None if create_only => rust_i18n::t!("git.picker.new_branch"),
             None => rust_i18n::t!("git.picker.placeholder"),
         };
         let field = cx.new(|cx| {
             InputState::new(String::new(), cx)
-                .with_placeholder(placeholder.into_owned())
-                .with_label(picker_title(create_only))
+                .with_placeholder(placeholder)
+                .with_label(move || picker_title(create_only))
         });
         // 输入框原本是搜索框：回车是「下一个」，Esc 是「关闭搜索」，在这里分别是确定和关掉。
         let events = cx.subscribe_in(&field, window, |this, _, event: &InputEvent, window, cx| match event {

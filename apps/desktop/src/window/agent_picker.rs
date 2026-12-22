@@ -50,8 +50,8 @@ impl WindowView {
         }
         let field = cx.new(|cx| {
             InputState::new(String::new(), cx)
-                .with_label(rust_i18n::t!("agent.picker.filter"))
-                .with_placeholder(rust_i18n::t!("search.placeholder"))
+                .with_label(|| rust_i18n::t!("agent.picker.filter"))
+                .with_placeholder(|| rust_i18n::t!("search.placeholder"))
         });
         // 输入框原本是搜索框：回车是「下一个」，Esc 是「关闭搜索」，在这里分别是跳过去和关掉。
         let events = cx.subscribe_in(&field, window, |this, _, event: &InputEvent, window, cx| match event {

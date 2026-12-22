@@ -189,6 +189,9 @@ const MODE_ERROR_TIMEOUT: Duration = Duration::from_secs(6);
 /// 用记住的密码自动解锁以后这么久还锁着，就当密码不对，请用户重新输入。
 const AUTO_UNLOCK_WAIT: Duration = Duration::from_secs(8);
 
+/// 给人看的原因：画的时候才写成文字，切换语言后跟着变。
+type Reason = Box<dyn Fn() -> String>;
+
 /// 连接走到了哪一步。
 enum Phase {
     /// 等主机连上、起远端的桥接。
@@ -199,8 +202,8 @@ enum Phase {
     Live,
     /// 连接意外断开或者远端屏幕上没人登录，等着第几次重连。
     Reconnecting(u32),
-    /// 远端停了或者开不起来，带给人看的原因；不自己重连，等用户点「重新连接」。
-    Stopped(String),
+    /// 远端停了或者开不起来，带原因；不自己重连，等用户点「重新连接」。
+    Stopped(Reason),
     /// 窗口把这一页藏起来了，连接断开着（`suspend`），再显示时由窗口叫它重连（`resume`）。
     Suspended,
 }
@@ -213,7 +216,7 @@ enum UiEvent {
     Message(ScreenHostMsg),
     /// `latest` 里有新的一帧。
     Picture,
-    /// 这台机器上解不了画面，带给人看的原因。
+    /// 这台机器上解不了画面，带解码器报的错。
     Undecodable(String),
     /// 连接断了；`ScreenEvent::Closed` 的 `detail`。
     Closed(Option<String>),
@@ -350,8 +353,8 @@ impl ScreenViewer {
         let password = cx.new(|cx| {
             InputState::new(String::new(), cx)
                 .with_masked()
-                .with_label(rust_i18n::t!("screen_viewer.password").into_owned())
-                .with_placeholder(rust_i18n::t!("screen_viewer.password").into_owned())
+                .with_label(|| rust_i18n::t!("screen_viewer.password"))
+                .with_placeholder(|| rust_i18n::t!("screen_viewer.password"))
         });
         let password_events = cx.subscribe(&password, |this, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Next) {
@@ -568,7 +571,7 @@ impl ScreenViewer {
         self.pressed.clear();
         self.drop_picture();
         if !SUPPORTED {
-            self.phase = Phase::Stopped(rust_i18n::t!("screen_viewer.unsupported").into_owned());
+            self.phase = Phase::Stopped(Box::new(|| rust_i18n::t!("screen_viewer.unsupported").into_owned()));
             return;
         }
         self.phase = Phase::Connecting;
@@ -582,7 +585,8 @@ impl ScreenViewer {
             let opened = async {
                 wait_for_host(&id, &executor).await?;
                 let on_event = reader(tx, reader_latest, network);
-                executor.spawn(async move { screen::open(&id, on_event) }).await
+                let link = executor.spawn(async move { screen::open(&id, on_event) }).await;
+                link.map_err(|err| -> Reason { Box::new(move || err.to_string()) })
             };
             match opened.await {
                 Ok(link) => {
@@ -598,7 +602,7 @@ impl ScreenViewer {
                 Err(err) => {
                     this.update(cx, |this, cx| {
                         if this.retries > 0 {
-                            tracing::info!("cannot reopen the remote desktop of {:?}: {err}", this.host);
+                            tracing::info!("cannot reopen the remote desktop of {:?}: {}", this.host, err());
                             this.reconnect_later(cx);
                         } else {
                             this.phase = Phase::Stopped(err);
@@ -667,7 +671,7 @@ impl ScreenViewer {
                 }));
             }
             UiEvent::Message(ScreenHostMsg::Incompatible { .. }) => {
-                self.phase = Phase::Stopped(rust_i18n::t!("screen_viewer.incompatible").into_owned());
+                self.phase = Phase::Stopped(Box::new(|| rust_i18n::t!("screen_viewer.incompatible").into_owned()));
             }
             UiEvent::Message(ScreenHostMsg::Started { display, .. }) => self.display = Some(display),
             UiEvent::Message(ScreenHostMsg::Stopped { reason, signed_out, no_encoder, cause }) => {
@@ -675,7 +679,7 @@ impl ScreenViewer {
                 let screen_capture = self.remote.as_ref().is_none_or(|remote| remote.screen_capture);
                 match stop_cause(cause, signed_out, no_encoder, screen_capture) {
                     Some(cause) if cause.waits_for_sign_in() => self.signed_out = Some(cause),
-                    cause => self.phase = Phase::Stopped(stop_text(cause, &reason)),
+                    cause => self.phase = Phase::Stopped(Box::new(move || stop_text(cause, &reason))),
                 }
                 self.drop_picture();
             }
@@ -730,9 +734,11 @@ impl ScreenViewer {
             }
             // 画面走哪条路由连接自己办（`screen::open`），不交到这里。
             UiEvent::Message(ScreenHostMsg::Datagram { .. } | ScreenHostMsg::DatagramLost) => {}
-            UiEvent::Undecodable(reason) => {
+            UiEvent::Undecodable(error) => {
                 self.link = None;
-                self.phase = Phase::Stopped(reason);
+                self.phase = Phase::Stopped(Box::new(move || {
+                    rust_i18n::t!("screen_viewer.no_decoder", error = error.as_str()).into_owned()
+                }));
                 self.drop_picture();
             }
             // 远端说了为什么停的，等用户来办；屏幕上没人登录的等有人登录，一直重连。别的断开（ssh 断了、
@@ -745,7 +751,7 @@ impl ScreenViewer {
                     Phase::Stopped(_) => {}
                     Phase::Live => self.reconnect_later(cx),
                     _ if self.retries > 0 || self.signed_out.is_some() => self.reconnect_later(cx),
-                    _ => self.phase = Phase::Stopped(closed_text(detail.as_deref())),
+                    _ => self.phase = Phase::Stopped(Box::new(move || closed_text(detail.as_deref()))),
                 }
             }
         }
@@ -1368,7 +1374,7 @@ impl ScreenViewer {
             Phase::Connecting | Phase::Suspended => {
                 rust_i18n::t!("screen_viewer.connecting", host = crate::remote_hosts::display_name(&self.host, cx))
             }
-            Phase::Stopped(reason) => return Some(reason.clone()),
+            Phase::Stopped(reason) => return Some(reason()),
             Phase::Reconnecting(_) if self.signed_out.is_some() => return Some(stop_text(self.signed_out, "")),
             Phase::Reconnecting(attempt) => rust_i18n::t!("screen_viewer.reconnecting", attempt = attempt),
             Phase::Opening if self.remote.as_ref().is_some_and(|remote| !remote.screen_capture) => {
@@ -1692,8 +1698,7 @@ fn reader(
     let give_up = move |err: std::io::Error, undecodable: &mut bool| {
         tracing::warn!("cannot decode the remote desktop: {err}");
         *undecodable = true;
-        let reason = rust_i18n::t!("screen_viewer.no_decoder", error = err.to_string()).into_owned();
-        let _ = tx_undecodable.unbounded_send(UiEvent::Undecodable(reason));
+        let _ = tx_undecodable.unbounded_send(UiEvent::Undecodable(err.to_string()));
     };
     move |event, sender| {
         let frame = match event {
@@ -1790,18 +1795,18 @@ fn closed_text(detail: Option<&str>) -> String {
     .into_owned()
 }
 
-/// 等主机连上（没在连时叫它连），连不上时带上给人看的原因。
-async fn wait_for_host(host: &HostId, executor: &gpui::BackgroundExecutor) -> Result<(), String> {
+/// 等主机连上（没在连时叫它连），连不上时带上原因。
+async fn wait_for_host(host: &HostId, executor: &gpui::BackgroundExecutor) -> Result<(), Reason> {
     if !hosts::ensure_connecting(host) {
-        return Err(rust_i18n::t!("screen_viewer.bad_host").into_owned());
+        return Err(Box::new(|| rust_i18n::t!("screen_viewer.bad_host").into_owned()));
     }
     let deadline = Instant::now() + HOST_TIMEOUT;
     loop {
         let status = hosts::status_of(host);
         match status {
             Status::Connected(_) => return Ok(()),
-            Status::Stopped { .. } => return Err(status_text(&status)),
-            _ if Instant::now() >= deadline => return Err(status_text(&status)),
+            Status::Stopped { .. } => return Err(Box::new(move || status_text(&status))),
+            _ if Instant::now() >= deadline => return Err(Box::new(move || status_text(&status))),
             _ => executor.timer(HOST_POLL).await,
         }
     }

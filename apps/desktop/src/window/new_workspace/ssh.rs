@@ -231,8 +231,8 @@ impl WindowView {
         if dialog.adding.is_none() {
             let field = cx.new(|cx| {
                 InputState::new(String::new(), cx)
-                    .with_placeholder(rust_i18n::t!("workspace.ssh_host").into_owned())
-                    .with_label(rust_i18n::t!("workspace.host_add").into_owned())
+                    .with_placeholder(|| rust_i18n::t!("workspace.ssh_host"))
+                    .with_label(|| rust_i18n::t!("workspace.host_add"))
             });
             let events = cx.subscribe_in(&field, window, |this, field, event: &InputEvent, window, cx| match event {
                 InputEvent::Next => {
@@ -311,8 +311,7 @@ impl WindowView {
         {
             return;
         }
-        let field =
-            cx.new(|cx| InputState::new(String::new(), cx).with_label(rust_i18n::t!("workspace.ssh_dir").into_owned()));
+        let field = cx.new(|cx| InputState::new(String::new(), cx).with_label(|| rust_i18n::t!("workspace.ssh_dir")));
         let events = cx.subscribe(&field, |this, field, event: &InputEvent, cx| {
             if let InputEvent::Next = event {
                 let path = PathBuf::from(field.read(cx).query().trim());

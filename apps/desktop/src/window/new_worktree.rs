@@ -232,9 +232,9 @@ impl WindowView {
             return;
         };
         if self.new_worktree.is_none() {
-            let field = |label: &str, cx: &mut Context<Self>| {
-                let label = rust_i18n::t!(label).into_owned();
-                cx.new(|cx| InputState::new(String::new(), cx).with_label(label.clone()).with_placeholder(label))
+            let field = |label: &'static str, cx: &mut Context<Self>| {
+                let label = move || rust_i18n::t!(label);
+                cx.new(|cx| InputState::new(String::new(), cx).with_label(label).with_placeholder(label))
             };
             let name = field("worktree.name", cx);
             let branch = field("worktree.branch", cx);
@@ -351,7 +351,7 @@ impl WindowView {
             return;
         };
         let default = dialog.default_branch(&taken, cx);
-        dialog.branch.update(cx, |branch, _| branch.set_placeholder(default));
+        dialog.branch.update(cx, |branch, _| branch.set_placeholder(move || default.clone()));
     }
 
     /// 在后台问挑着的项目所在的主机装着哪些 agent，问到时对话框还在那台主机上才记下；挑着的 agent 那台主机上

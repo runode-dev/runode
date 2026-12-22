@@ -261,9 +261,8 @@ impl WindowView {
         }
         dialog.source = Some(source);
         if source == Source::Clone && dialog.url.is_none() {
-            let url = cx.new(|cx| {
-                InputState::editing(String::new(), 0, cx).with_label(rust_i18n::t!("workspace.clone").into_owned())
-            });
+            let url =
+                cx.new(|cx| InputState::editing(String::new(), 0, cx).with_label(|| rust_i18n::t!("workspace.clone")));
             // 回车是克隆（远端上名字框也填好了才克隆），Esc 是关掉整个对话框。
             let events = cx.subscribe_in(&url, window, |this, _, event: &InputEvent, window, cx| match event {
                 InputEvent::Next => this.clone_new_workspace(window, cx),
@@ -274,12 +273,11 @@ impl WindowView {
         }
         if let Some((url, _)) = &dialog.url {
             let key = if local { "workspace.clone_url" } else { "workspace.clone_url_remote" };
-            url.update(cx, |url, _| url.set_placeholder(rust_i18n::t!(key).into_owned()));
+            url.update(cx, |url, _| url.set_placeholder(move || rust_i18n::t!(key)));
         }
         if !local && source != Source::Browse && dialog.name.is_none() {
-            let name = cx.new(|cx| {
-                InputState::new(String::new(), cx).with_label(rust_i18n::t!("workspace.remote_name").into_owned())
-            });
+            let name =
+                cx.new(|cx| InputState::new(String::new(), cx).with_label(|| rust_i18n::t!("workspace.remote_name")));
             let events = cx.subscribe_in(&name, window, |this, _, event: &InputEvent, window, cx| match event {
                 InputEvent::Next => this.create_remote_workspace(window, cx),
                 InputEvent::Dismiss => this.close_new_workspace(window, cx),
@@ -289,7 +287,7 @@ impl WindowView {
         }
         if let Some((name, _)) = &dialog.name {
             let key = if source == Source::Clone { "workspace.remote_clone_name" } else { "workspace.remote_name" };
-            name.update(cx, |name, _| name.set_placeholder(rust_i18n::t!(key).into_owned()));
+            name.update(cx, |name, _| name.set_placeholder(move || rust_i18n::t!(key)));
         }
         let field = match source {
             Source::Clone => dialog.url.as_ref().map(|(url, _)| url.focus_handle(cx)),

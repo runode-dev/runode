@@ -44,6 +44,9 @@ pub enum InputEvent {
     Dismiss,
 }
 
+/// 框里的提示或者报给辅助工具的名字：每次画都调它取一遍，界面换了语言跟着变。
+pub(crate) type Hint = Box<dyn Fn() -> SharedString>;
+
 pub struct InputState {
     focus_handle: FocusHandle,
     /// 输入框里的全部文字；输入法组字时也包括正在组的字。
@@ -62,9 +65,9 @@ pub struct InputState {
     drag: Option<Drag>,
     history: History,
     /// 空着时画的提示，没设时不画。
-    placeholder: Option<SharedString>,
+    placeholder: Option<Hint>,
     /// 报给辅助工具的名字，比如设置项的标题；界面上不画。
-    label: Option<SharedString>,
+    label: Option<Hint>,
     /// 输密码用：每个字画成 `MASK`，不能复制、剪切，辅助工具读不到内容。
     masked: bool,
     /// 上一帧排好的文字、输入框位置和横向滚动量，鼠标点选、输入法摆候选窗都靠它们换算。
@@ -171,19 +174,19 @@ impl InputState {
     }
 
     /// 空着时画的提示文字，默认不画。
-    pub fn with_placeholder(mut self, text: impl Into<SharedString>) -> Self {
-        self.placeholder = Some(text.into());
+    pub fn with_placeholder<T: Into<SharedString>>(mut self, text: impl Fn() -> T + 'static) -> Self {
+        self.set_placeholder(text);
         self
     }
 
-    /// 报给辅助工具的名字换成 `label`。
     /// 换掉框空着时显示的提示。
-    pub fn set_placeholder(&mut self, text: impl Into<SharedString>) {
-        self.placeholder = Some(text.into());
+    pub fn set_placeholder<T: Into<SharedString>>(&mut self, text: impl Fn() -> T + 'static) {
+        self.placeholder = Some(hint(text));
     }
 
-    pub fn with_label(mut self, label: impl Into<SharedString>) -> Self {
-        self.label = Some(label.into());
+    /// 报给辅助工具的名字换成 `label`。
+    pub fn with_label<T: Into<SharedString>>(mut self, label: impl Fn() -> T + 'static) -> Self {
+        self.label = Some(hint(label));
         self
     }
 
@@ -582,8 +585,8 @@ impl Render for InputState {
         div()
             .id("text-field")
             .role(if self.masked { Role::PasswordInput } else { Role::TextInput })
-            .when_some(self.label.clone(), |el, label| el.aria_label(label))
-            .when_some(self.placeholder.clone(), |el, placeholder| el.aria_placeholder(placeholder))
+            .when_some(self.label.as_ref(), |el, label| el.aria_label(label()))
+            .when_some(self.placeholder.as_ref(), |el, placeholder| el.aria_placeholder(placeholder()))
             // 遮着的报 `MASK` 串，和系统自己的密码框一样不露出明文；不报值时 Windows 上没有 Value 模式，辅助工具填不了。
             .aria_value(if self.masked {
                 SharedString::from(MASK.to_string().repeat(self.query.chars().count()))
@@ -931,7 +934,8 @@ impl Element for InputText {
             None => vec![run(shown.len(), style.color)],
         };
         let line = window.text_system().shape_line(shown.into(), font_size, &runs, None);
-        let placeholder = field.placeholder.clone().filter(|_| field.text.is_empty()).map(|text| {
+        let placeholder = field.placeholder.as_ref().filter(|_| field.text.is_empty()).map(|text| {
+            let text = text();
             let len = text.len();
             window.text_system().shape_line(text, font_size, &[run(len, style.color.opacity(0.4))], None)
         });
@@ -1035,6 +1039,11 @@ impl Element for InputText {
     }
 }
 
+/// 把调用方取文字的闭包收成 `Hint`。
+pub(crate) fn hint<T: Into<SharedString>>(text: impl Fn() -> T + 'static) -> Hint {
+    Box::new(move || text().into())
+}
+
 /// `text` 里第 `index` 个字节在遮成 `MASK` 后的偏移。
 fn masked_offset(text: &str, index: usize) -> usize {
     text[..index].chars().count() * MASK.len_utf8()
@@ -1058,6 +1067,8 @@ fn pasted_line(text: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use std::{cell::Cell, rc::Rc};
+
     use super::*;
 
     /// 遮着时排版按字数算位置，和文字里的字节偏移来回换得回来。
@@ -1150,6 +1161,24 @@ mod tests {
         // 撤销过后再打字从新的一步开始，重做的记录清掉。
         history.record(Some(EditKind::Insert), at("q"));
         assert!(history.redo(at("")()).is_none());
+    }
+
+    /// 提示画的时候才取，换了语言不用重建输入框。
+    #[test]
+    fn the_placeholder_is_read_when_drawn() {
+        let text = Rc::new(Cell::new("Search"));
+        let shown = text.clone();
+        let mut cx = gpui::TestAppContext::single();
+        let (field, cx) =
+            cx.add_window_view(|_, cx| InputState::new(String::new(), cx).with_placeholder(move || shown.get()));
+        let mut drawn = || {
+            let (_, layout) =
+                cx.draw(point(px(0.), px(0.)), size(px(200.), px(20.)), |_, _| InputText { field: field.clone() });
+            layout.placeholder.unwrap().text
+        };
+        assert_eq!(drawn(), "Search");
+        text.set("搜索");
+        assert_eq!(drawn(), "搜索");
     }
 
     /// 出错时总描出错色，有焦点时描强调色，平时描输入框的淡边。

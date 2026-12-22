@@ -93,10 +93,13 @@ impl WindowView {
         cx: &mut Context<Self>,
     ) {
         {
-            let field = |label: &str, placeholder: &str, text: String, cx: &mut Context<Self>| {
-                let (label, placeholder) = (rust_i18n::t!(label).into_owned(), rust_i18n::t!(placeholder).into_owned());
+            let field = |label: &'static str, placeholder: &'static str, text: String, cx: &mut Context<Self>| {
                 let select = text.len();
-                cx.new(|cx| InputState::editing(text, select, cx).with_placeholder(placeholder).with_label(label))
+                cx.new(|cx| {
+                    InputState::editing(text, select, cx)
+                        .with_placeholder(move || rust_i18n::t!(placeholder))
+                        .with_label(move || rust_i18n::t!(label))
+                })
             };
             let name = field("tasks.name", "tasks.name_placeholder", name, cx);
             let command = field("tasks.command", "tasks.command_placeholder", command, cx);

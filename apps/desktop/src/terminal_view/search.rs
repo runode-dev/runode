@@ -44,8 +44,8 @@ impl TerminalView {
             None => {
                 let field = cx.new(|cx| {
                     InputState::new(String::new(), cx)
-                        .with_label(rust_i18n::t!("search.placeholder"))
-                        .with_placeholder(rust_i18n::t!("search.placeholder"))
+                        .with_label(|| rust_i18n::t!("search.placeholder"))
+                        .with_placeholder(|| rust_i18n::t!("search.placeholder"))
                 });
                 let events = cx.subscribe_in(&field, window, Self::handle_search_event);
                 self.search_field = Some((field.clone(), events));

@@ -3,7 +3,7 @@
 
 use std::rc::Rc;
 
-use gpui::{App, Context, Entity, FocusHandle, Focusable, Pixels, Subscription, Window, prelude::*, px};
+use gpui::{App, Context, Entity, FocusHandle, Focusable, Pixels, SharedString, Subscription, Window, prelude::*, px};
 
 use crate::input::{Input, InputEvent, InputState};
 
@@ -20,10 +20,10 @@ impl InlineEdit {
     /// 在视图 `V` 里打开输入框并把焦点给它，`text` 的前 `select` 个字节选中，直接打字就替换掉；
     /// 报给辅助工具的名字是 `label`。结束时调 `finish`，`commit` 为真是确定、为假是取消；文字变了时
     /// 重画 `V`，旁边跟着文字变的东西（比如文件图标）也跟着变。
-    pub fn new<V: 'static>(
+    pub fn new<V: 'static, T: Into<SharedString>>(
         text: String,
         select: usize,
-        label: String,
+        label: impl Fn() -> T + 'static,
         finish: fn(&mut V, bool, &mut Window, &mut Context<V>),
         window: &mut Window,
         cx: &mut Context<V>,

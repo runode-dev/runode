@@ -136,7 +136,8 @@ pub(super) fn copy_text(doc: &Doc, start: MdPos, end: MdPos) -> String {
                 // 整个代码块选上时复制原文，和复制按钮一样，制表符和截掉的长行都在。shortcut: 只选了一部分
                 // 时位置按显示的样子算，照显示的复制；要换算回原文时再按行对上 `display_line` 的展开。
                 Leaf::Code { source, .. } if range == (0..text.len()) => out.push_str(source),
-                _ => out.push_str(&text[range]),
+                // 提示块的标题跟着界面语言变，选好以后换了语言，位置可能落在一个字中间。
+                _ => out.push_str(text.get(range).unwrap_or_default()),
             }
         }
         prev = Some(ix);
@@ -208,6 +209,13 @@ mod tests {
         assert_eq!(copy_text(&doc, start, end), "Title\n\nsome text here\n\n- a\n- b\n  i. c\n\n> quoted");
         // 无序列表里的有序列表照 GitHub 用小写罗马数字。从段落中间选起：不带记号，只到选中的地方。
         assert_eq!(copy_text(&doc, pos(1, 0, 5), pos(3, 0, 1)), "text here\n\n- a\n- b");
+    }
+
+    /// 位置落在一个字中间时那一段不复制：选好以后换了界面语言，提示块的标题会这样。
+    #[test]
+    fn a_position_inside_a_character_copies_nothing() {
+        let doc = doc("备注\n");
+        assert_eq!(copy_text(&doc, pos(0, 0, 1), pos(0, 0, 3)), "");
     }
 
     /// 选区停在下一块的开头时只复制前面的块，不多出空行和记号。

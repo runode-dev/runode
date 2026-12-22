@@ -157,7 +157,7 @@ pub struct ActionsPanel {
     expanded: HashSet<Node>,
     hovered: Option<usize>,
     adding: Option<Adding>,
-    /// 重跑、取消、删除和打开组织设置页出的错，显示在标题下面，下次操作或刷新时清掉。
+    /// 重跑、取消、删除和打开组织设置页时 gh 报的错，经 `gh_error` 显示在标题下面，下次操作或刷新时清掉。
     error: Option<String>,
     /// 三段各自的滚动位置。
     scrolls: [ScrollHandle; 3],
@@ -416,7 +416,7 @@ impl ActionsPanel {
                 let value = match result {
                     Ok(value) => Some(value),
                     Err(err) => {
-                        this.error = Some(gh_error(err));
+                        this.error = Some(err);
                         None
                     }
                 };
@@ -464,7 +464,7 @@ impl ActionsPanel {
     fn start_adding(&mut self, secret: bool, scope: Scope, window: &mut Window, cx: &mut Context<Self>) {
         let node = if secret { Node::Secrets(scope.clone()) } else { Node::Variables(scope.clone()) };
         self.expanded.insert(node);
-        let label = rust_i18n::t!("github_actions.name").into_owned();
+        let label = || rust_i18n::t!("github_actions.name");
         let edit = InlineEdit::new(String::new(), 0, label, Self::finish_adding, window, cx);
         self.adding = Some(Adding { secret, scope, edit });
         cx.notify();
@@ -561,7 +561,7 @@ impl ActionsPanel {
         if no_remote {
             return shell.child(panel_message(rust_i18n::t!("github_actions.no_remote").into_owned(), cx));
         }
-        let error = self.error.clone().map(|error| {
+        let error = self.error.clone().map(gh_error).map(|error| {
             div()
                 .id("actions-error")
                 .role(Role::Alert)

@@ -22,7 +22,7 @@ struct ScreenWindow {
     /// 窗口外观上次按深色还是浅色设的。
     dark: Option<bool>,
     _events: Subscription,
-    /// 配置（连同主题的颜色）、界面字号和语言变了时重画：远程桌面页是缓存的视图，画面静止时没人叫它重画。
+    /// 配置（连同主题的颜色）、界面字号和语言变了时换标题、重画：远程桌面页是缓存的视图，画面静止时没人叫它重画。
     _config: Subscription,
 }
 
@@ -35,14 +35,13 @@ pub(super) fn open(
     activate: bool,
     cx: &mut App,
 ) {
-    let host = crate::remote_hosts::display_name(viewer.read(cx).host(), cx);
-    let title = rust_i18n::t!("screen_viewer.title", host = host).into_owned();
+    let title = window_title(&viewer, cx).into();
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         display_id: display,
         focus: activate,
         window_min_size: Some(size(px(MIN_SIZE.0), px(MIN_SIZE.1))),
-        titlebar: Some(gpui::TitlebarOptions { title: Some(title.into()), ..titlebar::titlebar_options() }),
+        titlebar: Some(gpui::TitlebarOptions { title: Some(title), ..titlebar::titlebar_options() }),
         // 拖动和双击由工具条自己办，和主窗口一样。
         app_owns_titlebar_drag: true,
         app_id: Some(runode_update::BUNDLE_ID.into()),
@@ -62,7 +61,8 @@ pub(super) fn open(
                     _ => {}
                 });
             window.focus(&viewer.focus_handle(cx), cx);
-            let config = cx.observe_global::<AppConfig>(|this: &mut ScreenWindow, cx| {
+            let config = cx.observe_global_in::<AppConfig>(window, |this: &mut ScreenWindow, window, cx| {
+                window.set_window_title(&window_title(&this.viewer, cx));
                 this.viewer.update(cx, |_, cx| cx.notify());
                 cx.notify();
             });
@@ -72,6 +72,12 @@ pub(super) fn open(
     if let Err(err) = opened {
         tracing::warn!("failed to open the remote desktop window: {err:#}");
     }
+}
+
+/// 放着 `viewer` 的窗口的标题：看的是哪台主机。
+fn window_title(viewer: &Entity<ScreenViewer>, cx: &App) -> String {
+    let host = crate::remote_hosts::display_name(viewer.read(cx).host(), cx);
+    rust_i18n::t!("screen_viewer.title", host = host).into_owned()
 }
 
 /// 主机 `host` 的远程桌面开在单独的窗口里时把那个窗口提到前面、焦点给它，返回找到了没有。

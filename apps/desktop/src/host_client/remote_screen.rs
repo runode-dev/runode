@@ -274,18 +274,18 @@ impl Drop for ScreenLink {
 
 /// 连上 `host` 的远程桌面，先发 `ScreenHello`；远端交来的消息和画面经 `on_event` 在同一个后台线程上按到的先后
 /// 交出，最后一个是 `ScreenEvent::Closed`，同时交给它往远端发消息的一头（解不了的画面当场要关键帧）。会阻塞着起
-/// ssh 或拨号，在后台线程上调。
+/// ssh 或拨号，在后台线程上调。报的错每次写成文字时才按界面语言翻。
 pub fn open(
     host: &HostId,
     on_event: impl FnMut(ScreenEvent, &ScreenSender) + Send + 'static,
-) -> Result<ScreenLink, String> {
+) -> Result<ScreenLink, Box<dyn std::error::Error + Send + Sync>> {
     let name = host.key().unwrap_or_default();
     let mut stderr = None;
     let (input, output, transport): (Box<dyn Write + Send>, Box<dyn Read + Send>, Transport) = match host {
         HostId::Ssh(name) => {
             let host = ssh::find(name).ok_or_else(|| format!("no such host: {name}"))?;
             if !matches!(host.conn.status(), Status::Connected(_)) {
-                return Err(format!("not connected to {}", host.name));
+                return Err(format!("not connected to {}", host.name).into());
             }
             let script = host.family().run_command(&deploy::install_dir(), runode_ssh::bootstrap::Entry::Screen);
             // 要问用户的经 askpass 问，提示和回答都不经 stderr。
@@ -302,14 +302,14 @@ pub fn open(
                 Err(err) => {
                     let _ = child.kill();
                     let _ = child.wait();
-                    return Err(format!("cannot start a thread: {err}"));
+                    return Err(format!("cannot start a thread: {err}").into());
                 }
             }
             (Box::new(input), Box::new(output), Transport::Ssh(child))
         }
         HostId::Paired(id) => {
             let host = paired::find(id).ok_or_else(|| format!("no such host: {name}"))?;
-            let (stream, held) = host.dial().map_err(|err| err.to_string())?;
+            let (stream, held) = host.dial()?;
             let clone = || stream.try_clone().map_err(|err| format!("cannot use the connection to {name}: {err}"));
             (Box::new(clone()?), Box::new(clone()?), Transport::Socket(stream, held))
         }

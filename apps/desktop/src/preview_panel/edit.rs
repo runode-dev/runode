@@ -604,8 +604,8 @@ impl PreviewPanel {
         else {
             return;
         };
-        let label = rust_i18n::t!("preview.go_to_line").into_owned();
-        let field = cx.new(|cx| InputState::new(String::new(), cx).with_label(label.clone()).with_placeholder(label));
+        let label = || rust_i18n::t!("preview.go_to_line");
+        let field = cx.new(|cx| InputState::new(String::new(), cx).with_label(label).with_placeholder(label));
         let events = cx.subscribe_in(&field, window, {
             let area = area.clone();
             move |this, field, event: &FieldEvent, window, cx| {

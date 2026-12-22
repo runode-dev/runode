@@ -133,10 +133,10 @@ impl Element for TextareaText {
             };
             let mut rows = count(area.content.clone().into(), &area.runs(&style), width.map(wrap_width), window);
             // 空着时提示文字折成几行就撑几行，免得被裁掉。
-            if area.content.is_empty() && !area.placeholder.is_empty() {
-                let run = placeholder_run(&style, area.placeholder.len());
+            if let Some(placeholder) = area.shown_placeholder() {
+                let run = placeholder_run(&style, placeholder.len());
                 let wrap = width.map(placeholder_wrap_width);
-                rows = rows.max(count(area.placeholder.clone(), &[run], wrap, window));
+                rows = rows.max(count(placeholder, &[run], wrap, window));
             }
             size(width.unwrap_or_default(), line_height * rows.clamp(area.min_lines, area.max_lines))
         });
@@ -163,12 +163,12 @@ impl Element for TextareaText {
             .map(|lines| lines.into_iter().collect())
             .unwrap_or_default();
         let rows = rows_from_lines(&lines);
-        let placeholder = (area.content.is_empty() && !area.placeholder.is_empty()).then(|| {
-            let run = placeholder_run(&style, area.placeholder.len());
+        let placeholder = area.shown_placeholder().map(|text| {
+            let run = placeholder_run(&style, text.len());
             let wrap = placeholder_wrap_width(bounds.size.width);
             window
                 .text_system()
-                .shape_text(area.placeholder.clone(), font_size, &[run], Some(wrap), None)
+                .shape_text(text, font_size, &[run], Some(wrap), None)
                 .map(|lines| lines.into_iter().collect())
                 .unwrap_or_default()
         });

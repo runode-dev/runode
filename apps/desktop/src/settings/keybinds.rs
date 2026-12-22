@@ -409,8 +409,8 @@ impl SettingsView {
         }
         let field = cx.new(|cx| {
             InputState::new(String::new(), cx)
-                .with_label(rust_i18n::t!("settings.keybind.filter"))
-                .with_placeholder(rust_i18n::t!("settings.keybind.filter_placeholder"))
+                .with_label(|| rust_i18n::t!("settings.keybind.filter"))
+                .with_placeholder(|| rust_i18n::t!("settings.keybind.filter_placeholder"))
         });
         let changed = cx.subscribe(&field, |_, _, event: &InputEvent, cx| {
             if let InputEvent::Changed(_) = event {

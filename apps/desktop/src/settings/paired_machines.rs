@@ -112,9 +112,8 @@ impl SettingsView {
         let host = HostId::Paired(id.clone());
         let text = remote_hosts::display_name(&host, cx);
         let select = text.len();
-        let field = cx.new(|cx| {
-            InputState::editing(text, select, cx).with_label(rust_i18n::t!("workspace.edit_host_name").into_owned())
-        });
+        let field =
+            cx.new(|cx| InputState::editing(text, select, cx).with_label(|| rust_i18n::t!("workspace.edit_host_name")));
         let events = cx.subscribe_in(&field, window, move |this, field, event: &InputEvent, window, cx| match event {
             InputEvent::Next => {
                 let name = field.read(cx).query().to_owned();

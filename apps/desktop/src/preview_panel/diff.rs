@@ -315,13 +315,10 @@ impl PreviewPanel {
             // 解析符号链接也在这里。
             let real_path = if remote { None } else { fs::canonicalize(&file).ok() };
             let stamp = stamp_path.and_then(|path| file_stamp(&path));
-            // 读出错时是 git 的说明，不当成没有改动。
-            let read = || -> Result<_, String> {
+            // 读出错时是 git 报的错，不当成没有改动。
+            let read = || -> Result<_, git::GitError> {
                 let Some(repo) = repo else { return Ok(None) };
-                let Some(view) = repo
-                    .file_view(&target.rel, target.old_rel.as_deref(), &target.side)
-                    .map_err(|err| crate::git_view::git_error_text(&err))?
-                else {
+                let Some(view) = repo.file_view(&target.rel, target.old_rel.as_deref(), &target.side)? else {
                     return Ok(None);
                 };
                 // 二进制的图片把改之前和改之后的两张并排显示；新加的没有旧图，删掉的没有新图。
@@ -376,7 +373,7 @@ impl PreviewPanel {
                         _ => (None, None),
                     };
                     let content = match view {
-                        None => Loaded::Note(error.map_or(Note::NoChanges, Note::Unreadable)),
+                        None => Loaded::Note(error.map_or(Note::NoChanges, Note::DiffFailed)),
                         Some(_) if let Some(Some(image)) = image => image,
                         Some(view) if view.file.binary => Loaded::Note(Note::Binary),
                         Some(view) if view.file.truncated => Loaded::Note(Note::DiffTooLarge),
