@@ -164,7 +164,7 @@
             }
             // 确认框挂在这一行上：iOS 26 起它是指向所挂视图的气泡，挂在整页上会指到屏幕中间。
             .confirmationDialog(
-                "删除这台电脑？", isPresented: confirmsDelete(machine.id), titleVisibility: .visible
+                "删除这台电脑？", isPresented: $machines.deleteTarget.matches(machine.id), titleVisibility: .visible
             ) {
                 Button("删除", role: .destructive) { Task { await machines.delete(machine.id) } }
             } message: {
@@ -175,13 +175,6 @@
                     Text("会删掉这部手机上为它保存的设备密钥，以后要重新扫码配对。\n现在没连着这台电脑：等它下次连上再撤销它上面的配对记录，在那之前它的 agent 等回答时可能还会推送到这部手机。也可以在那台电脑上 Runode 的「配对设备」页里撤销。")
                 }
             }
-        }
-
-        /// 这台电脑是不是等着确认删除。
-        private func confirmsDelete(_ id: UUID) -> Binding<Bool> {
-            Binding(
-                get: { machines.deleteTarget == id },
-                set: { if !$0, machines.deleteTarget == id { machines.deleteTarget = nil } })
         }
 
         @ViewBuilder

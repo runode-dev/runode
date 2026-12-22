@@ -15,8 +15,9 @@
         // shortcut: 改动没了的目录也一直记着，攒多了再在读到状态时清掉不在改动里的
         @AppStorage("gitCollapsedDirectories") private var collapsedData = Data()
         @State private var diffTarget: GitDiffTarget?
-        /// 等用户确认放弃改动的文件。
+        /// 等用户确认放弃改动的文件，和点的是哪一行。
         @State private var discarding: [GitFile] = []
+        @State private var discardingRow: GitTreeItem.ID?
         /// 等用户确认一起暂存的冲突文件数，0 是没在问。
         @State private var stagingConflicts = 0
         @State private var showingBranches = false
@@ -64,26 +65,6 @@
             .sheet(isPresented: $showingBranches) {
                 GitBranchSheet(model: model)
                     .appTheme(theme)
-            }
-            .confirmationDialog(
-                discardTitle, isPresented: Binding(get: { !discarding.isEmpty }, set: { if !$0 { discarding = [] } }),
-                titleVisibility: .visible
-            ) {
-                Button("放弃改动", role: .destructive) {
-                    let files = discarding
-                    Task { await model.discard(files) }
-                }
-            } message: {
-                Text("未跟踪的文件会从电脑上删掉，丢掉的改动找不回来。已暂存的改动不受影响。")
-            }
-            .confirmationDialog(
-                "还有 \(stagingConflicts) 个文件有冲突，也一起暂存吗？",
-                isPresented: Binding(get: { stagingConflicts > 0 }, set: { if !$0 { stagingConflicts = 0 } }),
-                titleVisibility: .visible
-            ) {
-                Button("全部暂存", role: .destructive) { Task { await model.stageAll() } }
-            } message: {
-                Text("暂存以后它们算作已解决，里面的冲突标记会跟着提交进去。")
             }
             .errorAlert($model.errorMessage)
         }
@@ -242,6 +223,17 @@
                     .buttonStyle(.borderless)
                     .padding(.top, 12)
                     .disabled(model.running != nil || !model.isReady)
+                    // 挂在按钮上，确认框的气泡才指着它。
+                    .confirmationDialog(
+                        "还有 \(stagingConflicts) 个文件有冲突，也一起暂存吗？",
+                        isPresented: Binding(
+                            get: { !staged && stagingConflicts > 0 }, set: { if !$0 { stagingConflicts = 0 } }),
+                        titleVisibility: .visible
+                    ) {
+                        Button("全部暂存", role: .destructive) { Task { await model.stageAll() } }
+                    } message: {
+                        Text("暂存以后它们算作已解决，里面的冲突标记会跟着提交进去。")
+                    }
                 }
                 .padding(.bottom, 8)
                 .plainListRow()
@@ -249,14 +241,28 @@
                     asTree
                     ? Presentation.gitFileTree(files, collapsed: collapsed[collapsedKey(staged)] ?? [])
                     : files.map { GitTreeItem.file($0, depth: 0) }
-                ForEach(Array(items.enumerated()), id: \.element) { index, item in
+                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                     Group {
                         switch item {
                         case .directory(let path, let name, let depth, let expanded, let files):
-                            directoryRow(path, name: name, depth: depth, expanded: expanded, files: files, staged: staged)
+                            directoryRow(
+                                path, row: item.id, name: name, depth: depth, expanded: expanded, files: files, staged: staged)
                         case .file(let file, let depth):
-                            fileRow(file, staged: staged, depth: depth)
+                            fileRow(file, row: item.id, staged: staged, depth: depth)
                         }
+                    }
+                    // 挂在这一行上：iOS 26 起确认框是指向所挂视图的气泡，挂在整个列表上会指到别的行。只有没暂存的
+                    // 能放弃，同一个文件在两段里各有一行时不能两行都弹。
+                    .confirmationDialog(
+                        discardTitle, isPresented: staged ? .constant(false) : $discardingRow.matches(item.id),
+                        titleVisibility: .visible
+                    ) {
+                        Button("放弃改动", role: .destructive) {
+                            let files = discarding
+                            Task { await model.discard(files) }
+                        }
+                    } message: {
+                        Text("未跟踪的文件会从电脑上删掉，丢掉的改动找不回来。已暂存的改动不受影响。")
                     }
                     .modifier(GroupedCardRow(isFirst: index == 0, isLast: index == items.count - 1))
                     .plainListRow()
@@ -265,7 +271,7 @@
         }
 
         /// 列表形式下文件名下面写目录；树形式按层缩进，只写文件名。
-        private func fileRow(_ file: GitFile, staged: Bool, depth: Int) -> some View {
+        private func fileRow(_ file: GitFile, row: GitTreeItem.ID, staged: Bool, depth: Int) -> some View {
             HStack(spacing: 10) {
                 Button {
                     diffTarget = GitDiffTarget(path: file.path, staged: staged)
@@ -280,7 +286,7 @@
             .padding(.leading, indent(depth))
             .trailingSwipeActions {
                 stageSwipe([file], staged: staged)
-                if !staged { discardButton([file]) }
+                if !staged { discardButton([file], row: row) }
             }
             .contextMenu {
                 Button("查看改动", systemImage: "doc.text.magnifyingglass") {
@@ -288,12 +294,12 @@
                 }
                 stageSwipe([file], staged: staged)
                 copyPathButton(file.path)
-                if !staged { discardButton([file], role: .destructive) }
+                if !staged { discardButton([file], row: row, role: .destructive) }
             }
         }
 
         private func directoryRow(
-            _ path: String, name: String, depth: Int, expanded: Bool, files: [GitFile], staged: Bool
+            _ path: String, row: GitTreeItem.ID, name: String, depth: Int, expanded: Bool, files: [GitFile], staged: Bool
         ) -> some View {
             HStack(spacing: 10) {
                 Button {
@@ -327,12 +333,12 @@
             .padding(.leading, indent(depth))
             .trailingSwipeActions {
                 stageSwipe(files, staged: staged)
-                if !staged { discardButton(files) }
+                if !staged { discardButton(files, row: row) }
             }
             .contextMenu {
                 stageSwipe(files, staged: staged)
                 copyPathButton(path)
-                if !staged { discardButton(files, role: .destructive) }
+                if !staged { discardButton(files, row: row, role: .destructive) }
             }
         }
 
@@ -382,10 +388,13 @@
         }
 
         /// 放弃先弹确认。左滑里不给 `destructive`，那样系统会当成删掉了这一行；长按菜单里给，标成红的。
-        private func discardButton(_ files: [GitFile], role: ButtonRole? = nil) -> some View {
-            Button("放弃改动", systemImage: "arrow.uturn.backward", role: role) { discarding = files }
-                .tint(.red)
-                .disabled(model.running != nil || !model.isReady)
+        private func discardButton(_ files: [GitFile], row: GitTreeItem.ID, role: ButtonRole? = nil) -> some View {
+            Button("放弃改动", systemImage: "arrow.uturn.backward", role: role) {
+                discarding = files
+                discardingRow = row
+            }
+            .tint(.red)
+            .disabled(model.running != nil || !model.isReady)
         }
 
         private var moreMenu: some View {

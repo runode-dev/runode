@@ -303,17 +303,12 @@
                 }
                 // 挂在卡片上：iOS 26 起确认框是指向所挂视图的气泡，挂在整个列表上会指到屏幕中间。
                 .confirmationDialog(
-                    "结束这个终端？", isPresented: confirmsKill(session.id), titleVisibility: .visible
+                    "结束这个终端？", isPresented: $model.killTarget.matches(session.id), titleVisibility: .visible
                 ) {
                     Button("结束会话", role: .destructive) { model.kill(session.id) }
                 } message: {
                     Text("「\(Presentation.sessionTitle(session))」在电脑上也会关掉，里面正在跑的程序跟着结束。")
                 }
-        }
-
-        /// 这个会话是不是等着确认结束。
-        private func confirmsKill(_ id: SessionId) -> Binding<Bool> {
-            Binding(get: { model.killTarget == id }, set: { if !$0, model.killTarget == id { model.killTarget = nil } })
         }
     }
 

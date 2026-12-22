@@ -384,6 +384,14 @@
         }
     }
 
+    extension Binding {
+        /// 记着的正是 `item` 时为真，关掉时清空；列表的每一行挂自己的确认框时用。
+        func matches<Item: Equatable & Sendable>(_ item: Item) -> Binding<Bool> where Value == Item? {
+            Binding<Bool>(
+                get: { wrappedValue == item }, set: { if !$0, wrappedValue == item { wrappedValue = nil } })
+        }
+    }
+
     extension View {
         /// 标题放在导航栏左边（下面可以再带一行小字，前面可以带应用的标志），不随内容滚动变大变小，
         /// 也不居中。`navigationTitle` 照样设上，下一页的返回按钮用得到，只是不显示在导航栏中间。

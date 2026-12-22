@@ -118,11 +118,19 @@ extension Presentation {
 }
 
 /// Git 页以树形式查看时的一行。
-public enum GitTreeItem: Hashable, Sendable {
+public enum GitTreeItem: Hashable, Sendable, Identifiable {
     /// 目录：`path` 相对仓库根，并成一行的是链条最深的那个；`name` 是显示的名字（并成一行的写成
     /// `a/b/c`）；`files` 是它下面所有改动的文件，对整个目录暂存、取消暂存用。
     case directory(path: String, name: String, depth: Int, expanded: Bool, files: [GitFile])
     case file(GitFile, depth: Int)
+
+    /// 只按路径认，增删行数变了还是同一行。目录多一个 `/`：文件换成了同名的目录时，删掉的文件和这个目录各有一行。
+    public var id: String {
+        switch self {
+        case .directory(let path, _, _, _, _): path + "/"
+        case .file(let file, _): file.path
+        }
+    }
 }
 
 extension Presentation {

@@ -299,6 +299,13 @@ import Testing
                 "0 crates/desktop/src/ 3 +"
             ])
     }
+
+    /// 文件换成了同名的目录时，删掉的文件和新的目录各是一行，不认成同一行。
+    @Test func aFileReplacedByADirectoryKeepsItsOwnRow() {
+        let tree = Presentation.gitFileTree(files(["foo", "foo/bar", "foo/baz"]), collapsed: [])
+        #expect(tree.count == 4)
+        #expect(Set(tree.map(\.id)).count == 4)
+    }
 }
 
 /// 成对改动的行里改了哪些字，和电脑上 `runode_git::changed_words` 的测试对得上。

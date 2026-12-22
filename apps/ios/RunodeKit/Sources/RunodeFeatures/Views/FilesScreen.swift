@@ -12,7 +12,7 @@
         @Bindable var model: FileBrowserModel
         @State private var naming: Naming?
         @State private var name = ""
-        @State private var trashing: FileEntry?
+        @State private var trashing: FileEntry.ID?
         @State private var previewing: FileEntry?
         @State private var pickedMedia: [PhotosPickerItem] = []
         @State private var showingPhotos = false
@@ -72,16 +72,6 @@
                     .autocorrectionDisabled()
                 Button("取消", role: .cancel) {}
                 Button("好") { commitName() }
-            }
-            .confirmationDialog(
-                trashTitle, isPresented: Binding(get: { trashing != nil }, set: { if !$0 { trashing = nil } }),
-                titleVisibility: .visible
-            ) {
-                Button("移到废纸篓", role: .destructive) {
-                    if let entry = trashing { Task { await model.trash(entry) } }
-                }
-            } message: {
-                Text("可以在电脑的废纸篓里放回原处。")
             }
             .sheet(item: $previewing) { entry in
                 FilePreviewScreen(model: FilePreviewModel(entry: entry, browser: model)) { model.download(entry) }
@@ -143,7 +133,7 @@
             .buttonStyle(.plain)
             .disabled(model.isBusy)
             .trailingSwipeActions {
-                Button("移到废纸篓", systemImage: "trash") { trashing = entry }
+                Button("移到废纸篓", systemImage: "trash") { trashing = entry.id }
                     .tint(.red)
             }
             .contextMenu {
@@ -156,7 +146,15 @@
                         .disabled(model.transfer != nil)
                 }
                 Button("复制路径", systemImage: "doc.on.doc") { UIPasteboard.general.string = entry.path }
-                Button("移到废纸篓", systemImage: "trash", role: .destructive) { trashing = entry }
+                Button("移到废纸篓", systemImage: "trash", role: .destructive) { trashing = entry.id }
+            }
+            // 挂在这一行上：iOS 26 起确认框是指向所挂视图的气泡，挂在整个列表上会指到别的行。
+            .confirmationDialog(
+                "把 \(entry.name) 移到电脑的废纸篓？", isPresented: $trashing.matches(entry.id), titleVisibility: .visible
+            ) {
+                Button("移到废纸篓", role: .destructive) { Task { await model.trash(entry) } }
+            } message: {
+                Text("可以在电脑的废纸篓里放回原处。")
             }
         }
 
@@ -209,10 +207,6 @@
             case .rename: String(localized: "重命名")
             case nil: ""
             }
-        }
-
-        private var trashTitle: String {
-            String(localized: "把 \(trashing?.name ?? "") 移到电脑的废纸篓？")
         }
 
         private func commitName() {
