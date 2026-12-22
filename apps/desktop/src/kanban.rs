@@ -492,21 +492,19 @@ impl Kanban {
         );
     }
 
-    /// 删掉任务；它的会话还在（会话留着，在后台照常跑）或开始了还没做完时先问一句。
+    /// 删掉任务，先问一句：删了找不回来，框里按任务现在的状态说会怎样。
     fn remove_todo(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
         let data = store::data(cx);
         let Some(todo) = data.todos.iter().chain(&self.history.todos.items).find(|todo| todo.id == id) else { return };
         let alive = todo.session.is_some_and(|session| data.sessions.get(&session).is_some_and(|info| !info.exited));
-        // 开始了还没做完的删了就接不上 agent 上次的对话，先问；没开始的和做完的直接删。
-        let unfinished = todo.started.is_some() && todo.done_at.is_none();
-        if !alive && !unfinished {
-            Self::send_todos(vec![Box::new(move |req| ClientMsg::RemoveTodo { req, id })], cx);
-            return;
-        }
         let detail = if alive {
             rust_i18n::t!("kanban.remove_detail")
-        } else {
+        } else if todo.done_at.is_some() {
+            rust_i18n::t!("kanban.remove_done_detail")
+        } else if todo.started.is_some() {
             rust_i18n::t!("kanban.remove_unfinished_detail")
+        } else {
+            rust_i18n::t!("kanban.remove_unstarted_detail")
         };
         let title = todo.spec.title.clone();
         Self::confirm_remove(&title, &detail, Box::new(move |req| ClientMsg::RemoveTodo { req, id }), window, cx);
@@ -1037,7 +1035,14 @@ fn column_name(column: Column) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Mutex;
+
+    use gpui::prelude::*;
     use runode_protocol::todo::{Todo, TodoSpec};
+    use runode_protocol::{ClientMsg, HostMsg, SessionId, SessionInfo};
+    use runode_types::grid::GridSize;
+
+    use crate::i18n::tr;
 
     /// 几页的测试共用的任务：只有标识、开始和完成的时间不同。
     pub(super) fn todo(id: &str, started: Option<u64>, done_at: Option<u64>) -> Todo {
@@ -1084,5 +1089,72 @@ mod tests {
         assert_eq!(super::open_place(Some("/gone".into()), &workspaces), None);
         assert_eq!(super::open_place(Some("/src".into()), &[]), None);
         assert_eq!(super::open_place(None, &workspaces), None);
+    }
+
+    /// 任务不管在哪个状态，删之前都先问，说清删了会怎样；取消了不删，答应了才删。
+    #[test]
+    fn removing_a_todo_always_asks() {
+        static REMOVED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+        let host = super::Host {
+            ask: |step| match step(1) {
+                ClientMsg::ListTodos { req } => Ok(HostMsg::Todos {
+                    req,
+                    todos: vec![
+                        todo("new", None, None),
+                        todo("unfinished", Some(1), None),
+                        todo("done", Some(1), Some(2)),
+                        Todo { session: Some(SessionId(1)), ..todo("open", Some(1), Some(2)) },
+                    ],
+                    schedules: Vec::new(),
+                    max_running: 0,
+                }),
+                ClientMsg::RemoveTodo { req, id } => {
+                    REMOVED.lock().unwrap().push(id);
+                    Ok(HostMsg::Done { req })
+                }
+                other => Err(anyhow::anyhow!("{other:?}")),
+            },
+            list_sessions: || {
+                Ok(vec![SessionInfo {
+                    id: SessionId(1),
+                    size: GridSize { cols: 80, rows: 24, cell_width_px: 8, cell_height_px: 16 },
+                    meta: Default::default(),
+                    clients: 0,
+                    claimed: false,
+                    exited: false,
+                    size_owner: None,
+                }])
+            },
+            board: || None,
+            read_screen: |_, _| Ok(String::new()),
+            send_keys: |_, _| Ok(()),
+        };
+        let mut cx = gpui::TestAppContext::single();
+        cx.update(|cx| super::watch(host, None, cx));
+        let cx = cx.add_empty_window();
+        let marks = super::AgentMarks { render: |_, _, _| gpui::Empty.into_any_element(), describe: |_| String::new() };
+        let board = cx.new(|cx| super::Kanban::new(marks, false, cx));
+        cx.run_until_parked();
+
+        let mut expected = Vec::new();
+        for (id, detail) in [
+            ("new", "kanban.remove_unstarted_detail"),
+            ("unfinished", "kanban.remove_unfinished_detail"),
+            ("done", "kanban.remove_done_detail"),
+            ("open", "kanban.remove_detail"),
+        ] {
+            for answer in ["kanban.cancel", "kanban.remove"] {
+                cx.update(|window, cx| board.update(cx, |board, cx| board.remove_todo(id.into(), window, cx)));
+                cx.run_until_parked();
+                assert_eq!(cx.pending_prompt().map(|(_, detail)| detail), Some(tr(detail)), "{id}");
+                assert_eq!(*REMOVED.lock().unwrap(), expected, "{id}");
+                cx.simulate_prompt_answer(&tr(answer));
+                cx.run_until_parked();
+                if answer == "kanban.remove" {
+                    expected.push(id.to_owned());
+                }
+                assert_eq!(*REMOVED.lock().unwrap(), expected, "{id}");
+            }
+        }
     }
 }

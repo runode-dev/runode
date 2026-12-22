@@ -1240,6 +1240,8 @@ kanban:
   remove_title: "Delete “%{title}”?"
   remove_detail: Its terminal keeps running in the background.
   remove_unfinished_detail: "It isn't finished yet. Once deleted, you can't pick up the agent's last conversation."
+  remove_done_detail: "Its prompt and history are deleted too and can't be recovered."
+  remove_unstarted_detail: "Its prompt is deleted too and can't be recovered."
   remove: Delete
   cancel: Cancel
   save: Save
