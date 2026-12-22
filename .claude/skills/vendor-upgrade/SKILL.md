@@ -69,7 +69,7 @@ gpui 这边对应的是 gpui-pre 的公开接口变化和新能力，`desktop` �
 
 ## 提交信息
 
-runode 仓库里照用户的规范（`chore: 同步 ghostty 上游并更新 vendor 子模块` 这样的中文第一行，正文用 `- ` 要点写清：变基到上游哪个 commit、新增多少提交、哪些修复保留、哪些因为上游修了而删掉、绑定有没有破坏性变化、runode 跟着改了什么）。两个 fork 里照它们各自已有的风格写英文：ghostty 用 `terminal: …` 这类"模块: 小写短句"，libghostty-rs 用 `feat:`/`fix:`/`chore:` 加英文短句，正文同样写原因。派 agent 提交时把这套写法写进提示。
+runode 仓库里照用户的规范（`chore: 同步 ghostty 上游并更新 vendor 子模块` 这样的中文第一行，正文用 `- ` 要点写清：变基到上游哪个 commit、新增多少提交、哪些修复保留、哪些因为上游修了而删掉、绑定有没有破坏性变化、runode 跟着改了什么）。两个 fork 里照它们各自已有的风格写英文：ghostty 用 `terminal: …` 这类"模块: 小写短句"，libghostty-rs 用 `feat:`/`fix:`/`chore:` 加英文短句，正文同样写原因。
 
 ## 推送和确认
 
