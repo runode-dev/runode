@@ -267,6 +267,7 @@
         @Bindable var machines: MachineListModel
         let id: UUID
         @State private var name = ""
+        @FocusState private var naming: Bool
         @State private var confirmingDelete = false
         @Environment(\.dismiss) private var dismiss
 
@@ -287,10 +288,14 @@
             Form {
                 Section {
                     TextField(machine.hostName, text: $name)
+                        .focused($naming)
                         .submitLabel(.done)
                         .autocorrectionDisabled()
                         .onAppear { name = machine.name }
-                        .onSubmit { rename(machine) }
+                        // 按完成也会离开输入框。
+                        .onChange(of: naming) { _, isNaming in
+                            if !isNaming { rename(machine) }
+                        }
                         .onDisappear { rename(machine) }
                         .accessibilityLabel("名字")
                 } header: {
@@ -346,7 +351,10 @@
 
         private func rename(_ machine: MachineRecord) {
             let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty, trimmed != machine.name else { return }
+            guard !trimmed.isEmpty, trimmed != machine.name else {
+                name = machine.name
+                return
+            }
             Task {
                 await machines.rename(id, to: trimmed)
                 // 没改成时输入框退回原来的名字，和标题对得上。
