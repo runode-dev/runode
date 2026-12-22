@@ -345,6 +345,8 @@ class HostConnectionTests {
         scope.launch {
             link.events().collect { event -> if (event is HostEvent.State) synchronized(states) { states += event.state } }
         }
+        // 收到现在的状态才算订阅上了，这时再连，不会漏掉「连接中」。
+        while (synchronized(states) { states.isEmpty() }) delay(5.milliseconds)
         link.start()
         // 宿主一直不发 challenge：连接开好以后停。
         while (supply.requestedTargets.isEmpty()) delay(5.milliseconds)
