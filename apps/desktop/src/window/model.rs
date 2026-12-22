@@ -736,13 +736,13 @@ impl WindowView {
     /// 告诉窗口里的每个终端它显示着没有：当前 workspace 当前标签里的分屏都算显示着（被放大的
     /// 分屏挡住的也算，取消放大时要马上画得出来），其余的离开显示一段时间后丢掉界面这份 VT、只看
     /// 状态。显示的标签变了、往不显示的标签里加了终端、窗口
-    /// 看不看得见变了时调。窗口看不见时平台不出帧，所有终端都按不显示处理。
+    /// 看不看得见变了、辅助工具开了时调。窗口不出帧（`draws_frames`）时所有终端都按不显示处理。
     ///
     /// 要重新要屏幕的先一起发出去，再按同一个截止时间依次等，一次显示好几个分屏时总共最多等
     /// `SHOW_WAIT`，不是每个各等一份。
     pub(super) fn sync_visibility(&self, window: &mut Window, cx: &mut Context<Self>) {
         let deadline = Instant::now() + SHOW_WAIT;
-        let window_visible = window.is_visible();
+        let window_drawn = draws_frames(window);
         let mut waiting = Vec::new();
         for (wi, workspace) in self.workspaces.iter().enumerate() {
             for (ti, tab) in workspace.tabs.iter().enumerate() {
@@ -750,7 +750,7 @@ impl WindowView {
                 for (id, (view, _)) in &tab.panes {
                     // 单独窗口里的终端不管这个窗口和标签显示没显示，一直画着。
                     let shown = tab.popped.contains(id)
-                        || draws_screen(window_visible, selected, || view.read(cx).holds_view_state());
+                        || draws_screen(window_drawn, selected, || view.read(cx).holds_view_state());
                     if view.read(cx).visible() != shown
                         && view.update(cx, |view, cx| view.request_visible(shown, window, cx))
                     {
@@ -1187,11 +1187,17 @@ fn reveal_offset(x: f32, view: (f32, f32), tab: (f32, f32), span: (f32, f32), ma
     x.clamp(-max.max(0.), 0.)
 }
 
-/// 终端要不要留着界面这份 VT 画屏：标签选中着（`WindowView::is_shown`），窗口也看得见。窗口被
-/// 盖住、最小化、在别的 Space 上或者显示器睡了时平台不出帧，界面这份 VT 白算；只是宿主的快照停在
-/// 最底下、没有选区，往回翻着或选着字的终端（`holds_view_state`）丢了它就回不到原样，照样留着。
-fn draws_screen(window_visible: bool, selected: bool, holds_view_state: impl FnOnce() -> bool) -> bool {
-    selected && (window_visible || holds_view_state())
+/// 窗口出不出帧。看不见（被盖住、最小化、在别的 Space 上、显示器睡了）时不出，只有 macOS 上辅助工具在读时
+/// 照样出，把界面的变化报给它。
+fn draws_frames(window: &Window) -> bool {
+    window.is_visible() || cfg!(target_os = "macos") && window.is_a11y_active()
+}
+
+/// 终端要不要留着界面这份 VT 画屏：标签选中着（`WindowView::is_shown`），窗口也出帧。窗口不出帧时界面
+/// 这份 VT 白算；只是宿主的快照停在最底下、没有选区，往回翻着或选着字的终端（`holds_view_state`）丢了它
+/// 就回不到原样，照样留着。
+fn draws_screen(window_drawn: bool, selected: bool, holds_view_state: impl FnOnce() -> bool) -> bool {
+    selected && (window_drawn || holds_view_state())
 }
 
 /// 关闭前弹框要说的话：`detail` 加上 `running` 里还在跑的程序；两样都没有时为空，不用问。

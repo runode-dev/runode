@@ -1233,7 +1233,7 @@ impl TerminalView {
 
     /// 不等布局，按 `size` 现在就启动 shell。放在看不见的地方（后台标签、放大的分屏后面）的终端
     /// 等不来 `start` 要的那次布局；之后显示出来时照常按实际尺寸改。还没开会话的（`deferred`）
-    /// 连 shell 一起开，只看状态。
+    /// 连 shell 一起开，没在等屏幕的只看状态。
     pub fn start_at(&mut self, size: GridSize, window: &mut Window, cx: &mut Context<Self>) {
         if self.started {
             return;
@@ -1241,9 +1241,9 @@ impl TerminalView {
         self.screen.resize(size);
         self.start_pending = false;
         let Some(id) = self.id else {
-            // `deferred` 建的视图走到这里时，界面这份状态没标成正在附着（`request_visible` 经 `set_visible`
-            // 才标上），附着失败时宿主回的错误不会被认成会话没了。
-            self.open_session(true, Attach { size: None, mode: AttachMode::MetaOnly }, window, cx);
+            // 没显示过的视图，界面这份状态没标成正在附着（`request_visible` 经 `set_visible` 才标上），附着失败时
+            // 宿主回的错误不会被认成会话没了。
+            self.open_session(true, self.screen.opening_attach(), window, cx);
             self._reader = Self::read_events(self.events.clone(), window, cx);
             return;
         };

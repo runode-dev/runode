@@ -360,7 +360,7 @@ pub(crate) fn front_any_window(cx: &App) -> Option<AnyWindowHandle> {
 }
 
 /// 别的进程要开的终端开在显示着的地方时，shell 要等下一次布局量出实际尺寸才启动（`TerminalView::start`）；
-/// 窗口看不见（锁屏、被盖住、最小化）时平台不出帧，那次布局等不来，按 `size` 当场启动，显示出来时再按实际尺寸改。
+/// 窗口看不见（锁屏、被盖住、最小化）时那次布局不一定来，按 `size` 当场启动，画出来时再按实际尺寸改。
 fn start_unseen(view: &Entity<TerminalView>, size: GridSize, window: &mut Window, cx: &mut App) {
     if !window.is_visible() {
         view.update(cx, |view, cx| view.start_at(size, window, cx));

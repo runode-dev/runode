@@ -424,6 +424,8 @@ pub struct WindowView {
     _activation_watch: Subscription,
     /// 窗口看不看得见（被盖住、最小化、在别的 Space 上、显示器睡了）变了时重新告诉终端显示着没有。
     _visibility_watch: Subscription,
+    /// 上一帧辅助工具在读（`Window::is_a11y_active`）。
+    a11y: bool,
     /// 配置重载后重画，文件树的字号等跟着变。
     _config_watch: Subscription,
     project_watcher: project::Watcher,
@@ -575,6 +577,7 @@ impl WindowView {
             _display_watch: display_watch,
             _activation_watch: activation_watch,
             _visibility_watch: visibility_watch,
+            a11y: false,
             _config_watch: config_watch,
             project_watcher,
             slots: None,
@@ -890,6 +893,12 @@ impl Render for WindowView {
         // 界面的字号和跟着字号变的长度都按 rem 写（`ui::font_size`），rem 就是配置的界面字号。
         window.set_rem_size(crate::ui::font_size::rem_size(cx));
         self.focus_menu(window, cx);
+        // 看不见的窗口里终端留不留屏幕，要看辅助工具开没开。
+        let a11y = window.is_a11y_active();
+        if self.a11y != a11y {
+            self.a11y = a11y;
+            cx.defer_in(window, |this, window, cx| this.sync_visibility(window, cx));
+        }
         // 拖动一结束 GPUI 就重画窗口；放在别处或取消时没人清的落点在这里清掉。
         if !cx.has_active_drag() {
             self.pane_drop = None;

@@ -7,7 +7,7 @@
 //! 漏过来的）；快照解出来的 VT 已经套着宿主的主题，
 //! 之后不再另外 `apply_theme`。
 //!
-//! 后台标签、看不见的窗口里的终端不留界面这份 VT：离开显示 `HIDE_GRACE` 后（刷屏的不等到那时）
+//! 后台标签、不出帧的窗口里的终端不留界面这份 VT：离开显示 `HIDE_GRACE` 后（刷屏的不等到那时）
 //! 改成只看状态（`AttachMode::MetaOnly`），回到显示时重新要一份屏幕。只看状态时标题、agent、响铃
 //! 照常从宿主来。
 //!
@@ -290,6 +290,12 @@ impl<S: Vt> ScreenState<S> {
             return None;
         }
         self.attaching
+    }
+
+    /// 还没开会话的视图（`new_unopened`）要启动 shell 时，开好的会话按哪个 `Attach` 连：显示过、已经在等
+    /// 屏幕的是要过的那次，别的只看状态。
+    pub(super) fn opening_attach(&self) -> Attach {
+        self.attaching.unwrap_or(Attach { size: None, mode: AttachMode::MetaOnly })
     }
 
     /// 记下要发的 `Attach` 并返回它。之前被积压拒掉、等着重发的那次不再重发：这个替了它。

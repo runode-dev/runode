@@ -581,6 +581,7 @@ fn an_unopened_view_started_while_hidden_only_watches_the_state() {
     let mut h = Harness { state: ScreenState::new_unopened(SessionMeta::default(), SIZE, now), alive, now };
     h.state.resize(BIG);
     // 看不见时开的会话只看状态：宿主给的是只看状态的那种，不建界面这份 VT。
+    assert_eq!(h.state.opening_attach(), Attach { size: None, mode: AttachMode::MetaOnly });
     let host = SessionMeta { fallback_title: Some("x".into()), ..SessionMeta::default() };
     let changes = h.apply(vec![screen(AttachMode::MetaOnly, 1, host.clone(), b"")]);
     assert!(changes.title_changed);
@@ -590,6 +591,21 @@ fn an_unopened_view_started_while_hidden_only_watches_the_state() {
     // 量过的尺寸不跟着宿主给的走；回到显示时按它要屏幕。
     assert_eq!(h.state.last_size(), BIG);
     assert_eq!(h.state.set_visible(true, h.now), Some(Attach { size: Some(BIG), mode: AttachMode::Snapshot }));
+}
+
+#[test]
+fn an_unopened_view_started_while_shown_gets_its_screen() {
+    let alive = Rc::new(Cell::new(0));
+    let now = Instant::now();
+    let mut h = Harness { state: ScreenState::new_unopened(SessionMeta::default(), SIZE, now), alive, now };
+    h.state.set_visible(true, h.now);
+    // 要了屏幕、会话还没开好时就启动 shell：开好后照样连屏幕，按启动时的尺寸补报。
+    h.state.resize(BIG);
+    let attach = h.state.opening_attach();
+    h.apply(vec![screen(attach.mode, 1, SessionMeta::default(), b"$ ")]);
+    assert_eq!(name(h.state.screen()), "Live");
+    assert_eq!(h.fed(), b"$ ");
+    assert_eq!(h.state.live().unwrap().requested, [BIG]);
 }
 
 fn size_owner(mine: bool, owner: Option<&str>) -> LinkEvent {
