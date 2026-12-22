@@ -85,8 +85,10 @@ struct Field {
     commit: Commit,
     /// 停手一会儿再写回的计时。
     pending: Option<Task<()>>,
-    /// 框里的字对应的生效的值，它变了框里跟着换。有还没写进去的字时为 `None`，框里的字留着。
-    saved: Option<String>,
+    /// 框里的字对应的生效的值，它变了框里跟着换；`unsaved` 时是开始打字时的那个。
+    saved: String,
+    /// 有还没写进去的字，框里的字留着，不跟着生效的值换。
+    unsaved: bool,
     _subscriptions: [Subscription; 2],
 }
 
@@ -152,10 +154,11 @@ impl SettingsView {
             }
             InputEvent::Next | InputEvent::Previous => {}
         });
-        // 挑主题时看过的效果不管设置页是怎么离开的都要换回去。
-        cx.on_release(|this: &mut Self, cx| this.drop_picker(cx)).detach();
+        let focus_handle = cx.focus_handle();
+        // 从别的窗口点回设置页别处时，焦点移走和窗口激活落在同一帧里，GPUI 只报页面得到焦点，不报输入框失去焦点。
+        cx.on_focus_in(&focus_handle, window, |this, window, cx| this.commit_except(window.focused(cx), cx)).detach();
         let mut view = Self {
-            focus_handle: cx.focus_handle(),
+            focus_handle,
             page: Page::General,
             config: cx.global::<AppConfig>().0.clone(),
             file: read_file(),
@@ -195,7 +198,7 @@ impl SettingsView {
         let changed: Vec<String> = self
             .fields
             .iter()
-            .filter(|(_, field)| field.saved.as_ref().is_some_and(|saved| *saved != self.field_text(&field.commit, cx)))
+            .filter(|(_, field)| !field.unsaved && field.saved != self.field_text(&field.commit, cx))
             .map(|(id, _)| id.clone())
             .collect();
         for id in changed {
@@ -256,7 +259,7 @@ impl SettingsView {
             return field.input.clone();
         }
         let text = self.field_text(&commit, cx);
-        let saved = Some(text.clone());
+        let saved = text.clone();
         let input = cx.new(|cx| {
             let input = InputState::editing(text, 0, cx);
             let input = if pages::is_secret(id) { input.with_masked() } else { input };
@@ -282,11 +285,23 @@ impl SettingsView {
                 window.focus(&this.focus_handle, cx);
             }
         });
-        let key = id.to_owned();
-        let blurred = cx.on_focus_out(&input.focus_handle(cx), window, move |this, _, _, cx| this.commit(&key, cx));
+        let (key, handle) = (id.to_owned(), input.focus_handle(cx));
+        let blurred = cx.on_focus_out(&input.focus_handle(cx), window, move |this, _, window, cx| {
+            // 切到别的窗口时光标还停在框里，不算离开：清空的一行等回来接着填。
+            if window.is_window_active() || !handle.is_focused(window) {
+                this.commit(&key, cx);
+            }
+        });
         self.fields.insert(
             id.to_owned(),
-            Field { input: input.clone(), commit, pending: None, saved, _subscriptions: [changed, blurred] },
+            Field {
+                input: input.clone(),
+                commit,
+                pending: None,
+                saved,
+                unsaved: false,
+                _subscriptions: [changed, blurred],
+            },
         );
         input
     }
@@ -299,58 +314,62 @@ impl SettingsView {
         });
         if let Some(field) = self.fields.get_mut(id) {
             field.pending = Some(task);
-            field.saved = None;
+            field.unsaved = true;
         }
     }
 
     /// 换页、收起前把还没写进去的输入框写回。
     pub fn commit_all(&mut self, cx: &mut Context<Self>) {
-        let unsaved: Vec<String> =
-            self.fields.iter().filter(|(_, field)| field.saved.is_none()).map(|(id, _)| id.clone()).collect();
-        for id in unsaved {
+        self.commit_except(None, cx);
+    }
+
+    /// 框里的字没写进去或没生效的输入框都 `commit`，光标在 `focused` 里的那个除外。
+    fn commit_except(&mut self, focused: Option<FocusHandle>, cx: &mut Context<Self>) {
+        let left: Vec<String> = self
+            .fields
+            .iter()
+            .filter(|(_, field)| field.unsaved || field.input.read(cx).query() != field.saved)
+            .filter(|(_, field)| focused != Some(field.input.focus_handle(cx)))
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in left {
             self.commit(&id, cx);
         }
     }
 
     /// 把输入框 `id` 里还没写进去的字写回配置文件，框里换成生效的值。
     fn commit(&mut self, id: &str, cx: &mut Context<Self>) {
-        if self.fields.get(id).is_some_and(|field| field.saved.is_some()) {
-            self.revert(id, cx);
-        } else {
+        if self.fields.get(id).is_some_and(|field| field.unsaved) {
             self.commit_field(id, true, cx);
+        } else {
+            self.revert(id, cx);
         }
     }
 
     /// 把输入框 `id` 里的字写回配置文件；和生效的值一样时不写。
     ///
-    /// `settled` 为假时是打字停了一会儿，框里的字不动，下面两种先不写，等按回车、离开输入框或换页时再写，框里那时才
-    /// 换成生效的值：超出范围的，打到一半的数（想打 16 先打出的 1）不会被改掉；清空的一行，写了就是删掉它、下面的
-    /// 行挪上来，要重填的会填到那一行上。
+    /// `settled` 为假时是打字停了一会儿，框里的字不动，`clamp_field` 和 `edit_row` 说先不写的等按回车、离开输入框或
+    /// 换页时再写，框里那时才换成生效的值。
     fn commit_field(&mut self, id: &str, settled: bool, cx: &mut Context<Self>) {
         let Some(field) = self.fields.get_mut(id) else {
             return;
         };
-        let typed = field.input.read(cx).query().trim().to_owned();
-        let commit = field.commit;
-        let text = clamp_field(&commit, &typed);
-        let removes_row = matches!(commit, Commit::Item(..)) && text.is_empty();
-        if !settled && (text != typed || removes_row) {
-            return;
-        }
         field.pending = None;
+        let (commit, saved) = (field.commit, field.saved.clone());
+        let Some(text) = clamp_field(&commit, field.input.read(cx).query().trim(), settled) else {
+            return;
+        };
         let written = match commit {
+            Commit::Item(key, ix) => {
+                let values = self.list_values(key);
+                match edit_row(&values, ix, &saved, &text, settled) {
+                    None => return,
+                    Some(edited) if edited == values => Ok(()),
+                    Some(edited) => self.write(key, edited, cx),
+                }
+            }
             _ if text == self.field_text(&commit, cx) => Ok(()),
             Commit::Value(key) => self.write(key, self.single(key, text), cx),
-            Commit::Item(key, ix) => {
-                let mut values = self.list_values(key);
-                match (ix < values.len(), text.is_empty()) {
-                    (true, true) => drop(values.remove(ix)),
-                    (true, false) => values[ix] = text,
-                    (false, true) => {}
-                    (false, false) => values.push(text),
-                }
-                self.write(key, values, cx)
-            }
             Commit::Palette(ix) => {
                 let mut values = self.file.values("palette");
                 values.retain(|value| palette_index(value) != Some(ix));
@@ -367,7 +386,8 @@ impl SettingsView {
                 self.errors.remove(id);
                 let saved = self.field_text(&commit, cx);
                 if let Some(field) = self.fields.get_mut(id) {
-                    field.saved = Some(saved);
+                    field.saved = saved;
+                    field.unsaved = false;
                 }
             }
         }
@@ -382,7 +402,8 @@ impl SettingsView {
         let text = self.field_text(&commit, cx);
         if let Some(field) = self.fields.get_mut(id) {
             field.pending = None;
-            field.saved = Some(text.clone());
+            field.saved.clone_from(&text);
+            field.unsaved = false;
             field.input.update(cx, |input, cx| {
                 if input.query() != text {
                     input.set_query(text, cx);
@@ -561,6 +582,25 @@ fn titlebar_strip() -> gpui::Div {
         .on_mouse_down(MouseButton::Left, crate::ui::drag_window)
 }
 
+/// 列表 `values` 里原来写着 `old` 的第 `ix` 行改成 `text` 之后的各行；`old` 空着是在末尾新加一行，`text` 空着是删掉
+/// 这一行。列表在别处改过、这一行挪了位置时按 `old` 找到它，已经没有了就当新加的。
+///
+/// `settled` 为假时是打字停了一会儿，写了以后第 `ix` 行会是别的字的先不写，返回 `None`，免得接着打的字改到别的行上：
+/// 清空的一行，写了下面的行就挪上来；挪了位置的一行。
+fn edit_row(values: &[String], ix: usize, old: &str, text: &str, settled: bool) -> Option<Vec<String>> {
+    let in_place = ix <= values.len() && values.get(ix).map_or("", String::as_str) == old;
+    if !settled && (text.is_empty() || !in_place) {
+        return None;
+    }
+    let mut values = values.to_vec();
+    if text != old {
+        let end = values.len();
+        let at = if in_place { ix } else { values.iter().position(|value| value == old).unwrap_or(end) };
+        values.splice(at..(at + 1).min(end), (!text.is_empty()).then(|| text.to_owned()));
+    }
+    Some(values)
+}
+
 /// `palette` 一行的序号。
 fn palette_index(value: &str) -> Option<u8> {
     value.split_once('=')?.0.trim().parse().ok()
@@ -638,14 +678,17 @@ impl Render for SettingsView {
 }
 
 /// 有上下限的项（界面字号）超出范围时换成能取的边界值，别的原样。
-fn clamp_field(commit: &Commit, text: &str) -> String {
+///
+/// `settled` 为假时是打字停了一会儿，超出范围的先不写，返回 `None`：打到一半的数（想打 16 先打出的 1）不会被改掉。
+fn clamp_field(commit: &Commit, typed: &str, settled: bool) -> Option<String> {
     use crate::ui::font_size::{UI_FONT_SIZE_MAX, UI_FONT_SIZE_MIN};
-    match (commit, text.parse::<f32>()) {
+    let text = match (commit, typed.parse::<f32>()) {
         (Commit::Value("ui-font-size"), Ok(size)) if size.is_finite() => {
             size.clamp(UI_FONT_SIZE_MIN, UI_FONT_SIZE_MAX).to_string()
         }
-        _ => text.to_owned(),
-    }
+        _ => typed.to_owned(),
+    };
+    (settled || text == typed).then_some(text)
 }
 
 /// 读配置时报的错是英文的（`runode_config` 只有英文），设置页的输入框会碰到的换成界面语言，别的照原文。
@@ -675,12 +718,20 @@ mod tests {
 
     #[test]
     fn the_ui_font_size_is_clamped_when_written() {
+        let clamped = |key, typed| clamp_field(&Commit::Value(key), typed, true).unwrap();
+        assert_eq!(clamped("ui-font-size", "30"), "20");
+        assert_eq!(clamped("ui-font-size", "9"), "11");
+        assert_eq!(clamped("ui-font-size", "13.5"), "13.5");
+        assert_eq!(clamped("ui-font-size", "abc"), "abc");
+        assert_eq!(clamped("font-size", "30"), "30");
+    }
+
+    /// 停手时超出范围的先不写，范围里的照写。
+    #[test]
+    fn an_out_of_range_size_waits_until_it_is_left() {
         let size = Commit::Value("ui-font-size");
-        assert_eq!(clamp_field(&size, "30"), "20");
-        assert_eq!(clamp_field(&size, "9"), "11");
-        assert_eq!(clamp_field(&size, "13.5"), "13.5");
-        assert_eq!(clamp_field(&size, "abc"), "abc");
-        assert_eq!(clamp_field(&Commit::Value("font-size"), "30"), "30");
+        assert_eq!(clamp_field(&size, "1", false), None);
+        assert_eq!(clamp_field(&size, "16", false).as_deref(), Some("16"));
     }
 
     /// 设置页上几种常见的错按读配置时报的原文换成界面语言：原文改了这里就对不上了。
@@ -704,12 +755,51 @@ mod tests {
         assert_eq!(palette_index("x=#fff"), None);
     }
 
-    /// 只画出这几处焦点的窗口：焦点画出来了，移开时才有失焦的事件。
+    /// `values` 里原来写着 `old` 的第 `ix` 行改成 `text`，以逗号隔开写出各行。
+    fn edited(values: &str, ix: usize, old: &str, text: &str, settled: bool) -> Option<String> {
+        let values: Vec<String> = values.split(',').map(str::to_owned).collect();
+        edit_row(&values, ix, old, text, settled).map(|values| values.join(","))
+    }
+
+    #[test]
+    fn a_list_row_is_changed_added_or_removed() {
+        assert_eq!(edited("a,b,c", 1, "b", "y", false).as_deref(), Some("a,y,c"));
+        assert_eq!(edited("a,b,c", 3, "", "d", false).as_deref(), Some("a,b,c,d"));
+        assert_eq!(edited("a,b,c", 1, "b", "", true).as_deref(), Some("a,c"));
+        // 打了又改回来，和末尾没填的一行，都不动列表。
+        assert_eq!(edited("a,b,c", 1, "b", "b", true).as_deref(), Some("a,b,c"));
+        assert_eq!(edited("a,b,c", 3, "", "", true).as_deref(), Some("a,b,c"));
+        assert_eq!(edited("a,,c", 1, "", "", true).as_deref(), Some("a,,c"));
+    }
+
+    /// 清空的一行停手时不删。
+    #[test]
+    fn a_cleared_row_stays_until_it_is_left() {
+        assert_eq!(edited("a,b,c", 1, "b", "", false), None);
+    }
+
+    /// 改到一半时列表在别处改过：离开时改的、删的仍是原来那一行，停手时先不写。
+    #[test]
+    fn a_row_is_found_again_after_the_list_changed() {
+        assert_eq!(edited("x,a,b,c", 1, "b", "y", false), None);
+        assert_eq!(edited("x,a,b,c", 1, "b", "y", true).as_deref(), Some("x,a,y,c"));
+        assert_eq!(edited("x,a,b,c", 1, "b", "", true).as_deref(), Some("x,a,c"));
+        assert_eq!(edited("a,b", 2, "b", "y", true).as_deref(), Some("a,y"));
+        // 那一行在别处删掉了：清空的不用再删，改了的留着，加在末尾。
+        assert_eq!(edited("a,c", 1, "b", "", true).as_deref(), Some("a,c"));
+        assert_eq!(edited("a,c", 1, "b", "y", true).as_deref(), Some("a,c,y"));
+        // 末尾新加的一行，别处也加了：不盖掉别处加的；别处删了几行：停手时也先不写。
+        assert_eq!(edited("a,b,c,d", 3, "", "e", true).as_deref(), Some("a,b,c,d,e"));
+        assert_eq!(edited("a,b", 3, "", "e", false), None);
+        assert_eq!(edited("a,b", 3, "", "e", true).as_deref(), Some("a,b,e"));
+    }
+
+    /// 只画出这几处焦点的窗口，后一个套在前一个里：焦点画出来了，移开时才有失焦的事件。
     struct Focusables(Vec<FocusHandle>);
 
     impl Render for Focusables {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            div().children(self.0.iter().map(|handle| div().track_focus(handle)))
+            self.0.iter().rev().fold(div(), |inner, handle| div().track_focus(handle).child(inner))
         }
     }
 
@@ -725,7 +815,7 @@ mod tests {
         let (view, input) = cx.update(|window, cx| {
             let view = cx.new(|cx| SettingsView::new(|_| HashSet::new(), window, cx));
             let input = view.update(cx, |view, cx| view.field(key, Commit::Value(key), window, cx));
-            let handles = vec![input.focus_handle(cx), view.focus_handle(cx)];
+            let handles = vec![view.focus_handle(cx), input.focus_handle(cx)];
             root.update(cx, |root, _| root.0 = handles);
             // 没激活的窗口里移动焦点，GPUI 不发失焦的事件。
             window.activate_window();
@@ -795,6 +885,38 @@ mod tests {
         assert_eq!(error, Some(rust_i18n::t!("settings.invalid", err = config_error("not a color")).into_owned()));
     }
 
+    /// 切到别的窗口再回来，光标一直在框里，不算离开：没打完的字不写，接着打。
+    #[test]
+    fn switching_windows_does_not_leave_the_field() {
+        let (view, input, cx) = focused_field("background");
+        type_over(&input, "nope", cx);
+        cx.deactivate_window();
+        cx.update(|window, _| window.activate_window());
+        cx.run_until_parked();
+        // 当作离开的话 `nope` 会报错。
+        assert!(!view.read_with(cx, |view, _| view.errors.contains_key("background")));
+        leave(&view, cx);
+        assert!(view.read_with(cx, |view, _| view.errors.contains_key("background")));
+    }
+
+    /// 切到别的窗口，回来时直接点在设置页别处：窗口激活和焦点移走在同一帧里。
+    fn come_back_elsewhere(view: &Entity<SettingsView>, cx: &mut gpui::VisualTestContext) {
+        cx.deactivate_window();
+        cx.update(|window, cx| {
+            window.focus(&view.focus_handle(cx), cx);
+            window.activate_window();
+        });
+        cx.run_until_parked();
+    }
+
+    #[test]
+    fn coming_back_elsewhere_leaves_the_field() {
+        let (view, input, cx) = focused_field("background");
+        type_over(&input, "nope", cx);
+        come_back_elsewhere(&view, cx);
+        assert!(view.read_with(cx, |view, _| view.errors.contains_key("background")));
+    }
+
     /// 打的字写回以后光标还停在里面，这一项又在别处改了：换成新的，离开时才不会把旧的写回去。
     #[test]
     fn a_written_field_follows_a_later_change() {
@@ -835,13 +957,15 @@ mod tests {
     /// 盖掉这期间别处对文件的改动。
     #[test]
     fn leaving_a_saved_field_does_not_write_it_again() {
-        let (view, input, cx) = focused_field("background");
-        let effective = text(&input, cx);
-        type_over(&input, "nope", cx);
-        // 当作写回过了；再写一次的话 `nope` 会报错。
-        view.update(cx, |view, _| view.fields.get_mut("background").unwrap().saved = Some(effective.clone()));
-        leave(&view, cx);
-        assert_eq!(text(&input, cx), effective);
-        assert!(!view.read_with(cx, |view, _| view.errors.contains_key("background")));
+        for leave in [leave, come_back_elsewhere] {
+            let (view, input, cx) = focused_field("background");
+            let effective = text(&input, cx);
+            type_over(&input, "nope", cx);
+            // 当作写回过了；再写一次的话 `nope` 会报错。
+            view.update(cx, |view, _| view.fields.get_mut("background").unwrap().unsaved = false);
+            leave(&view, cx);
+            assert_eq!(text(&input, cx), effective);
+            assert!(!view.read_with(cx, |view, _| view.errors.contains_key("background")));
+        }
     }
 }

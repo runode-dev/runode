@@ -498,6 +498,7 @@ impl WindowView {
         // 窗口关掉后它的分屏都没了，发过的通知点了也跳不过去，一并收回。
         cx.on_release(|view, cx| {
             agents::dismiss_alerts(view.panes().map(|(pane, _)| pane).collect::<Vec<_>>(), cx);
+            view.drop_settings(cx);
         })
         .detach();
         let github_actions = cx.new(|_| ActionsPanel::default());
