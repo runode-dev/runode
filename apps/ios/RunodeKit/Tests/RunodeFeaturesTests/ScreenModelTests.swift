@@ -23,6 +23,7 @@ import VideoToolbox
         #expect(ScreenModel.input(for: "c", mods: cmd) == .key("C", mods: cmd))
         #expect(ScreenModel.input(for: "1", mods: cmd) == .key("Digit1", mods: cmd))
         #expect(ScreenModel.input(for: "你", mods: cmd) == .text("你"))
+        #expect(ScreenModel.input(for: "ni", mods: cmd) == .text("ni"))
         #expect(ScreenModel.input(for: "c", mods: ScreenMods()) == .text("c"))
         #expect(ScreenModel.input(for: "\n", mods: ScreenMods()) == .key("Enter", mods: ScreenMods()))
     }

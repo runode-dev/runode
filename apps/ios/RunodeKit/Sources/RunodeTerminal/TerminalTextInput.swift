@@ -99,13 +99,21 @@
 
         // MARK: 组字
 
+        /// 粘着 Ctrl 时打的字母是组合键，拼音这类输入法也先交来组字：当打出来的字发，不让它组。系统在这次调用里
+        /// 不理会文字变了的通知，晚一轮再丢，输入法才一起丢掉它那份组字。
         public func setMarkedText(_ markedText: String?, selectedRange: NSRange) {
-            self.markedText = markedText ?? ""
-            let length = (self.markedText as NSString).length
+            let starts = self.markedText.isEmpty
+            let text = markedText ?? ""
+            self.markedText = text
+            let length = (text as NSString).length
             markedSelection = NSRange(
                 location: min(selectedRange.location, length),
                 length: min(selectedRange.length, max(0, length - min(selectedRange.location, length))))
-            positionMarkedText()
+            guard starts, controlLatched, text.count == 1, let letter = text.first, KeyInput.typing(letter) != nil else {
+                return positionMarkedText()
+            }
+            typeText(text)
+            Task { [weak self] in self?.discardMarkedText() }
         }
 
         /// 丢掉组字中的文字，不发出去；告诉系统文字变了，输入法才一起丢掉它那份组字。

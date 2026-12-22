@@ -1,9 +1,13 @@
 package dev.runode.mobile.features.ui
 
 import android.content.Context
+import android.view.inputmethod.EditorInfo
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.InterceptPlatformTextInput
+import androidx.compose.ui.platform.PlatformTextInputMethodRequest
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -52,6 +56,7 @@ import dev.runode.mobile.protocol.GitRequest
 import dev.runode.mobile.protocol.GitStatus
 import dev.runode.mobile.protocol.HostMsg
 import dev.runode.mobile.protocol.PaneLayout
+import dev.runode.mobile.protocol.ScreenMods
 import dev.runode.mobile.protocol.SessionInfo
 import dev.runode.mobile.protocol.SessionMeta
 import dev.runode.mobile.protocol.TabLayout
@@ -61,6 +66,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Rule
 import org.junit.Test
@@ -244,6 +250,36 @@ class PageTests {
         assertEquals("left", down["button"]?.jsonPrimitive?.content)
         assertEquals("true", down["down"]?.jsonPrimitive?.content)
         assertEquals("false", up["down"]?.jsonPrimitive?.content)
+        onMain { model.close() }
+    }
+
+    /** 按住 ⌘ 时在拼音键盘上打字母，输入法先拿去组字：照样当快捷键发，不留在组字里；组到一半才按住的不算。 */
+    @OptIn(ExperimentalComposeUiApi::class)
+    @Test fun aHeldModifierTakesTheLetterThatStartsAComposition() {
+        val transport = FakeScreenTransport(machine.deviceId)
+        val model = onMain { ScreenModel(machine, fakeScreenOpener(transport)) }
+        var input: PlatformTextInputMethodRequest? = null
+        compose.setContent {
+            // 不接设备上的输入法：它没在组字，会把测试起的组字收掉。
+            InterceptPlatformTextInput({ request, _ -> input = request; awaitCancellation() }) { RemoteDesktopPage(model) {} }
+        }
+        compose.waitUntil(TIMEOUT_MS) { onMain { model.phase } == ScreenModel.Phase.Live }
+        compose.onNodeWithContentDescription(context.getString(R.string.screen_show_keyboard)).performClick()
+        compose.waitUntil(TIMEOUT_MS) { onMain { input } != null }
+        fun mark(text: String) {
+            onMain { assertNotNull(input).createInputConnection(EditorInfo()).setComposingText(text, 1) }
+            compose.waitForIdle()
+        }
+        onMain { model.stickyMods = ScreenMods(cmd = true) }
+        mark("c")
+        compose.waitUntil(TIMEOUT_MS) { transport.inputs("key").isNotEmpty() }
+        assertEquals("C", transport.inputs("key").single()["key"]?.jsonPrimitive?.content)
+
+        mark("ni")
+        onMain { model.stickyMods = ScreenMods(cmd = true) }
+        mark("n")
+        assertEquals(ScreenMods(cmd = true), onMain { model.stickyMods })
+        assertEquals(1, transport.inputs("key").size)
         onMain { model.close() }
     }
 }

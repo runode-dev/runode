@@ -121,6 +121,7 @@ import dev.runode.mobile.features.ui.theme.Shapes
 import dev.runode.mobile.features.ui.theme.Type
 import dev.runode.mobile.features.ui.theme.resolve
 import dev.runode.mobile.features.ui.theme.themeColors
+import dev.runode.mobile.protocol.ScreenInput
 import dev.runode.mobile.protocol.ScreenMods
 import dev.runode.mobile.protocol.ScreenMouseButton
 import dev.runode.mobile.terminal.KeyBar
@@ -860,14 +861,16 @@ private fun KeyInput(model: ScreenModel, visible: Boolean) {
     BasicTextField(
         value = value,
         onValueChange = { next ->
-            if (next.composition != null) {
+            val typed = next.text.removePrefix(Sentinel)
+            // 按住修饰键时打的字母、数字是快捷键，拼音这类输入法也先拿去组字：不等组完。
+            val shortcut = value.composition == null && ScreenModel.input(typed, model.stickyMods) is ScreenInput.Key
+            if (next.composition != null && !shortcut) {
                 value = next
                 return@BasicTextField
             }
             if (!next.text.startsWith(Sentinel)) {
                 model.press("Backspace")
             } else {
-                val typed = next.text.removePrefix(Sentinel)
                 typed.split('\n').forEachIndexed { index, line ->
                     if (index > 0) model.press("Enter")
                     if (line.isNotEmpty()) model.type(line)

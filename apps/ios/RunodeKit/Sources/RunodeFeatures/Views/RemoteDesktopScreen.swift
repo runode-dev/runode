@@ -889,6 +889,8 @@
     final class ScreenKeyInput: UITextField, UITextFieldDelegate {
         private let model: ScreenModel
         var onDismiss: (() -> Void)?
+        /// 上一次变化后输入法还在组字。
+        private var composing = false
 
         init(model: ScreenModel) {
             self.model = model
@@ -916,11 +918,26 @@
 
         required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
+        /// 按住修饰键时打的字母、数字是快捷键，拼音这类输入法也先拿去组字：不等组完就发。
         @objc private func changed() {
-            guard markedTextRange == nil, let text, !text.isEmpty else { return }
+            let starts = !composing
+            composing = markedTextRange != nil
+            guard let text, !text.isEmpty else { return }
+            if !composing {
+                clear()
+            } else if starts, case .key = ScreenModel.input(for: text, mods: model.stickyMods) {
+                // 系统设组字文字时不理会文字变了的通知，晚一轮再清，输入法才一起丢掉它那份组字。
+                Task { [weak self] in self?.clear() }
+            } else {
+                return
+            }
             model.type(text)
-            self.text = ""
             modsUsed()
+        }
+
+        private func clear() {
+            text = ""
+            composing = false
         }
 
         override func deleteBackward() {

@@ -16,9 +16,16 @@ internal class TerminalInputConnection(private val view: TerminalView) : BaseInp
         return true
     }
 
+    /** 粘着 Ctrl 时打的字母是组合键，拼音这类输入法也先交来组字：当打出来的字发，不让它组。 */
     override fun setComposingText(text: CharSequence?, newCursorPosition: Int): Boolean {
+        val starts = view.document.isEmpty()
         super.setComposingText(text, newCursorPosition)
         view.flushDocument()
+        val marked = view.markedText
+        if (starts && view.controlLatched && KeyInput.typing(marked) != null) {
+            view.discardMarkedText()
+            view.typeText(marked)
+        }
         return true
     }
 

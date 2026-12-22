@@ -10,14 +10,10 @@
     @MainActor @Suite struct TerminalViewTests {
         @MainActor final class Recorder: TerminalViewDelegate {
             var fitSizes: [GridSize] = []
-            var inputs = 0
-            var pasted: [TerminalInput] = []
+            var inputs: [TerminalInput] = []
             var images: [Data] = []
 
-            func terminalView(_ view: TerminalView, didInput input: TerminalInput) {
-                inputs += 1
-                if case .paste = input { pasted.append(input) }
-            }
+            func terminalView(_ view: TerminalView, didInput input: TerminalInput) { inputs.append(input) }
             func terminalView(_ view: TerminalView, fitSizeDidChange size: GridSize) { fitSizes.append(size) }
             func terminalView(_ view: TerminalView, didScrollBack scrolledBack: Bool) {}
             func terminalView(_ view: TerminalView, keyboardVisible visible: Bool) {}
@@ -68,7 +64,58 @@
             #expect(view.markedText.isEmpty)
             #expect(view.markedTextRange == nil)
             view.unmarkText()
-            #expect(recorder.inputs == 0)
+            #expect(recorder.inputs.isEmpty)
+        }
+
+        /// 数系统键盘收到了几次文字变了的通知。
+        final class KeyboardDelegate: NSObject, UITextInputDelegate {
+            var textChanges = 0
+
+            func selectionWillChange(_ textInput: (any UITextInput)?) {}
+            func selectionDidChange(_ textInput: (any UITextInput)?) {}
+            func textWillChange(_ textInput: (any UITextInput)?) {}
+            func textDidChange(_ textInput: (any UITextInput)?) { textChanges += 1 }
+            @available(iOS 18.4, *)
+            func conversationContext(_ context: UIConversationContext?, didChange textInput: (any UITextInput)?) {}
+        }
+
+        /// 粘着 Ctrl 时在拼音键盘上打字母，输入法开始组字：这个字母按 Ctrl 组合键发出去，不留在组字里，之后照常组字。
+        /// 系统在 `setMarkedText` 里不理会通知，要等它返回再告诉键盘组字没了。
+        @Test func latchedControlTakesTheLetterThatStartsAComposition() async throws {
+            let view = TerminalView(frame: CGRect(x: 0, y: 0, width: 402, height: 680))
+            let recorder = Recorder()
+            let keyboard = KeyboardDelegate()
+            view.delegate = recorder
+            view.inputDelegate = keyboard
+            view.controlLatched = true
+            view.setMarkedText("c", selectedRange: NSRange(location: 1, length: 0))
+            #expect(recorder.inputs == [.key(try #require(KeyInput.typing("c", modifiers: .control)))])
+            #expect(!view.controlLatched)
+            #expect(keyboard.textChanges == 0)
+            for _ in 0..<10_000 where view.markedTextRange != nil { await Task.yield() }
+            #expect(view.markedText.isEmpty)
+            #expect(keyboard.textChanges == 1)
+            view.setMarkedText("n", selectedRange: NSRange(location: 1, length: 0))
+            view.setMarkedText("ni", selectedRange: NSRange(location: 2, length: 0))
+            #expect(view.markedText == "ni")
+            #expect(recorder.inputs.count == 1)
+        }
+
+        /// 组到一半才粘住 Ctrl、滑行输入一次交来一整串、打的字没有 Ctrl 组合键：组字接着组。
+        @Test func latchedControlLeavesOtherCompositionsAlone() {
+            let view = TerminalView(frame: CGRect(x: 0, y: 0, width: 402, height: 680))
+            let recorder = Recorder()
+            view.delegate = recorder
+            view.setMarkedText("ni", selectedRange: NSRange(location: 2, length: 0))
+            view.controlLatched = true
+            view.setMarkedText("n", selectedRange: NSRange(location: 1, length: 0))
+            #expect(view.markedText == "n")
+            for text in ["nihao", "ㅎ"] {
+                view.setMarkedText(nil, selectedRange: NSRange(location: 0, length: 0))
+                view.setMarkedText(text, selectedRange: NSRange(location: (text as NSString).length, length: 0))
+                #expect(view.markedText == text)
+            }
+            #expect(recorder.inputs.isEmpty)
         }
 
         // MARK: 选区
@@ -102,7 +149,7 @@
             view.emit(.text("x"))
             #expect(!view.selecting)
             #expect(!terminal.hasSelection)
-            #expect(recorder.inputs == 1)
+            #expect(recorder.inputs.count == 1)
         }
 
         /// 长按在空白上不进入选中。
@@ -158,12 +205,12 @@
             #expect(view.canPerformAction(#selector(UIResponderStandardEditActions.paste(_:)), withSender: nil))
             view.paste(nil)
             #expect(recorder.images == [png])
-            #expect(recorder.inputs == 0)
+            #expect(recorder.inputs.isEmpty)
 
             pasteboard.string = "ls"
             view.paste(nil)
             #expect(recorder.images.count == 1)
-            #expect(recorder.pasted.count == 1)
+            #expect(recorder.inputs == [.paste("ls")])
         }
 
         /// 选中时轻点选区外只退出选中：程序开着鼠标上报也不发点击，不弹键盘；点在选区里还在选中。
@@ -178,7 +225,7 @@
             view.handleTap(at: point(4, 5))
             #expect(!view.selecting)
             #expect(!terminal.hasSelection)
-            #expect(recorder.inputs == 0)
+            #expect(recorder.inputs.isEmpty)
             #expect(!view.isFirstResponder)
         }
 

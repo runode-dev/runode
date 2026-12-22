@@ -82,6 +82,7 @@ class ScreenModelTests {
         assertEquals(ScreenInput.Key("C", cmd), ScreenModel.input("c", cmd))
         assertEquals(ScreenInput.Key("Digit1", cmd), ScreenModel.input("1", cmd))
         assertEquals(ScreenInput.Text("你"), ScreenModel.input("你", cmd))
+        assertEquals(ScreenInput.Text("ni"), ScreenModel.input("ni", cmd))
         assertEquals(ScreenInput.Text("c"), ScreenModel.input("c", ScreenMods()))
         assertEquals(ScreenInput.Key("Enter", ScreenMods()), ScreenModel.input("\n", ScreenMods()))
     }

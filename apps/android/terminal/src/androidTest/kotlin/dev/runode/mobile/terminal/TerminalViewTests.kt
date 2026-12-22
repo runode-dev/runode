@@ -183,6 +183,43 @@ class TerminalViewTests {
         }
     }
 
+    /** 粘着 Ctrl 时在拼音键盘上打字母，输入法开始组字：这个字母按 Ctrl 组合键发出去，不留在组字里，之后照常组字。 */
+    @Test
+    fun latchedControlTakesTheLetterThatStartsAComposition() = onMain {
+        VTerminal(size, TermSettings.default).use { vt ->
+            val recorder = Recorder()
+            val view = view(recorder)
+            val connection = view.inputConnection()
+            view.controlLatched = true
+            connection.setComposingText("c", 1)
+            assertContentEquals(byteArrayOf(0x03), vt.bytes(recorder.inputs))
+            assertEquals("", view.markedText)
+            assertTrue(!view.controlLatched)
+            connection.setComposingText("n", 1)
+            connection.setComposingText("ni", 1)
+            assertEquals("ni", view.markedText)
+            assertEquals(1, recorder.inputs.size)
+        }
+    }
+
+    /** 组到一半才粘住 Ctrl、滑行输入一次交来一整串、打的字没有 Ctrl 组合键：组字接着组。 */
+    @Test
+    fun latchedControlLeavesOtherCompositionsAlone() = onMain {
+        val recorder = Recorder()
+        val view = view(recorder)
+        val connection = view.inputConnection()
+        connection.setComposingText("ni", 1)
+        view.controlLatched = true
+        connection.setComposingText("n", 1)
+        assertEquals("n", view.markedText)
+        for (text in listOf("nihao", "ㅎ")) {
+            connection.setComposingText("", 1)
+            connection.setComposingText(text, 1)
+            assertEquals(text, view.markedText)
+        }
+        assertTrue(recorder.inputs.isEmpty())
+    }
+
     @Test
     fun pasteFollowsBracketedPasteMode() = onMain {
         VTerminal(size, TermSettings.default).use { vt ->
