@@ -1212,6 +1212,25 @@ mod tests {
         }
     }
 
+    /// 输入框里填错时，说的原因都有翻译。
+    #[test]
+    fn every_text_field_error_is_translated() {
+        for page in Page::ALL {
+            for item in page.items() {
+                let (key, index) = match item {
+                    Item::Row(key, Control::Text(_) | Control::Color) => (*key, ""),
+                    Item::Palette => ("palette", "0="),
+                    _ => continue,
+                };
+                for value in ["nope", "-1", "1.5"] {
+                    if let Err(err) = runode_config::check_value(key, &format!("{index}{value}")) {
+                        assert_ne!(crate::settings::config_error(&err), err, "{key} = {value}");
+                    }
+                }
+            }
+        }
+    }
+
     /// 左边的列表按组列页：每一页在且只在一组里，各组按 `Page::ALL` 的先后接起来正好是 `Page::ALL`，
     /// 列表的顺序和 `Page::ALL` 一致；每组都有标题的翻译。
     #[test]

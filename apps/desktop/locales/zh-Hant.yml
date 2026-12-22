@@ -697,7 +697,11 @@ settings:
     seconds: "要填不小於 0 的秒數"
     bool: "要填 true 或 false"
     port: "要填 1 到 65535 之間的連接埠號"
+    bytes: "要填不小於 0 的整數，單位是位元組"
+    whole_seconds: "要填不小於 0 的整數，單位是秒"
+    address: "要填 IP 位址，比如 0.0.0.0"
     color: "認不出這個顏色"
+    color_or_cell: "要填顏色，或者 cell-foreground、cell-background"
   no_home: 找不到主目錄，沒地方放設定檔
   write_failed: "沒能寫入設定檔：%{err}"
   reset: 從設定檔裡刪掉這一項，回到預設

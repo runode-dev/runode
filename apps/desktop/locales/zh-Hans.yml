@@ -697,7 +697,11 @@ settings:
     seconds: "要填不小于 0 的秒数"
     bool: "要填 true 或 false"
     port: "要填 1 到 65535 之间的端口号"
+    bytes: "要填不小于 0 的整数，单位是字节"
+    whole_seconds: "要填不小于 0 的整数，单位是秒"
+    address: "要填 IP 地址，比如 0.0.0.0"
     color: "认不出这个颜色"
+    color_or_cell: "要填颜色，或者 cell-foreground、cell-background"
   no_home: 找不到主目录，没地方放配置文件
   write_failed: "没能写入配置文件：%{err}"
   reset: 从配置文件里删掉这一项，回到默认

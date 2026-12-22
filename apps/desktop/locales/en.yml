@@ -697,7 +697,11 @@ settings:
     seconds: "Enter a number of seconds, 0 or more"
     bool: "Enter true or false"
     port: "Enter a port from 1 to 65535"
+    bytes: "Enter a whole number of bytes, 0 or more"
+    whole_seconds: "Enter a whole number of seconds, 0 or more"
+    address: "Enter an IP address, such as 0.0.0.0"
     color: "That isn't a color"
+    color_or_cell: "Enter a color, cell-foreground or cell-background"
   no_home: There is no home directory to keep the configuration file in
   write_failed: "Could not write the configuration file: %{err}"
   reset: Remove from the configuration file and go back to the default

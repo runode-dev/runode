@@ -70,7 +70,7 @@ pub struct Close;
 gpui::actions!(runode, [CloseSettings]);
 
 /// 输入框里的文字改的是什么。
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Commit {
     /// 只有一个值的键；空着就删掉，回到默认。
     Value(&'static str),
@@ -85,6 +85,8 @@ struct Field {
     commit: Commit,
     /// 停手一会儿再写回的计时。
     pending: Option<Task<()>>,
+    /// 框里的字对应的生效的值，它变了框里跟着换。有还没写进去的字时为 `None`，框里的字留着。
+    saved: Option<String>,
     _subscriptions: [Subscription; 2],
 }
 
@@ -135,7 +137,7 @@ impl SettingsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let observe = cx.observe_global_in::<AppConfig>(window, |this, window, cx| this.config_changed(window, cx));
+        let observe = cx.observe_global::<AppConfig>(Self::config_changed);
         let search = cx.new(|cx| {
             InputState::new(String::new(), cx)
                 .with_label(|| rust_i18n::t!("settings.search"))
@@ -182,24 +184,22 @@ impl SettingsView {
         view
     }
 
-    /// 配置重载了：换上新值，没在编辑的输入框跟着更新。
-    fn config_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// 配置重载了：换上新值，值变了的输入框跟着换。
+    fn config_changed(&mut self, cx: &mut Context<Self>) {
         let (on, port) = (self.config.remote_access, self.config.remote_access_port);
         self.config = cx.global::<AppConfig>().0.clone();
         if (self.config.remote_access, self.config.remote_access_port) != (on, port) {
             self.refresh_firewall(cx);
         }
         self.file = read_file();
-        for field in self.fields.values() {
-            if field.input.focus_handle(cx).is_focused(window) {
-                continue;
-            }
-            let text = self.field_text(&field.commit);
-            field.input.update(cx, |input, cx| {
-                if input.query() != text {
-                    input.set_query(text, cx);
-                }
-            });
+        let changed: Vec<String> = self
+            .fields
+            .iter()
+            .filter(|(_, field)| field.saved.as_ref().is_some_and(|saved| *saved != self.field_text(&field.commit, cx)))
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in changed {
+            self.revert(&id, cx);
         }
         cx.notify();
     }
@@ -229,18 +229,16 @@ impl SettingsView {
         cx.notify();
     }
 
-    /// 输入框里该显示的文字：当前生效的值。
-    fn field_text(&self, commit: &Commit) -> String {
+    /// 输入框里该显示的文字：当前生效的值，刚写回的也算。
+    fn field_text(&self, commit: &Commit, cx: &App) -> String {
+        // 刚写回时 `self.config` 还没换上新的。
+        let config = &cx.global::<AppConfig>().0;
         match commit {
-            Commit::Value(key) => self.config.values(key).into_iter().next().unwrap_or_default(),
+            Commit::Value(key) => config.values(key).into_iter().next().unwrap_or_default(),
             Commit::Item(key, ix) => self.list_values(key).get(*ix).cloned().unwrap_or_default(),
-            Commit::Palette(ix) => self
-                .config
-                .palette
-                .iter()
-                .rfind(|(i, _)| i == ix)
-                .map(|(_, c)| runode_config::hex(*c))
-                .unwrap_or_default(),
+            Commit::Palette(ix) => {
+                config.palette.iter().rfind(|(i, _)| i == ix).map(|(_, c)| runode_config::hex(*c)).unwrap_or_default()
+            }
         }
     }
 
@@ -257,7 +255,8 @@ impl SettingsView {
         if let Some(field) = self.fields.get(id) {
             return field.input.clone();
         }
-        let text = self.field_text(&commit);
+        let text = self.field_text(&commit, cx);
+        let saved = Some(text.clone());
         let input = cx.new(|cx| {
             let input = InputState::editing(text, 0, cx);
             let input = if pages::is_secret(id) { input.with_masked() } else { input };
@@ -287,7 +286,7 @@ impl SettingsView {
         let blurred = cx.on_focus_out(&input.focus_handle(cx), window, move |this, _, _, cx| this.commit(&key, cx));
         self.fields.insert(
             id.to_owned(),
-            Field { input: input.clone(), commit, pending: None, _subscriptions: [changed, blurred] },
+            Field { input: input.clone(), commit, pending: None, saved, _subscriptions: [changed, blurred] },
         );
         input
     }
@@ -300,59 +299,55 @@ impl SettingsView {
         });
         if let Some(field) = self.fields.get_mut(id) {
             field.pending = Some(task);
+            field.saved = None;
         }
     }
 
-    /// 换页、收起前把还没写回的输入框写回。
+    /// 换页、收起前把还没写进去的输入框写回。
     pub fn commit_all(&mut self, cx: &mut Context<Self>) {
-        let pending: Vec<String> =
-            self.fields.iter().filter(|(_, field)| field.pending.is_some()).map(|(id, _)| id.clone()).collect();
-        for id in pending {
+        let unsaved: Vec<String> =
+            self.fields.iter().filter(|(_, field)| field.saved.is_none()).map(|(id, _)| id.clone()).collect();
+        for id in unsaved {
             self.commit(&id, cx);
         }
     }
 
-    /// 把输入框 `id` 里的文字写回配置文件；和当前的值一样时不写。
+    /// 把输入框 `id` 里还没写进去的字写回配置文件，框里换成生效的值。
     fn commit(&mut self, id: &str, cx: &mut Context<Self>) {
-        self.commit_field(id, true, cx);
+        if self.fields.get(id).is_some_and(|field| field.saved.is_some()) {
+            self.revert(id, cx);
+        } else {
+            self.commit_field(id, true, cx);
+        }
     }
 
-    /// `settled` 为假时是打字停了一会儿：超出范围的先不写，等按回车、离开输入框或换页时再换成边界值，
-    /// 打到一半的数（想打 16 先打出的 1）不会被改掉。
+    /// 把输入框 `id` 里的字写回配置文件；和生效的值一样时不写。
+    ///
+    /// `settled` 为假时是打字停了一会儿，框里的字不动，下面两种先不写，等按回车、离开输入框或换页时再写，框里那时才
+    /// 换成生效的值：超出范围的，打到一半的数（想打 16 先打出的 1）不会被改掉；清空的一行，写了就是删掉它、下面的
+    /// 行挪上来，要重填的会填到那一行上。
     fn commit_field(&mut self, id: &str, settled: bool, cx: &mut Context<Self>) {
         let Some(field) = self.fields.get_mut(id) else {
             return;
         };
         let typed = field.input.read(cx).query().trim().to_owned();
-        let (input, commit) = (field.input.clone(), field.commit.clone());
+        let commit = field.commit;
         let text = clamp_field(&commit, &typed);
-        let clamped = text != typed;
-        if clamped && !settled {
+        let removes_row = matches!(commit, Commit::Item(..)) && text.is_empty();
+        if !settled && (text != typed || removes_row) {
             return;
         }
         field.pending = None;
-        if text == self.field_text(&commit) {
-            if clamped {
-                input.update(cx, |input, cx| input.set_query(text, cx));
-            }
-            self.errors.remove(id);
-            cx.notify();
-            return;
-        }
-        // 清空一行删掉了它，下面的行往上挪了一格。
-        let mut removed = false;
         let written = match commit {
-            Commit::Value(key) => self.write(key, self.single(key, text.clone()), cx),
+            _ if text == self.field_text(&commit, cx) => Ok(()),
+            Commit::Value(key) => self.write(key, self.single(key, text), cx),
             Commit::Item(key, ix) => {
                 let mut values = self.list_values(key);
                 match (ix < values.len(), text.is_empty()) {
-                    (true, true) => {
-                        values.remove(ix);
-                        removed = true;
-                    }
-                    (true, false) => values[ix] = text.clone(),
+                    (true, true) => drop(values.remove(ix)),
+                    (true, false) => values[ix] = text,
                     (false, true) => {}
-                    (false, false) => values.push(text.clone()),
+                    (false, false) => values.push(text),
                 }
                 self.write(key, values, cx)
             }
@@ -365,33 +360,35 @@ impl SettingsView {
                 self.write("palette", values, cx)
             }
         };
-        // 超出范围改成了能取的值，框里也换成它，免得写着一个没生效的数。
-        if written.is_ok() && clamped {
-            input.update(cx, |input, cx| input.set_query(text, cx));
-        }
-        let removed = removed && written.is_ok();
         match written {
-            Ok(()) => drop(self.errors.remove(id)),
             Err(err) => drop(self.errors.insert(id.to_owned(), err)),
-        }
-        // 这个输入框还按行号对着这一行，现在那里是原来的下一行。重载配置时正在编辑的输入框不跟着换，
-        // 这里换成挪上来的那一行：不然还空着，失去焦点时再写回一次，会把挪上来的那一行也删掉。
-        if removed {
-            let text = self.field_text(&commit);
-            input.update(cx, |input, cx| input.set_query(text, cx));
+            Ok(()) if settled => self.revert(id, cx),
+            Ok(()) => {
+                self.errors.remove(id);
+                let saved = self.field_text(&commit, cx);
+                if let Some(field) = self.fields.get_mut(id) {
+                    field.saved = Some(saved);
+                }
+            }
         }
         cx.notify();
     }
 
-    /// Esc：放弃输入框里改的，换回当前的值。
+    /// 输入框 `id` 换成生效的值，里面还没写进去的字和报的错都丢掉。
     fn revert(&mut self, id: &str, cx: &mut Context<Self>) {
-        let Some(field) = self.fields.get_mut(id) else {
+        let Some(commit) = self.fields.get(id).map(|field| field.commit) else {
             return;
         };
-        field.pending = None;
-        let (input, commit) = (field.input.clone(), field.commit.clone());
-        let text = self.field_text(&commit);
-        input.update(cx, |input, cx| input.set_query(text, cx));
+        let text = self.field_text(&commit, cx);
+        if let Some(field) = self.fields.get_mut(id) {
+            field.pending = None;
+            field.saved = Some(text.clone());
+            field.input.update(cx, |input, cx| {
+                if input.query() != text {
+                    input.set_query(text, cx);
+                }
+            });
+        }
         self.errors.remove(id);
         cx.notify();
     }
@@ -428,10 +425,23 @@ impl SettingsView {
 
     /// 写回，失败时把原因记在 `key` 这一项下面。
     fn write_or_report(&mut self, key: &str, values: Vec<String>, cx: &mut Context<Self>) {
-        if let Err(err) = self.write(key, values, cx) {
-            self.errors.insert(key.to_owned(), err);
+        match self.write(key, values, cx) {
+            Ok(()) => self.discard(key, cx),
+            Err(err) => drop(self.errors.insert(key.to_owned(), err)),
         }
         cx.notify();
+    }
+
+    /// `key` 的各个输入框都换成生效的值，还没写进去的字和报的错都丢掉。
+    fn discard(&mut self, key: &str, cx: &mut Context<Self>) {
+        let own = |field: &Field| match field.commit {
+            Commit::Value(own) | Commit::Item(own, _) => own == key,
+            Commit::Palette(_) => key == "palette",
+        };
+        let ids: Vec<String> = self.fields.iter().filter(|(_, field)| own(field)).map(|(id, _)| id.clone()).collect();
+        for id in ids {
+            self.revert(&id, cx);
+        }
     }
 
     /// 左边的页面列表：顶上是搜索框，下面按组列出各页，最下面是打开配置文件。
@@ -638,7 +648,7 @@ fn clamp_field(commit: &Commit, text: &str) -> String {
     }
 }
 
-/// 读配置时报的错是英文的（`runode_config` 只有英文），设置页上常见的几种换成界面语言，别的照原文。
+/// 读配置时报的错是英文的（`runode_config` 只有英文），设置页的输入框会碰到的换成界面语言，别的照原文。
 pub(crate) fn config_error(err: &str) -> String {
     let key = match err {
         "expected a number" => "settings.config_error.number",
@@ -646,7 +656,11 @@ pub(crate) fn config_error(err: &str) -> String {
         "expected a non-negative number of seconds" => "settings.config_error.seconds",
         "expected true or false" => "settings.config_error.bool",
         "expected a port from 1 to 65535" => "settings.config_error.port",
+        "expected a number of bytes" => "settings.config_error.bytes",
+        "expected a whole number of seconds" => "settings.config_error.whole_seconds",
+        "expected an IP address such as 0.0.0.0" => "settings.config_error.address",
         "not a color" => "settings.config_error.color",
+        "expected a color, cell-foreground or cell-background" => "settings.config_error.color_or_cell",
         _ => return err.to_owned(),
     };
     rust_i18n::t!(key).into_owned()
@@ -654,6 +668,9 @@ pub(crate) fn config_error(err: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use gpui::EntityInputHandler as _;
+    use runode_types::color::Rgb;
+
     use super::*;
 
     #[test]
@@ -685,5 +702,146 @@ mod tests {
         assert_eq!(palette_index("3=#ffffff"), Some(3));
         assert_eq!(palette_index(" 12 = red"), Some(12));
         assert_eq!(palette_index("x=#fff"), None);
+    }
+
+    /// 只画出这几处焦点的窗口：焦点画出来了，移开时才有失焦的事件。
+    struct Focusables(Vec<FocusHandle>);
+
+    impl Render for Focusables {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().children(self.0.iter().map(|handle| div().track_focus(handle)))
+        }
+    }
+
+    /// 设置页和它的 `key` 的输入框，光标在输入框里。
+    ///
+    /// 这里的测试不能写回，也不能让时钟走到 `COMMIT_DELAY`：写的是用户自己的配置文件。
+    fn focused_field(
+        key: &'static str,
+    ) -> (Entity<SettingsView>, Entity<InputState>, &'static mut gpui::VisualTestContext) {
+        let cx = Box::leak(Box::new(gpui::TestAppContext::single()));
+        cx.update(|cx| cx.set_global(AppConfig(Arc::new(Config::default()))));
+        let (root, cx) = cx.add_window_view(|_, _| Focusables(Vec::new()));
+        let (view, input) = cx.update(|window, cx| {
+            let view = cx.new(|cx| SettingsView::new(|_| HashSet::new(), window, cx));
+            let input = view.update(cx, |view, cx| view.field(key, Commit::Value(key), window, cx));
+            let handles = vec![input.focus_handle(cx), view.focus_handle(cx)];
+            root.update(cx, |root, _| root.0 = handles);
+            // 没激活的窗口里移动焦点，GPUI 不发失焦的事件。
+            window.activate_window();
+            window.focus(&input.focus_handle(cx), cx);
+            (view, input)
+        });
+        cx.run_until_parked();
+        (view, input, cx)
+    }
+
+    /// 焦点从输入框移到页面上。
+    fn leave(view: &Entity<SettingsView>, cx: &mut gpui::VisualTestContext) {
+        cx.update(|window, cx| window.focus(&view.focus_handle(cx), cx));
+        cx.run_until_parked();
+    }
+
+    /// 配置重载成底色是 `background` 的一份。
+    fn reload(background: Rgb, cx: &mut gpui::VisualTestContext) {
+        cx.update(|_, cx| cx.set_global(AppConfig(Arc::new(Config { background, ..Config::default() }))));
+        cx.run_until_parked();
+    }
+
+    fn type_over(input: &Entity<InputState>, text: &str, cx: &mut gpui::VisualTestContext) {
+        cx.update(|window, cx| {
+            input.update(cx, |input, cx| {
+                let all = 0..input.query().encode_utf16().count();
+                input.replace_text_in_range(Some(all), text, window, cx);
+            })
+        });
+        cx.run_until_parked();
+    }
+
+    fn text(input: &Entity<InputState>, cx: &mut gpui::VisualTestContext) -> String {
+        input.read_with(cx, |input, _| input.query().to_owned())
+    }
+
+    /// 光标停在里面、没打过字的输入框跟着配置换。
+    #[test]
+    fn an_untouched_focused_field_follows_the_config() {
+        let (_view, input, cx) = focused_field("background");
+        reload(Rgb(0x12, 0x34, 0x56), cx);
+        assert_eq!(text(&input, cx), "#123456");
+    }
+
+    /// 正在打的字不被配置重载冲掉；这一项恢复默认后不算在打，换成恢复后的值。
+    #[test]
+    fn typed_text_stays_until_the_key_is_reset() {
+        let (view, input, cx) = focused_field("background");
+        type_over(&input, "#abc", cx);
+        reload(Rgb(0x12, 0x34, 0x56), cx);
+        assert_eq!(text(&input, cx), "#abc");
+        view.update(cx, |view, cx| view.discard("background", cx));
+        reload(Rgb(0x65, 0x43, 0x21), cx);
+        assert_eq!(text(&input, cx), "#654321");
+    }
+
+    /// 没写进去的错值和报的错一起留着，直到改对或放弃。
+    #[test]
+    fn a_rejected_value_stays_with_its_error() {
+        let (view, input, cx) = focused_field("background");
+        type_over(&input, "nope", cx);
+        // 值写错了，到不了写文件那一步。
+        leave(&view, cx);
+        reload(Rgb(0x12, 0x34, 0x56), cx);
+        assert_eq!(text(&input, cx), "nope");
+        let error = view.read_with(cx, |view, _| view.errors.get("background").cloned());
+        assert_eq!(error, Some(rust_i18n::t!("settings.invalid", err = config_error("not a color")).into_owned()));
+    }
+
+    /// 打的字写回以后光标还停在里面，这一项又在别处改了：换成新的，离开时才不会把旧的写回去。
+    #[test]
+    fn a_written_field_follows_a_later_change() {
+        let (view, input, cx) = focused_field("background");
+        type_over(&input, "#123456", cx);
+        // 已经是这个值，写回时不动文件。
+        reload(Rgb(0x12, 0x34, 0x56), cx);
+        view.update(cx, |view, cx| view.commit_field("background", false, cx));
+        reload(Rgb(0x65, 0x43, 0x21), cx);
+        assert_eq!(text(&input, cx), "#654321");
+    }
+
+    /// 恢复默认没写成时记在这一项上的错，不让没打过字的输入框停在旧值上。
+    #[test]
+    fn a_failed_reset_does_not_freeze_the_field() {
+        let (view, input, cx) = focused_field("background");
+        view.update(cx, |view, cx| view.write_or_report("background", vec!["nope".into()], cx));
+        assert!(view.read_with(cx, |view, _| view.errors.contains_key("background")));
+        reload(Rgb(0x12, 0x34, 0x56), cx);
+        assert_eq!(text(&input, cx), "#123456");
+        assert!(!view.read_with(cx, |view, _| view.errors.contains_key("background")));
+    }
+
+    /// 停手时没写成的，换页、收起时再写一次。
+    #[test]
+    fn text_that_failed_to_save_is_retried_on_leaving() {
+        let (view, input, cx) = focused_field("background");
+        type_over(&input, "nope", cx);
+        view.update(cx, |view, cx| {
+            view.commit_field("background", false, cx);
+            view.errors.clear();
+            view.commit_all(cx);
+        });
+        assert!(view.read_with(cx, |view, _| view.errors.contains_key("background")));
+    }
+
+    /// 停手时已经写回、生效的却是别的值（引入的配置文件盖住了它）：离开时换成生效的值，不再写一次，免得
+    /// 盖掉这期间别处对文件的改动。
+    #[test]
+    fn leaving_a_saved_field_does_not_write_it_again() {
+        let (view, input, cx) = focused_field("background");
+        let effective = text(&input, cx);
+        type_over(&input, "nope", cx);
+        // 当作写回过了；再写一次的话 `nope` 会报错。
+        view.update(cx, |view, _| view.fields.get_mut("background").unwrap().saved = Some(effective.clone()));
+        leave(&view, cx);
+        assert_eq!(text(&input, cx), effective);
+        assert!(!view.read_with(cx, |view, _| view.errors.contains_key("background")));
     }
 }
