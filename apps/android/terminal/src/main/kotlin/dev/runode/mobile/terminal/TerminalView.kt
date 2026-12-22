@@ -701,7 +701,7 @@ class TerminalView(context: Context) : View(context), TerminalDisplay {
     /** 唤起软键盘，把光标露出来。 */
     fun showKeyboard() {
         if (!acceptsInput) return
-        if (!keyboardVisible) keyboardWillMove(KeyboardMotion.Opening)
+        if (!imeShown()) keyboardWillMove(KeyboardMotion.Opening)
         if (!isFocused) requestFocus()
         val input = context.getSystemService(InputMethodManager::class.java)
         if (input?.showSoftInput(this, 0) != true) {

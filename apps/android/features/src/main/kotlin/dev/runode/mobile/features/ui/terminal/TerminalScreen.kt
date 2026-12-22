@@ -65,6 +65,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -195,6 +196,9 @@ fun TerminalScreen(
         if (model.isEnded && model.sessionId in tabMates) onPaneEnded(tabMates)
     }
     DisposableEffect(dictation) { onDispose { dictation?.cancel() } }
+    // 终端视图没了系统也不收键盘，离开这一页时自己收，不然它盖着别的页面。
+    val keyboard = LocalSoftwareKeyboardController.current
+    DisposableEffect(Unit) { onDispose { keyboard?.hide() } }
     val recording = dictation?.phase == DictationModel.Phase.Recording
     val haptics = LocalHapticFeedback.current
     LaunchedEffect(recording) { if (recording) haptics.performHapticFeedback(HapticFeedbackType.LongPress) }
@@ -267,6 +271,8 @@ fun TerminalScreen(
                         onMake = { view ->
                             terminalView = view
                             model.attachDisplay(view)
+                            // 换分屏前键盘开着，新的视图接着用。
+                            if (model.keyboardVisible) view.showKeyboard()
                         },
                         onRelease = { view ->
                             model.detachDisplay(view)

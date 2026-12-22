@@ -1,5 +1,8 @@
 package dev.runode.mobile.features.ui
 
+import android.view.View
+import android.view.WindowInsets
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -32,8 +35,14 @@ import dev.runode.mobile.protocol.AgentKind
 import dev.runode.mobile.protocol.AgentState
 import dev.runode.mobile.protocol.ClientMsg
 import dev.runode.mobile.protocol.HostMsg
+import dev.runode.mobile.protocol.PaneLayout
 import dev.runode.mobile.protocol.SessionInfo
 import dev.runode.mobile.protocol.SessionMeta
+import dev.runode.mobile.protocol.TabLayout
+import dev.runode.mobile.protocol.WindowLayout
+import dev.runode.mobile.protocol.WorkspaceLayout
+import dev.runode.mobile.terminal.R as TerminalR
+import dev.runode.mobile.terminal.TerminalView
 import java.time.Instant
 import java.util.Base64
 import kotlin.test.assertEquals
@@ -53,6 +62,9 @@ import org.junit.runner.RunWith
 internal fun <T> onMain(block: suspend CoroutineScope.() -> T): T = runBlocking(Dispatchers.Main, block)
 
 internal const val TIMEOUT_MS = 5_000L
+
+/** 等软键盘弹出、收起的上限：输入法是另一个进程，刚开机的模拟器上第一次弹要好几秒。 */
+private const val KEYBOARD_TIMEOUT_MS = 20_000L
 
 /** 一台假电脑上的会话：等你回答的 agent（[sessionA]）和普通的 shell（[sessionB]）。 */
 private val waiting = SessionInfo(
@@ -134,6 +146,35 @@ class AppScreensTests {
         compose.waitForIdle()
         assertEquals(Route.Terminal(machine.id, sessionB), onMain { app.path.last() })
         compose.onNodeWithContentDescription(context.getString(R.string.terminal_options)).assertIsDisplayed()
+    }
+
+    /** 键盘开着时切到旁边的分屏，它还开着；离开终端页就收起来，不盖住别的页面。 */
+    @Test fun theKeyboardStaysAcrossPanesAndClosesWithTheTerminalPage() {
+        val app = app()
+        connect(app)
+        onMain {
+            val tab = TabLayout(1u, panes = listOf(PaneLayout(1u, sessionA), PaneLayout(2u, sessionB)))
+            val window = WindowLayout(1u, workspaces = listOf(WorkspaceLayout(1u, tabs = listOf(tab))))
+            assertNotNull(app.sessionList(machine.id)).handle(HostEvent.Message(HostMsg.Layout(0u, listOf(window))))
+            app.path = listOf(Route.Machine(machine.id), Route.Terminal(machine.id, sessionA))
+        }
+        var page: View? = null
+        compose.setContent {
+            page = LocalView.current
+            RunodeApp(app)
+        }
+        fun keyboardOpen() = onMain { assertNotNull(page).rootWindowInsets.isVisible(WindowInsets.Type.ime()) }
+        fun focused() = onMain { assertNotNull(page).rootView.findFocus() as? TerminalView }
+        compose.onNodeWithContentDescription(context.getString(TerminalR.string.terminal_key_show_keyboard)).performClick()
+        compose.waitUntil(KEYBOARD_TIMEOUT_MS) { keyboardOpen() }
+        val first = assertNotNull(focused())
+
+        compose.onNodeWithText("zsh").performClick()
+        compose.waitUntil(TIMEOUT_MS) { focused().let { it != null && it !== first } }
+        assertTrue(keyboardOpen())
+
+        compose.onNodeWithContentDescription(context.getString(R.string.action_back)).performClick()
+        compose.waitUntil(KEYBOARD_TIMEOUT_MS) { !keyboardOpen() }
     }
 
     @Test fun aPastedLinkStartsPairingAndTheResultStaysOnScreen() {
