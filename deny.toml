@@ -52,7 +52,7 @@ deny = [
     # two-face 打包的语法定义要和 syntect 配套，它也直接依赖 syntect。
     { crate = "syntect", wrappers = ["runode-preview", "two-face"], reason = "语法高亮只在 runode-preview 里，对外给与界面无关的高亮结果" },
     { crate = "two-face", wrappers = ["runode-preview"], reason = "语法高亮只在 runode-preview 里，对外给与界面无关的高亮结果" },
-    # ureq 是 sherpa-onnx-sys 的构建脚本下载预编译库用的，只在构建时跑，不进 app；gpui-pre-reqwest 是 gpui-kit-assets
+    # ureq 是 sherpa-onnx-sys、libghostty-vt-sys 的构建脚本下载东西用的，只在构建时跑，不进 app；gpui-pre-reqwest 是 gpui-kit-assets
     # 在 wasm 上取图标用的，桌面的三个平台不编它。
     { crate = "rustls", wrappers = ["runode-remote", "gpui-pre-reqwest", "iroh", "iroh-dns", "iroh-relay", "n0-dns-resolver", "noq", "noq-proto", "hyper-rustls", "reqwest", "rustls-platform-verifier", "tokio-rustls", "ureq"], reason = "远程访问的 TLS 只在 runode-remote 里（连同它用的 iroh）；别的 crate 经它们的接口用" },
     { crate = "iroh", wrappers = ["runode-remote", "runode-android-tunnel"], reason = "远程访问跨网络的连接只在 runode-remote 里，Android 端经 JNI 拨号的在 runode-android-tunnel 里" },

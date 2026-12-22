@@ -179,7 +179,7 @@ mod tests {
         session.feed(b"\r\nfour\r\nfive\r\nsix");
         assert_eq!(text(&session), "three\nfour\nfive\nsix\n");
         // 用户翻到回滚历史里也不影响。
-        session.terminal.scroll_viewport(libghostty_vt::terminal::ScrollViewport::Delta(-3));
+        session.terminal.scroll_viewport(libghostty_vt::terminal::ScrollViewport::Delta(-3)).unwrap();
         assert!(!session.terminal.viewport_active().unwrap());
         assert_eq!(text(&session), "three\nfour\nfive\nsix\n");
         // 清屏后内容只占上面一行：往上带上回滚历史凑满一屏。

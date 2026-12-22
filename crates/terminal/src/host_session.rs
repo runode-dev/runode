@@ -38,9 +38,9 @@ use anyhow::{Result, anyhow};
 use libghostty_vt::{
     Terminal,
     effect::{
-        ConformanceLevel, DeviceAttributeFeature, DeviceAttributes, DeviceType, PrimaryDeviceAttributes,
-        ProgramStatusState, ProgressState, ResizeWindow, SecondaryDeviceAttributes, SemanticPromptKind,
-        UnknownSequence,
+        self, ClipboardWrite, ConformanceLevel, DesktopNotification, DeviceAttributeFeature, DeviceAttributes,
+        DeviceType, PrimaryDeviceAttributes, ProgramStatus, ProgramStatusState, ProgressReport, ProgressState, Replied,
+        ResizeWindow, SecondaryDeviceAttributes, SemanticPrompt, SemanticPromptKind, UnknownSequence,
     },
     mode::Mode,
     report::{ColorScheme, SizeReportSize},
@@ -149,7 +149,7 @@ impl fmt::Display for ImportError {
 impl std::error::Error for ImportError {}
 
 pub struct HostSession {
-    terminal: Terminal<'static, 'static>,
+    terminal: Terminal<'static>,
     pty: Pty,
     writer: PtyWriter,
     size: Rc<StdCell<GridSize>>,
@@ -235,12 +235,7 @@ impl HostSession {
 
     /// 把 `terminal` 接到 `pty` 上：注册 VT 回调，建好会话的其余状态。`terminal` 要已经按
     /// `size` 改好尺寸、设好 `vt::configure_common` 的选项。
-    fn with_terminal(
-        size: GridSize,
-        pty: Pty,
-        terminal: Terminal<'static, 'static>,
-        settings: TermSettings,
-    ) -> Result<Self> {
+    fn with_terminal(size: GridSize, pty: Pty, terminal: Terminal<'static>, settings: TermSettings) -> Result<Self> {
         Self::attach(size, pty, terminal, settings).map_err(|err| err.error)
     }
 
@@ -248,7 +243,7 @@ impl HostSession {
     fn attach(
         size: GridSize,
         pty: Pty,
-        mut terminal: Terminal<'static, 'static>,
+        mut terminal: Terminal<'static>,
         settings: TermSettings,
     ) -> Result<Self, Box<ImportError>> {
         let writer = pty.writer.clone();
@@ -260,7 +255,13 @@ impl HostSession {
             ..Effects::default()
         });
         let replies = Rc::new(StdCell::new(0));
-        if let Err(err) = register_callbacks(&mut terminal, &writer, &shared_size, &effects, &replies) {
+        let callbacks = Callbacks {
+            writer: writer.clone(),
+            size: shared_size.clone(),
+            effects: effects.clone(),
+            replies: replies.clone(),
+        };
+        if let Err(err) = callbacks.register(&mut terminal) {
             return Err(Box::new(ImportError { pty, error: err }));
         }
 
@@ -767,7 +768,7 @@ impl HostSession {
     }
 
     #[cfg(test)]
-    pub(crate) fn terminal(&self) -> &Terminal<'static, 'static> {
+    pub(crate) fn terminal(&self) -> &Terminal<'static> {
         &self.terminal
     }
 
@@ -783,7 +784,7 @@ impl HostSession {
 /// 未知 OSC 不收内容，剩下的部分到了以后报告认不出来、不采用。续接以 ESC 开头，重喂时这个 ESC
 /// 先结束停着的那条（不收内容的未知 OSC，结束了什么都不做），再从头开始同一条，VT 停在和原来
 /// 一样的位置。别的序列不动：结束它们可能有副作用（比如半个标题被设上）。
-fn recapture_report(terminal: &mut Terminal<'static, 'static>) {
+fn recapture_report(terminal: &mut Terminal<'static>) {
     let continuation = match terminal.continuation_alloc(None) {
         Ok(Some(continuation)) => continuation.to_vec(),
         Ok(None) => return,
@@ -800,186 +801,224 @@ fn recapture_report(terminal: &mut Terminal<'static, 'static>) {
 
 /// 主题是深色还是浅色，按默认背景色（主题的，不算程序用 OSC 11 改的）的亮度定，回答程序的
 /// `CSI ? 996 n`。
-fn color_scheme(terminal: &Terminal<'_, '_>) -> Option<ColorScheme> {
+fn color_scheme(terminal: &Terminal<'_>) -> Option<ColorScheme> {
     let bg = terminal.default_bg_color().ok()??;
     let luma = 299 * u32::from(bg.r) + 587 * u32::from(bg.g) + 114 * u32::from(bg.b);
     Some(if luma < 128_000 { ColorScheme::Dark } else { ColorScheme::Light })
 }
 
-/// 给宿主那份 VT 注册回调：查询的回复写回 `writer`，标题、响铃、进度、提示符、shell 集成的
+/// 宿主那份 VT 的回调：查询的回复写回 `writer`，标题、响铃、进度、提示符、shell 集成的
 /// 报告和写剪贴板的请求记进 `effects`。
-fn register_callbacks(
-    terminal: &mut Terminal<'static, 'static>,
-    writer: &PtyWriter,
-    size: &Rc<StdCell<GridSize>>,
-    effects: &Rc<Effects>,
-    replies: &Rc<StdCell<u64>>,
-) -> Result<()> {
-    // 查询回复（DA、DECRQM、DSR 等）写回子进程，和用户的输入排在同一个写队列里。
-    // 没有回复的话，vim、tmux 这类程序探测终端能力时会卡住。
-    terminal
-        .on_pty_write({
-            let reply = writer.clone();
-            let replies = replies.clone();
-            move |_, data| {
-                replies.set(replies.get() + 1);
-                tracing::trace!(target: "runode::host::reply", bytes = data.len(), "answered a terminal query");
-                reply.reply(data);
+struct Callbacks {
+    writer: PtyWriter,
+    size: Rc<StdCell<GridSize>>,
+    effects: Rc<Effects>,
+    replies: Rc<StdCell<u64>>,
+}
+
+impl Callbacks {
+    /// 给 `terminal` 装上这些回调。读剪贴板的回调不装：请求由 `clipboard::QueryScanner` 认。
+    fn register(self, terminal: &mut Terminal<'static>) -> Result<()> {
+        terminal
+            .register_effects(self)?
+            .with_on_pty_write()?
+            .with_on_size()?
+            .with_on_device_attributes()?
+            .with_on_xtversion()?
+            .with_on_color_scheme()?
+            .with_on_title_changed()?
+            .with_on_bell()?
+            .with_on_desktop_notification()?
+            .with_on_resize_window()?
+            .with_on_progress_report()?
+            .with_on_program_status()?
+            .with_on_semantic_prompt()?
+            .with_on_unknown_sequence()?
+            .with_on_clipboard_write()?
+            .with_on_reset()?;
+        Ok(())
+    }
+}
+
+// 查询回复（DA、DECRQM、DSR 等）写回子进程，和用户的输入排在同一个写队列里。
+// 没有回复的话，vim、tmux 这类程序探测终端能力时会卡住。
+impl effect::OnPtyWrite for Callbacks {
+    fn on_pty_write<'t>(&mut self, _: &'t Terminal<'_>, data: &'t [u8]) {
+        self.replies.set(self.replies.get() + 1);
+        tracing::trace!(target: "runode::host::reply", bytes = data.len(), "answered a terminal query");
+        self.writer.reply(data);
+    }
+}
+
+impl effect::OnSize for Callbacks {
+    fn on_size(&mut self, _: &Terminal<'_>) -> Option<SizeReportSize> {
+        let size = self.size.get();
+        Some(SizeReportSize {
+            rows: size.rows,
+            columns: size.cols,
+            cell_width: u32::from(size.cell_width_px),
+            cell_height: u32::from(size.cell_height_px),
+        })
+    }
+}
+
+// 能写剪贴板时在 DA1 里说支持 OSC 52（特性 52），程序据此决定用不用它复制；读剪贴板问不问
+// 用户不影响这一项。
+impl effect::OnDeviceAttributes for Callbacks {
+    fn on_device_attributes(&mut self, _: &Terminal<'_>) -> Option<DeviceAttributes> {
+        let all = [
+            DeviceAttributeFeature::COLUMNS_132,
+            DeviceAttributeFeature::SELECTIVE_ERASE,
+            DeviceAttributeFeature::ANSI_COLOR,
+            DeviceAttributeFeature::CLIPBOARD,
+        ];
+        let features = &all[..3 + usize::from(self.effects.clipboard_writes.get())];
+        Some(DeviceAttributes {
+            primary: PrimaryDeviceAttributes::new(ConformanceLevel::VT220, features),
+            secondary: SecondaryDeviceAttributes {
+                device_type: DeviceType::VT220,
+                firmware_version: 1,
+                rom_cartridge: 0,
+            },
+            tertiary: Default::default(),
+        })
+    }
+}
+
+impl effect::OnXtversion for Callbacks {
+    fn on_xtversion<'t>(&mut self, _: &'t Terminal<'_>) -> Option<&'t [u8]> {
+        Some(crate::XTVERSION.as_bytes())
+    }
+}
+
+impl effect::OnColorScheme for Callbacks {
+    fn on_color_scheme(&mut self, terminal: &Terminal<'_>) -> Option<ColorScheme> {
+        color_scheme(terminal)
+    }
+}
+
+impl effect::OnTitleChanged for Callbacks {
+    fn on_title_changed(&mut self, _: &Terminal<'_>) {
+        self.effects.title_changed.set(true);
+    }
+}
+
+impl effect::OnBell for Callbacks {
+    fn on_bell(&mut self, _: &Terminal<'_>) {
+        self.effects.bell.set(true);
+    }
+}
+
+impl effect::OnDesktopNotification for Callbacks {
+    fn on_desktop_notification<'t>(&mut self, _: &'t Terminal<'_>, notification: DesktopNotification<'t>) {
+        let effects = &self.effects;
+        let now = Instant::now();
+        let (since, count) = match effects.notify_window.get() {
+            Some((since, count)) if now.saturating_duration_since(since) < NOTIFY_WINDOW => (since, count),
+            _ => (now, 0),
+        };
+        effects.notify_window.set(Some((since, count.saturating_add(1))));
+        if count < MAX_NOTIFICATIONS {
+            let text = (notification_text(notification.title()), notification_text(notification.body()));
+            effects.notifications.borrow_mut().push(text);
+        }
+    }
+}
+
+impl effect::OnResizeWindow for Callbacks {
+    fn on_resize_window(&mut self, _: &Terminal<'_>, request: ResizeWindow) {
+        let effects = &self.effects;
+        if let ResizeWindow::Grid { rows, columns } = request {
+            let (rows, columns) = (rows.map_or(0, NonZeroU16::get), columns.map_or(0, NonZeroU16::get));
+            let merged = merge_window_resize(effects.resize_window.get(), (rows, columns));
+            effects.resize_window.set(Some(merged));
+        }
+    }
+}
+
+impl effect::OnProgressReport for Callbacks {
+    fn on_progress_report<'t>(&mut self, _: &'t Terminal<'_>, report: ProgressReport<'t>) {
+        let active = matches!(report.state(), Ok(ProgressState::Set | ProgressState::Indeterminate));
+        self.effects.progress.set(Some(active));
+    }
+}
+
+// 程序用 OSC 7501 报告自己在做什么；装上回调后终端才应答程序探测支持与否的查询。
+// 回调不能 panic，借用失败时丢掉这一条。
+impl effect::OnProgramStatus for Callbacks {
+    fn on_program_status<'t>(&mut self, _: &'t Terminal<'_>, report: ProgramStatus<'t>) {
+        let state = match report.state() {
+            Ok(ProgramStatusState::Working) => Some(AgentState::Working),
+            Ok(ProgramStatusState::Blocked) => Some(AgentState::Blocked),
+            Ok(ProgramStatusState::Clear) => None,
+            Ok(_) => Some(AgentState::Idle),
+            Err(_) => return,
+        };
+        if let Ok(mut reports) = self.effects.program_status.try_borrow_mut() {
+            reports.push((
+                String::from_utf8_lossy(report.id()).into_owned(),
+                String::from_utf8_lossy(report.app()).into_owned(),
+                state,
+            ));
+        }
+    }
+}
+
+// 命令开始运行的那一刻它还原样留在屏幕上，在这里就读出来，之后的输出可能把它冲掉。
+// 只有 shell 集成用带口令的 `command` 报告认过的命令开始才记，133;C 自带的原文不用；
+// 命令结束同样只认 `end` 报告认过的。
+// 回调运行在 extern "C" 函数里，不能 panic，所以借用失败时丢掉这一步。
+impl effect::OnSemanticPrompt for Callbacks {
+    fn on_semantic_prompt<'t>(&mut self, term: &'t Terminal<'_>, event: SemanticPrompt<'t>) {
+        let effects = &self.effects;
+        let pending = effects.command_report.try_borrow_mut().ok().and_then(|mut pending| pending.take());
+        let signed_end = effects.end_report.take();
+        let event = match event.kind() {
+            // 报告的目录当场取走：一次喂进来的输出里可能有好几轮提示符，各轮报告各的。
+            Ok(SemanticPromptKind::InputStart) => {
+                PromptEvent::InputStart(effects.shell_cwd.try_borrow_mut().ok().and_then(|mut cwd| cwd.take()))
             }
-        })?
-        .on_size({
-            let size = size.clone();
-            move |_| {
-                let size = size.get();
-                Some(SizeReportSize {
-                    rows: size.rows,
-                    columns: size.cols,
-                    cell_width: u32::from(size.cell_width_px),
-                    cell_height: u32::from(size.cell_height_px),
-                })
+            Ok(SemanticPromptKind::OutputStart) => PromptEvent::OutputStart(match pending {
+                Some(Some(command)) => Some(command),
+                Some(None) => log_err("read submitted command", prompt_input::submitted_command(term)).flatten(),
+                None => None,
+            }),
+            Ok(SemanticPromptKind::CommandEnd) if effects.signed_ends.get() && !signed_end => return,
+            Ok(SemanticPromptKind::CommandEnd) => {
+                effects.signed_ends.set(false);
+                PromptEvent::CommandEnd(event.exit_code())
             }
-        })?
-        // 能写剪贴板时在 DA1 里说支持 OSC 52（特性 52），程序据此决定用不用它复制；读剪贴板问不问
-        // 用户不影响这一项。
-        .on_device_attributes({
-            let effects = effects.clone();
-            move |_| {
-                let all = [
-                    DeviceAttributeFeature::COLUMNS_132,
-                    DeviceAttributeFeature::SELECTIVE_ERASE,
-                    DeviceAttributeFeature::ANSI_COLOR,
-                    DeviceAttributeFeature::CLIPBOARD,
-                ];
-                let features = &all[..3 + usize::from(effects.clipboard_writes.get())];
-                Some(DeviceAttributes {
-                    primary: PrimaryDeviceAttributes::new(ConformanceLevel::VT220, features),
-                    secondary: SecondaryDeviceAttributes {
-                        device_type: DeviceType::VT220,
-                        firmware_version: 1,
-                        rom_cartridge: 0,
-                    },
-                    tertiary: Default::default(),
-                })
-            }
-        })?
-        .on_xtversion(|_| Some(crate::XTVERSION))?
-        .on_color_scheme(color_scheme)?
-        .on_title_changed({
-            let effects = effects.clone();
-            move |_| effects.title_changed.set(true)
-        })?
-        .on_bell({
-            let effects = effects.clone();
-            move |_| effects.bell.set(true)
-        })?
-        .on_desktop_notification({
-            let effects = effects.clone();
-            move |_, notification| {
-                let now = Instant::now();
-                let (since, count) = match effects.notify_window.get() {
-                    Some((since, count)) if now.saturating_duration_since(since) < NOTIFY_WINDOW => (since, count),
-                    _ => (now, 0),
-                };
-                effects.notify_window.set(Some((since, count.saturating_add(1))));
-                if count < MAX_NOTIFICATIONS {
-                    let text = (notification_text(notification.title()), notification_text(notification.body()));
-                    effects.notifications.borrow_mut().push(text);
-                }
-            }
-        })?
-        .on_resize_window({
-            let effects = effects.clone();
-            move |_, request| {
-                if let ResizeWindow::Grid { rows, columns } = request {
-                    let (rows, columns) = (rows.map_or(0, NonZeroU16::get), columns.map_or(0, NonZeroU16::get));
-                    let merged = merge_window_resize(effects.resize_window.get(), (rows, columns));
-                    effects.resize_window.set(Some(merged));
-                }
-            }
-        })?
-        .on_progress_report({
-            let effects = effects.clone();
-            move |_, report| {
-                let active = matches!(report.state(), Ok(ProgressState::Set | ProgressState::Indeterminate));
-                effects.progress.set(Some(active));
-            }
-        })?
-        // 程序用 OSC 7501 报告自己在做什么；装上回调后终端才应答程序探测支持与否的查询。
-        // 回调不能 panic，借用失败时丢掉这一条。
-        .on_program_status({
-            let effects = effects.clone();
-            move |_, report| {
-                let state = match report.state() {
-                    Ok(ProgramStatusState::Working) => Some(AgentState::Working),
-                    Ok(ProgramStatusState::Blocked) => Some(AgentState::Blocked),
-                    Ok(ProgramStatusState::Clear) => None,
-                    Ok(_) => Some(AgentState::Idle),
-                    Err(_) => return,
-                };
-                if let Ok(mut reports) = effects.program_status.try_borrow_mut() {
-                    reports.push((
-                        String::from_utf8_lossy(report.id()).into_owned(),
-                        String::from_utf8_lossy(report.app()).into_owned(),
-                        state,
-                    ));
-                }
-            }
-        })?
-        // 命令开始运行的那一刻它还原样留在屏幕上，在这里就读出来，之后的输出可能把它冲掉。
-        // 只有 shell 集成用带口令的 `command` 报告认过的命令开始才记，133;C 自带的原文不用；
-        // 命令结束同样只认 `end` 报告认过的。
-        // 回调运行在 extern "C" 函数里，不能 panic，所以借用失败时丢掉这一步。
-        .on_semantic_prompt({
-            let effects = effects.clone();
-            move |term, event| {
-                let pending = effects.command_report.try_borrow_mut().ok().and_then(|mut pending| pending.take());
-                let signed_end = effects.end_report.take();
-                let event = match event.kind() {
-                    // 报告的目录当场取走：一次喂进来的输出里可能有好几轮提示符，各轮报告各的。
-                    Ok(SemanticPromptKind::InputStart) => {
-                        PromptEvent::InputStart(effects.shell_cwd.try_borrow_mut().ok().and_then(|mut cwd| cwd.take()))
-                    }
-                    Ok(SemanticPromptKind::OutputStart) => PromptEvent::OutputStart(match pending {
-                        Some(Some(command)) => Some(command),
-                        Some(None) => {
-                            log_err("read submitted command", prompt_input::submitted_command(term)).flatten()
-                        }
-                        None => None,
-                    }),
-                    Ok(SemanticPromptKind::CommandEnd) if effects.signed_ends.get() && !signed_end => return,
-                    Ok(SemanticPromptKind::CommandEnd) => {
-                        effects.signed_ends.set(false);
-                        PromptEvent::CommandEnd(event.exit_code())
-                    }
-                    _ => return,
-                };
-                if let Ok(mut prompts) = effects.prompts.try_borrow_mut() {
-                    prompts.push(event);
-                }
-            }
-        })?
-        // shell 集成报告的 PATH 和各种名字；别的未知序列不管。回调同样不能 panic。
-        .on_unknown_sequence({
-            let effects = effects.clone();
-            move |_, sequence| {
-                if let UnknownSequence::Osc { content, truncated: false, .. } = sequence
-                    && let Some(report) = content.strip_prefix(SHELL_REPORT)
-                {
-                    effects.shell_report(report);
-                }
-            }
-        })?
-        // 程序写剪贴板（OSC 52）。读剪贴板不装回调，原因也在那里。
-        .on_clipboard_write({
-            let effects = effects.clone();
-            move |_, write| clipboard::take_write(write, &effects)
-        })?
-        // RIS 会清空标题，但不会触发标题变化回调。
-        .on_reset({
-            let effects = effects.clone();
-            move |_| effects.title_changed.set(true)
-        })?;
-    Ok(())
+            _ => return,
+        };
+        if let Ok(mut prompts) = effects.prompts.try_borrow_mut() {
+            prompts.push(event);
+        }
+    }
+}
+
+// shell 集成报告的 PATH 和各种名字；别的未知序列不管。回调同样不能 panic。
+impl effect::OnUnknownSequence for Callbacks {
+    fn on_unknown_sequence<'t>(&mut self, _: &'t Terminal<'_>, sequence: UnknownSequence<'t>) {
+        if let UnknownSequence::Osc { content, truncated: false, .. } = sequence
+            && let Some(report) = content.strip_prefix(SHELL_REPORT)
+        {
+            self.effects.shell_report(report);
+        }
+    }
+}
+
+// 程序写剪贴板（OSC 52）。
+impl effect::OnClipboardWrite for Callbacks {
+    fn on_clipboard_write<'t>(&mut self, _: &'t Terminal<'_>, write: ClipboardWrite<'t>) -> Replied {
+        clipboard::take_write(write, &self.effects)
+    }
+}
+
+// RIS 会清空标题，但不会触发标题变化回调。
+impl effect::OnReset for Callbacks {
+    fn on_reset(&mut self, _: &Terminal<'_>) {
+        self.effects.title_changed.set(true);
+    }
 }
 
 /// `SessionMeta::driver` 的时刻最多这么久更新一次，毫秒。

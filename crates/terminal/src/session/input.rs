@@ -177,7 +177,7 @@ impl Session {
     pub(super) fn before_input(&mut self) {
         self.clear_selection();
         if !self.terminal.viewport_active().unwrap_or(true) {
-            self.terminal.scroll_viewport(ScrollViewport::Bottom);
+            self.move_viewport(ScrollViewport::Bottom);
         }
         // 打字时回到底部对齐整行，不留半行错开。
         self.scroll_offset = 0.;

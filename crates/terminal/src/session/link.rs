@@ -160,7 +160,7 @@ impl Session {
 /// Claude Code 这类程序自己按宽度折行：一行写满到最后一列，下一行先空几格缩进再接着写，中间是硬换行，
 /// 终端不知道它们是一行。`line` 的头尾这样接着上下的逻辑行时，把它们接上并去掉续行开头的缩进；
 /// 没有可接的时为 `None`。
-fn join_hard_wraps(terminal: &Terminal<'_, '_>, line: &[LineCell], rows: u16) -> Result<Option<Vec<LineCell>>> {
+fn join_hard_wraps(terminal: &Terminal<'_>, line: &[LineCell], rows: u16) -> Result<Option<Vec<LineCell>>> {
     // 逻辑行的每一列都在 `cells` 里，最后一格就在最后一列。
     let ends_in_link = |cells: &[LineCell]| cells.last().is_some_and(|cell| cell.text.chars().all(link_char));
     let indent = |cells: &[LineCell]| cells.iter().take_while(|cell| cell.text == " ").count();
@@ -193,7 +193,7 @@ fn join_hard_wraps(terminal: &Terminal<'_, '_>, line: &[LineCell], rows: u16) ->
 }
 
 /// 读出视口第 `y` 行所在的逻辑行：往上找到软换行的开头，往下接到不再软换行的那一行，只在视口里找。
-fn logical_line(terminal: &Terminal<'_, '_>, y: u16, rows: u16) -> Result<Vec<LineCell>> {
+fn logical_line(terminal: &Terminal<'_>, y: u16, rows: u16) -> Result<Vec<LineCell>> {
     let cols = terminal.cols()?;
     let grid_ref = |x: u16, y: u16| terminal.grid_ref(Point::Viewport(point::Coordinate { x, y: u32::from(y) }));
     let row = |y: u16| -> Result<Row> { grid_ref(0, y)?.row() };
@@ -229,7 +229,7 @@ fn graphemes(grid_ref: &GridRef<'_>) -> Result<String> {
     match grid_ref.graphemes(&mut buf) {
         Ok(len) => Ok(buf[..len].iter().collect()),
         // 组合字符多得放不下时只取基本字符。
-        Err(Error::OutOfSpace { .. }) => Ok(char::from_u32(grid_ref.cell()?.codepoint()?).unwrap_or(' ').to_string()),
+        Err(Error::OutOfSpace { .. }) => Ok(grid_ref.cell()?.codepoint()?.to_string()),
         Err(err) => Err(err),
     }
 }

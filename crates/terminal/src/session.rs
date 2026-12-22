@@ -33,7 +33,7 @@ use std::{
 };
 
 use anyhow::Result;
-use libghostty_vt::{Terminal, key, mouse, point, search::Search};
+use libghostty_vt::{Terminal, effect, key, mouse, point, search::Search};
 
 use runode_types::{
     grid::{GridPoint, GridSize},
@@ -70,7 +70,7 @@ pub enum Request {
 pub type Sender = Box<dyn Fn(Request)>;
 
 pub struct Session {
-    terminal: Terminal<'static, 'static>,
+    terminal: Terminal<'static>,
     renderer: Rc<RefCell<Renderer>>,
     /// 运行中的程序开始冻结屏幕（mode 2026）的时刻。
     held_since: Rc<StdCell<Option<Instant>>>,
@@ -92,12 +92,42 @@ pub struct Session {
     /// 宿主最近一次公布的状态。
     meta: SessionMeta,
     /// 打开搜索栏期间的搜索；关掉就丢弃。
-    search: Option<Search<'static, 'static>>,
+    search: Option<Search<'static>>,
     /// 平滑滚动不足一行的部分，0 到 1 之间：画面整体往下错开这么多行。
     scroll_offset: f32,
     option_as_alt: settings::OptionAsAlt,
     /// 发出输入后还没等到输出的那次输入的时刻，量按键到回显的延迟用。
     echo_pending: Option<Instant>,
+}
+
+/// 界面这份 VT 的回调。
+struct Callbacks {
+    renderer: Rc<RefCell<Renderer>>,
+    held_since: Rc<StdCell<Option<Instant>>>,
+    bell: Rc<StdCell<bool>>,
+}
+
+impl effect::OnBell for Callbacks {
+    fn on_bell(&mut self, _: &Terminal<'_>) {
+        self.bell.set(true);
+    }
+}
+
+impl effect::OnRenderHold for Callbacks {
+    fn on_render_hold(&mut self, term: &Terminal<'_>, held: bool) {
+        if held {
+            // 冻结在更新开始前的那一帧。renderer 从不跨 VT 写入被借用，
+            // 但这里运行在 extern "C" 回调里，绝不能冒会 panic 的借用风险。
+            if let Ok(mut renderer) = self.renderer.try_borrow_mut()
+                && let Err(err) = renderer.refresh(term)
+            {
+                tracing::warn!("render hold capture failed: {err}");
+            }
+            self.held_since.set(Some(Instant::now()));
+        } else {
+            self.held_since.set(None);
+        }
+    }
 }
 
 impl Session {
@@ -111,35 +141,20 @@ impl Session {
 
     /// 接上 `terminal`：注册界面要的 VT 回调，建好会话的其余状态。`terminal` 要已经按 `size`
     /// 改好尺寸、设好 `vt::configure_common` 的选项。
-    fn with_terminal(size: GridSize, mut terminal: Terminal<'static, 'static>, sender: Sender) -> Result<Self> {
+    fn with_terminal(size: GridSize, mut terminal: Terminal<'static>, sender: Sender) -> Result<Self> {
         let renderer = Rc::new(RefCell::new(Renderer::new()?));
         let held_since = Rc::new(StdCell::new(None));
         let bell = Rc::new(StdCell::new(false));
 
         // 不注册 `on_pty_write`：查询由宿主那份 VT 应答，这边再答一遍程序就会收到两份回复。
         terminal
-            .on_bell({
-                let bell = bell.clone();
-                move |_| bell.set(true)
+            .register_effects(Callbacks {
+                renderer: renderer.clone(),
+                held_since: held_since.clone(),
+                bell: bell.clone(),
             })?
-            .on_render_hold({
-                let renderer = renderer.clone();
-                let held_since = held_since.clone();
-                move |term, held| {
-                    if held {
-                        // 冻结在更新开始前的那一帧。renderer 从不跨 VT 写入被借用，
-                        // 但这里运行在 extern "C" 回调里，绝不能冒会 panic 的借用风险。
-                        if let Ok(mut renderer) = renderer.try_borrow_mut()
-                            && let Err(err) = renderer.refresh(term)
-                        {
-                            tracing::warn!("render hold capture failed: {err}");
-                        }
-                        held_since.set(Some(Instant::now()));
-                    } else {
-                        held_since.set(None);
-                    }
-                }
-            })?;
+            .with_on_bell()?
+            .with_on_render_hold()?;
 
         Ok(Self {
             terminal,

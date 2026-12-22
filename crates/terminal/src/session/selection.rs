@@ -85,7 +85,7 @@ impl Session {
                 .set_time(s.epoch.elapsed())?
                 .set_position(x, y)?
                 .apply(&mut s.gesture, &self.terminal, grid_ref)?;
-            self.terminal.set_selection(selection.as_ref())?;
+            self.terminal.set_selection(selection)?;
             Ok(())
         });
         log_err("selection press", result);
@@ -106,8 +106,8 @@ impl Session {
                 grid_ref,
                 geometry,
             )?;
-            self.terminal.set_selection(selection.as_ref())?;
-            Ok(s.gesture.autoscroll(&self.terminal)? != gesture::Autoscroll::None)
+            self.terminal.set_selection(selection)?;
+            Ok(s.gesture.query(&self.terminal).autoscroll()? != gesture::Autoscroll::None)
         });
         log_err("selection drag", result).unwrap_or(false)
     }
@@ -119,7 +119,7 @@ impl Session {
         let geometry = self.gesture_geometry();
         let cell = self.viewport_cell(at);
         let s = &mut self.selecting;
-        let result = s.gesture.autoscroll(&self.terminal).and_then(|autoscroll| {
+        let result = s.gesture.query(&self.terminal).autoscroll().and_then(|autoscroll| {
             if autoscroll == gesture::Autoscroll::None {
                 return Ok(false);
             }
@@ -130,8 +130,8 @@ impl Session {
                 geometry,
             )?;
             // 没有结果说明起点已不在当前屏幕上（比如切到了备用屏幕），原有选区保持不动。
-            if let Some(selection) = &selection {
-                self.terminal.set_selection(Some(selection))?;
+            if selection.is_some() {
+                self.terminal.set_selection(selection)?;
             }
             Ok(selection.is_some())
         });
@@ -150,15 +150,18 @@ impl Session {
 
     /// 选区的纯文本：软换行处接起来，行尾空白去掉。没有选区时为 `None`。
     pub fn selection_text(&self) -> Option<String> {
-        let result = Formatter::new_selection(&self.terminal)
-            .and_then(|formatter| formatter.map(|mut formatter| plain_text(&mut formatter)).transpose());
+        let result = (|| {
+            let Some(selection) = self.terminal.selection()? else {
+                return Ok(None);
+            };
+            plain_text(Formatter::new(&self.terminal)?.set_selection(Some(selection))?).map(Some)
+        })();
         log_err("selection format", result).flatten()
     }
 
     /// 选中屏幕和回滚历史里的全部内容。
     pub fn select_all(&mut self) {
-        let result =
-            self.terminal.select_all().and_then(|selection| self.terminal.set_selection(selection.as_ref()).map(drop));
+        let result = self.terminal.select_all().and_then(|selection| self.terminal.set_selection(selection).map(drop));
         log_err("select all", result);
     }
 
@@ -178,9 +181,9 @@ impl Session {
             let Some(mut selection) = self.terminal.selection()? else {
                 return Ok(None);
             };
-            selection.adjust(&self.terminal, adjustment)?;
-            self.terminal.set_selection(Some(&selection))?;
-            self.reveal_row(&selection.end()).map(Some)
+            selection.adjust(adjustment)?;
+            self.terminal.set_selection(Some(selection))?;
+            self.reveal_row(selection.end()).map(Some)
         })();
         match log_err("selection adjust", result).flatten() {
             Some(row) => {
@@ -199,7 +202,7 @@ impl Session {
             let Some(selection) = self.terminal.selection()? else {
                 return Ok(None);
             };
-            self.reveal_row(&selection.start())
+            self.reveal_row(selection.start())
         })();
         if let Some(row) = log_err("scroll to selection", result).flatten() {
             self.scroll_to_row(row);
@@ -207,7 +210,7 @@ impl Session {
     }
 
     /// `grid_ref` 不在视口里时它在整个屏幕（含回滚历史）中的行号；已经看得到时为 `None`。
-    fn reveal_row(&self, grid_ref: &GridRef<'_>) -> libghostty_vt::error::Result<Option<u32>> {
+    fn reveal_row(&self, grid_ref: GridRef<'_>) -> libghostty_vt::error::Result<Option<u32>> {
         if self.terminal.point_from_grid_ref(grid_ref, point::Space::Viewport)?.is_some() {
             return Ok(None);
         }
@@ -233,7 +236,7 @@ impl Session {
 }
 
 /// `formatter` 范围内的纯文本：软换行处接起来，行尾空白去掉。
-fn plain_text(formatter: &mut Formatter<'_, '_, '_>) -> libghostty_vt::error::Result<String> {
+fn plain_text(formatter: &mut Formatter<'_, '_>) -> libghostty_vt::error::Result<String> {
     formatter.set_format(Format::Plain)?.set_unwrap(true)?.set_trim(true)?;
     let bytes = formatter.format_alloc(None)?;
     let text = String::from_utf8_lossy(&bytes);

@@ -89,7 +89,7 @@ pub(crate) fn size(cols: u16, rows: u16) -> GridSize {
 }
 
 /// 把 `data` 切成随机长短（1 到 `max` 字节）的几段依次喂进去，像从 PTY 一次次读到的那样。
-pub(crate) fn feed_chunked(terminal: &mut Terminal<'_, '_>, data: &[u8], rng: &mut Rng, max: usize) {
+pub(crate) fn feed_chunked(terminal: &mut Terminal<'_>, data: &[u8], rng: &mut Rng, max: usize) {
     let mut rest = data;
     while !rest.is_empty() {
         let n = (1 + rng.below(max)).min(rest.len());
@@ -292,7 +292,7 @@ fn damaged_snapshots_are_rejected() {
 }
 
 /// 重放后的 VT 按同样的字节往下走。
-fn replayed(terminal: &Terminal<'static, '_>) -> Terminal<'static, 'static> {
+fn replayed(terminal: &Terminal<'static>) -> Terminal<'static> {
     let mut replayed = new_terminal(size(terminal.cols().unwrap(), terminal.rows().unwrap())).unwrap();
     replayed.vt_write(&format_replay(terminal, Default::default()).unwrap());
     replayed
@@ -305,7 +305,7 @@ fn replay_keeps_soft_wraps_and_pending_wrap() {
     a.vt_write(b"0123456789abc\r\n0123456789");
     assert!(a.is_cursor_pending_wrap().unwrap());
     let mut b = replayed(&a);
-    let wrapped = |t: &Terminal<'_, '_>, y| {
+    let wrapped = |t: &Terminal<'_>, y| {
         t.grid_ref(Point::Active(point::Coordinate { x: 0, y })).unwrap().row().unwrap().is_wrapped().unwrap()
     };
     assert!(wrapped(&b, 0));
@@ -352,12 +352,11 @@ fn replay_keeps_modes_title_palette_and_keyboard() {
 /// 照旧跟着配置走。
 #[test]
 fn replay_keeps_the_cursor_shape_the_program_set() {
-    let shape =
-        |t: &Terminal<'static, '_>| RenderState::new().unwrap().update(t).unwrap().cursor_visual_style().unwrap();
+    let shape = |t: &Terminal<'static>| RenderState::new().unwrap().update(t).unwrap().cursor_visual_style().unwrap();
     let mut a = new_terminal(size(20, 4)).unwrap();
     a.vt_write(b"\x1b[6 q");
     let b = replayed(&a);
-    assert_eq!(shape(&b), CursorVisualStyle::Bar);
+    assert_eq!(shape(&b), CursorStyle::Bar);
     assert!(!b.mode(Mode::CURSOR_BLINKING).unwrap());
     let bytes = format_replay(&a, settings::CursorStyle::Bar).unwrap();
     assert!(!String::from_utf8_lossy(&bytes).contains(" q"));
@@ -385,7 +384,7 @@ fn replay_keeps_the_hyperlinks_of_cells() {
     let mut a = new_terminal(size(20, 4)).unwrap();
     a.vt_write(b"\x1b]8;id=a;https://x\x07link\x1b]8;;\x07 \x1b]8;;https://y\x07two\x1b]8;;\x07");
     let b = replayed(&a);
-    let uri = |t: &Terminal<'_, '_>, x: u16| {
+    let uri = |t: &Terminal<'_>, x: u16| {
         let mut buf = [0u8; 64];
         let len = t.grid_ref(Point::Active(point::Coordinate { x, y: 0 })).unwrap().hyperlink_uri(&mut buf).unwrap();
         buf[..len].to_vec()
@@ -402,8 +401,8 @@ fn replay_keeps_the_hyperlinks_of_cells() {
 type Placed = (u32, u32, Option<(i32, i32)>, [u32; 2], [u32; 4], i32, bool, Vec<u8>);
 
 /// 屏幕上的每个放置。
-fn images(t: &Terminal<'static, '_>) -> Vec<Placed> {
-    let graphics = t.kitty_graphics().unwrap().expect("kitty graphics enabled");
+fn images(t: &Terminal<'static>) -> Vec<Placed> {
+    let graphics = t.kitty_graphics().unwrap();
     let mut iterator = PlacementIterator::new().unwrap();
     let mut placements = iterator.update(&graphics).unwrap();
     let mut out = Vec::new();
@@ -452,7 +451,7 @@ fn replay_keeps_the_visible_part_of_a_half_scrolled_image() {
     a.vt_write(b"\x1b_Ga=T,f=32,i=1,s=2,v=2,c=2,r=2,q=2;/wAA/wD/AP8AAP///////w==\x1b\\\r\n\r\n\r\n");
     assert_eq!(images(&a)[0].2, Some((0, -1)));
     let b = replayed(&a);
-    let graphics = b.kitty_graphics().unwrap().expect("kitty graphics enabled");
+    let graphics = b.kitty_graphics().unwrap();
     let mut iterator = PlacementIterator::new().unwrap();
     let mut placements = iterator.update(&graphics).unwrap();
     let placement = placements.next().unwrap();
@@ -469,7 +468,7 @@ fn replay_keeps_the_visible_part_of_a_half_scrolled_image() {
     a.vt_write(b"\x1b\\\r\n\r\n");
     assert_eq!(images(&a)[0].2, Some((0, -1)));
     let b = replayed(&a);
-    let graphics = b.kitty_graphics().unwrap().expect("kitty graphics enabled");
+    let graphics = b.kitty_graphics().unwrap();
     let mut iterator = PlacementIterator::new().unwrap();
     let mut placements = iterator.update(&graphics).unwrap();
     let placement = placements.next().unwrap();
@@ -647,7 +646,7 @@ fn scrollback_capacity(cols: u16) {
     };
     let before = max_rss();
     let mut terminal = new_terminal(size(cols, 50)).unwrap();
-    let fill = |terminal: &mut Terminal<'_, '_>, styled: bool| {
+    let fill = |terminal: &mut Terminal<'_>, styled: bool| {
         for i in 0..40_000 {
             let line = if styled {
                 format!(
@@ -662,7 +661,7 @@ fn scrollback_capacity(cols: u16) {
     };
     fill(&mut terminal, false);
     let after = max_rss();
-    let resident = terminal.memory_usage().unwrap().primary_resident_bytes as f64 / f64::from(1 << 20);
+    let resident = terminal.memory_usage().unwrap().primary.resident_bytes as f64 / f64::from(1 << 20);
     let snapshot = encode_snapshot(&terminal).unwrap().len() as f64 / f64::from(1 << 20);
     eprintln!(
         "{cols} cols plain: {} history rows + 50 on screen, resident {resident:.1} MiB, max RSS {before:.1} -> {after:.1} MiB (+{:.1}), snapshot {snapshot:.1} MiB",
@@ -671,7 +670,7 @@ fn scrollback_capacity(cols: u16) {
     );
     let mut styled = new_terminal(size(cols, 50)).unwrap();
     fill(&mut styled, true);
-    let resident = styled.memory_usage().unwrap().primary_resident_bytes as f64 / f64::from(1 << 20);
+    let resident = styled.memory_usage().unwrap().primary.resident_bytes as f64 / f64::from(1 << 20);
     eprintln!("{cols} cols 256 styles: {} history rows, resident {resident:.1} MiB", styled.scrollback_rows().unwrap());
 }
 
@@ -725,7 +724,7 @@ fn screen_reads_blank_kitty_placeholders() {
     assert_eq!(blank_kitty_placeholders("x\u{10EEEE}\u{0305}\ny"), "x \ny");
 }
 
-fn grid(cols: u16, rows: u16) -> Terminal<'static, 'static> {
+fn grid(cols: u16, rows: u16) -> Terminal<'static> {
     new_terminal(GridSize { cols, rows, cell_width_px: 1, cell_height_px: 1 }).unwrap()
 }
 

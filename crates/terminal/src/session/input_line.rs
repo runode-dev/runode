@@ -93,12 +93,12 @@ impl Session {
             let Some(selection) = self.terminal.selection()? else {
                 return Ok(None);
             };
-            if selection.is_rectangle() {
+            if selection.rectangle() {
                 return Ok(None);
             }
-            let selection = selection.to_ordered(&self.terminal, Order::Forward)?;
-            let start = self.terminal.point_from_grid_ref(&selection.start(), point::Space::Active)?;
-            let end = self.terminal.point_from_grid_ref(&selection.end(), point::Space::Active)?;
+            let selection = selection.to_ordered(Order::Forward)?;
+            let start = self.terminal.point_from_grid_ref(selection.start(), point::Space::Active)?;
+            let end = self.terminal.point_from_grid_ref(selection.end(), point::Space::Active)?;
             let (Some(start), Some(end)) = (start, end) else {
                 return Ok(None);
             };

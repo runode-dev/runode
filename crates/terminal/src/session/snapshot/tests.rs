@@ -35,7 +35,7 @@ const DETAILED_HISTORY: usize = 20;
 /// 单元格的内容按解析后的样式比，不比 `Format::Vt` 输出的正文：样式表按 page 分开存，同样的
 /// 样式落在不同 page 的两段上时，格式化会在中间多发一遍 SGR，字节不同、画出来一样。
 /// `Format::Vt` 只格式化最后一行，用来比它带出的滚动区域、制表位、当前样式、字符集等。
-fn state(terminal: &Terminal<'static, '_>, history: usize, detailed: bool) -> Vec<(&'static str, String)> {
+fn state(terminal: &Terminal<'static>, history: usize, detailed: bool) -> Vec<(&'static str, String)> {
     let mut renderer = Renderer::new().unwrap();
     renderer.refresh(terminal).unwrap();
     let total = terminal.total_rows().unwrap();
@@ -74,13 +74,13 @@ fn state(terminal: &Terminal<'static, '_>, history: usize, detailed: bool) -> Ve
         rows.push('\n');
     }
     let selection = Selection::new(
+        terminal,
         terminal.grid_ref(at(0, total - 1)).unwrap(),
         terminal.grid_ref(at(cols - 1, total - 1)).unwrap(),
         false,
     );
     let mut formatter = vt::replay_formatter(terminal).unwrap();
-    // SAFETY: 选区的两端取自同一个终端当前的屏幕。
-    unsafe { formatter.set_selection(Some(&selection)) }.unwrap();
+    formatter.set_selection(Some(selection)).unwrap();
     let vt = formatter.format_alloc(None).unwrap().to_vec();
     let scrollbar = terminal.scrollbar().unwrap();
     vec![
@@ -116,7 +116,7 @@ fn state(terminal: &Terminal<'static, '_>, history: usize, detailed: bool) -> Ve
                 terminal.cursor_y().unwrap(),
                 terminal.is_cursor_pending_wrap().unwrap(),
                 terminal.is_cursor_visible().unwrap(),
-                terminal.cursor_style().unwrap()
+                terminal.cursor_visual_style().unwrap()
             ),
         ),
         ("mouse", format!("{:?} {}", terminal.mouse_shape().unwrap(), terminal.is_mouse_tracking().unwrap())),
@@ -142,14 +142,9 @@ fn state(terminal: &Terminal<'static, '_>, history: usize, detailed: bool) -> Ve
 /// 比较两份 VT。回滚历史只比两边都留着的行，再去掉最上面那条不完整的逻辑行：它的开头
 /// 可能已经随 page 丢掉了，改尺寸重排后折行的位置也就不同。`detailed` 为假时不逐个单元格比，
 /// 也不比回滚历史，探针之间用它，省时间。
-fn assert_same(
-    context: &str,
-    expected: &Terminal<'static, 'static>,
-    actual: &Terminal<'static, 'static>,
-    detailed: bool,
-) {
+fn assert_same(context: &str, expected: &Terminal<'static>, actual: &Terminal<'static>, detailed: bool) {
     let mut history = expected.scrollback_rows().unwrap().min(actual.scrollback_rows().unwrap());
-    let continuation = |terminal: &Terminal<'static, 'static>, from_bottom: usize| {
+    let continuation = |terminal: &Terminal<'static>, from_bottom: usize| {
         let y = terminal.total_rows().unwrap() - from_bottom;
         let at = Point::Screen(point::Coordinate { x: 0, y: y as u32 });
         terminal.grid_ref(at).unwrap().row().unwrap().is_wrap_continuation().unwrap()
@@ -192,7 +187,7 @@ fn assert_same(
 }
 
 /// 探针：两份 VT 喂同样的字节或者改同样的尺寸后还得一样，把当下看不出来的状态翻出来。
-fn probe(context: &str, expected: &mut Terminal<'static, 'static>, actual: &mut Terminal<'static, 'static>) {
+fn probe(context: &str, expected: &mut Terminal<'static>, actual: &mut Terminal<'static>) {
     assert_same(context, expected, actual, true);
     const PROBES: [&[u8]; 7] = [
         // DECRC 恢复存的光标、字符集和样式；G1 也写几个字。
@@ -381,7 +376,7 @@ fn cut_points(data: &[u8], rng: &mut Rng, random: usize) -> Vec<usize> {
 }
 
 /// 从 `terminal` 编一份快照再解出来；VT 停在一条太长的序列中间、暂时编不出时为 `None`。
-fn round_trip(terminal: &Terminal<'static, '_>) -> Option<Terminal<'static, 'static>> {
+fn round_trip(terminal: &Terminal<'static>) -> Option<Terminal<'static>> {
     match vt::encode_snapshot(terminal) {
         Ok(bytes) => Some(vt::decode_snapshot(&bytes).unwrap()),
         Err(vt::SnapshotError::Unfinished) => None,
@@ -405,15 +400,15 @@ fn snapshots_survive_a_long_soak() {
 }
 
 /// 刚解出来的 VT 和编快照的那份一样：回滚历史一行不少，文字（含回滚历史）一样。
-fn assert_history_survives(context: &str, source: &Terminal<'static, 'static>, decoded: &Terminal<'static, 'static>) {
-    let rows = |t: &Terminal<'static, 'static>| t.scrollback_rows().unwrap();
+fn assert_history_survives(context: &str, source: &Terminal<'static>, decoded: &Terminal<'static>) {
+    let rows = |t: &Terminal<'static>| t.scrollback_rows().unwrap();
     assert_eq!(rows(decoded), rows(source), "{context}: history rows after decoding");
-    let text = |t: &Terminal<'static, 'static>| vt::screen_lines(t, 0, t.total_rows().unwrap() - 1).unwrap();
+    let text = |t: &Terminal<'static>| vt::screen_lines(t, 0, t.total_rows().unwrap() - 1).unwrap();
     assert_eq!(text(decoded), text(source), "{context}: text after decoding");
 }
 
 /// 编一份快照再解出来，查 `assert_history_survives`；暂时编不出时为 `None`。
-fn checked_round_trip(context: &str, source: &Terminal<'static, 'static>) -> Option<Terminal<'static, 'static>> {
+fn checked_round_trip(context: &str, source: &Terminal<'static>) -> Option<Terminal<'static>> {
     let decoded = round_trip(source)?;
     assert_history_survives(context, source, &decoded);
     Some(decoded)

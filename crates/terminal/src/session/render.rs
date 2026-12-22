@@ -7,14 +7,15 @@ use std::{
 };
 
 use libghostty_vt::{
-    error::Result,
+    error::{Error, Result},
     render::{
-        CellIterator, CursorVisualStyle, Dirty, ImageIterator, ImageLayer as VtImageLayer, ImageProtocol, Overscan,
-        RenderState, RowIterator, Snapshot,
+        CellIterator, Dirty, ImageIterator, ImageLayer as VtImageLayer, ImageProtocol, Overscan, RenderState,
+        RowIterator, Snapshot, keys,
     },
     screen::CellWide,
-    style::Underline,
-    terminal::Terminal,
+    style::{StyleColor, Underline},
+    terminal::{CursorStyle, Terminal},
+    value::MultiSource,
 };
 use runode_types::{
     color::{Rgb, TerminalColor},
@@ -80,7 +81,7 @@ impl Session {
     /// 帧里一块图片（`FrameImage::id`、`FrameImage::generation`）的像素：宽、高和逐行存放的
     /// 8 位 RGBA，每次调用复制一份。图片已经换了版本或删了时为 `None`，下一帧会带上新的。
     pub fn image_rgba(&self, id: u32, generation: u64) -> Option<(u32, u32, Vec<u8>)> {
-        let graphics = self.terminal.kitty_graphics().ok()??;
+        let graphics = self.terminal.kitty_graphics().ok()?;
         let image = graphics.image(id).filter(|image| image.generation().ok() == Some(generation))?;
         let rgba = crate::vt::image_rgba(&image)?.into_owned();
         Some((image.width().ok()?, image.height().ok()?, rgba))
@@ -102,15 +103,13 @@ impl Session {
             self.held_since.set(None);
         }
         let highlights = match &mut self.search {
-            Some(search) => {
-                log_err("search highlights", search_highlights(search, &mut self.terminal)).unwrap_or_default()
-            }
+            Some(search) => log_err("search highlights", search_highlights(search, &self.terminal)).unwrap_or_default(),
             None => Vec::new(),
         };
         // 动画按界面这份 VT 自己的钟换帧：换的只是要画的像素，宿主那份 VT 不跟着换。
         let now = animation_clock();
-        let next_image_frame =
-            log_err("advance image animations", self.terminal.kitty_graphics_animation_tick(now)).flatten();
+        let ticked = self.terminal.kitty_graphics().and_then(|mut graphics| graphics.tick_animation(now));
+        let next_image_frame = log_err("advance image animations", ticked).flatten();
         let mut renderer = self.renderer.borrow_mut();
         if renderer.highlights != highlights {
             renderer.highlights = highlights;
@@ -159,7 +158,7 @@ impl Renderer {
         })
     }
 
-    pub(super) fn refresh(&mut self, terminal: &Terminal<'static, '_>) -> Result<()> {
+    pub(super) fn refresh(&mut self, terminal: &Terminal<'_>) -> Result<()> {
         let snapshot = self.render_state.update(terminal)?;
         let dirty = snapshot.dirty()?;
         let cols = snapshot.cols()?;
@@ -221,20 +220,37 @@ impl Renderer {
                         break;
                     }
                     let out = &mut cells[x];
-                    // 一次批量读取拿到渲染所需的全部字段，比逐个 getter 少几次 FFI。
-                    let read = cell.read(&colors.palette, &mut out.text)?;
+                    // 每个脏格子都要读，批量读比逐个 getter 少几次 FFI。背景色单独读：格子没有背景色时，
+                    // 带着它的整批都算失败。
+                    let (Some(raw), Some(has_styling), Some(style), Some(len)) =
+                        cell.get_multi::<(keys::RawCell, keys::HasStyling, keys::Style, keys::GraphemesLen)>(
+                            Default::default(),
+                        )?
+                    else {
+                        return Err(Error::InvalidValue);
+                    };
+                    if len == 0 {
+                        out.text.clear();
+                    } else {
+                        cell.graphemes_utf8(&mut out.text)?;
+                    }
+                    let wide = raw.wide()?;
                     // Kitty 的 Unicode 占位符只标出虚拟放置的图片画在哪几格，字符本身（连同记行列的
                     // 组合附加符）不画；图片没加载上时这几格也是空白。
                     if out.text.starts_with(KITTY_PLACEHOLDER) {
                         out.text.clear();
                     }
-                    out.wide = read.wide == CellWide::Wide;
-                    out.spacer = matches!(read.wide, CellWide::SpacerTail | CellWide::SpacerHead);
-                    let mut fg = read.fg_color.map_or(foreground, rgb);
-                    let mut bg = read.bg_color.map(rgb);
+                    out.wide = wide == CellWide::Wide;
+                    out.spacer = matches!(wide, CellWide::SpacerTail | CellWide::SpacerHead);
+                    let mut fg = foreground;
+                    let mut bg = cell.bg_color()?.map(rgb);
                     out.attrs = Attrs::default();
-                    if read.has_styling {
-                        let style = read.style;
+                    if has_styling {
+                        fg = match style.fg_color {
+                            StyleColor::None => foreground,
+                            StyleColor::Palette(index) => rgb(colors.palette[usize::from(index.0)]),
+                            StyleColor::Rgb(color) => rgb(color),
+                        };
                         out.attrs = Attrs {
                             bold: style.bold,
                             italic: style.italic,
@@ -253,7 +269,7 @@ impl Renderer {
                     }
                     let x16 = x as u16;
                     // 宽字符的右半格跟着左半格：匹配的终点只落在宽字符的头格上。
-                    let tail = read.wide == CellWide::SpacerTail;
+                    let tail = wide == CellWide::SpacerTail;
                     let highlight =
                         highlights.iter().find(|h| h.x0 <= x16 && (x16 <= h.x1 || (tail && x16 == h.x1 + 1)));
                     if let Some(highlight) = highlight {
@@ -306,7 +322,7 @@ impl Images {
     fn refresh(
         &mut self,
         snapshot: &Snapshot<'static, '_>,
-        terminal: &Terminal<'static, '_>,
+        terminal: &Terminal<'_>,
         out: &mut Vec<FrameImage>,
     ) -> Result<()> {
         let size = crate::vt::terminal_size(terminal)?;
@@ -388,9 +404,9 @@ fn read_cursor(
         return Ok(None);
     };
     let shape = match snapshot.cursor_visual_style()? {
-        CursorVisualStyle::Bar => CursorShape::Bar,
-        CursorVisualStyle::Underline => CursorShape::Underline,
-        CursorVisualStyle::BlockHollow => CursorShape::BlockHollow,
+        CursorStyle::Bar => CursorShape::Bar,
+        CursorStyle::Underline => CursorShape::Underline,
+        CursorStyle::BlockHollow => CursorShape::BlockHollow,
         _ => CursorShape::Block,
     };
     let index = usize::from(vp.y) * usize::from(frame.cols) + usize::from(vp.x);

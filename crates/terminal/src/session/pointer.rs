@@ -37,7 +37,7 @@ impl Session {
             }
             self.send_input(self.scratch.clone());
         } else {
-            self.terminal.scroll_viewport(ScrollViewport::Delta(lines));
+            self.move_viewport(ScrollViewport::Delta(lines));
         }
     }
 

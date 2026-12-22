@@ -13,7 +13,7 @@
 
 use libghostty_vt::{
     Terminal,
-    effect::{ClipboardWrite, ClipboardWriteError},
+    effect::{ClipboardWrite, ClipboardWriteError, Replied},
     terminal::{Boundary, StringEnd, WriteStop},
 };
 use runode_types::{base64, clipboard::MAX_CLIPBOARD_BYTES};
@@ -61,7 +61,7 @@ impl ClipboardQuery {
 /// 回给程序的应答（只有带应答的剪贴板协议用得上，OSC 52 没有应答）在这里就给：不让写
 /// （`Effects::clipboard_writes` 关着）时是「不允许」，收下了算成功；收下的转给谁由宿主定，VT 这一层
 /// 等不到结果。
-pub(super) fn take_write(write: ClipboardWrite<'_>, effects: &Effects) {
+pub(super) fn take_write(write: ClipboardWrite<'_>, effects: &Effects) -> Replied {
     let result = if !effects.clipboard_writes.get() {
         tracing::debug!("denied a clipboard write: clipboard-write = deny");
         Err(ClipboardWriteError::Denied)
@@ -101,7 +101,7 @@ pub(super) fn take_write(write: ClipboardWrite<'_>, effects: &Effects) {
             },
         }
     };
-    write.reply(result, false);
+    write.reply(result).finish()
 }
 
 fn is_plain_text(mime: &[u8]) -> bool {
@@ -131,7 +131,7 @@ impl QueryScanner {
     /// 全部喂完是 `None`。`stop_at` 不能含 OSC 的边界。
     pub(super) fn write(
         &mut self,
-        terminal: &mut Terminal<'_, '_>,
+        terminal: &mut Terminal<'_>,
         data: &[u8],
         stop_at: Boundary,
         mut found: impl FnMut(ClipboardQuery),

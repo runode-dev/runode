@@ -26,7 +26,7 @@ pub use vt::SnapshotError;
 /// runode 的版本号，即整个工作区的版本；终端回答 XTVERSION、设置 `TERM_PROGRAM_VERSION` 时用。
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// 终端对 XTVERSION 查询的回答：程序名加 `VERSION`。回调要的是 `'static` 的字符串，所以在
+/// 终端对 XTVERSION 查询的回答：程序名加 `VERSION`。回调只能返回借来的字节，不能当场拼，所以在
 /// 编译期拼好。
 const XTVERSION: &str = concat!("runode ", env!("CARGO_PKG_VERSION"));
 
@@ -37,9 +37,11 @@ const XTVERSION: &str = concat!("runode ", env!("CARGO_PKG_VERSION"));
 ///
 /// 调的时候不能有别的线程正在用 libghostty，所以在进程刚启动、还没建任何 VT 时调。
 pub unsafe fn install_png_decoder() {
-    let decoder = libghostty_vt::kitty::graphics::RustPngDecoder::new();
+    use libghostty_vt::sys::{PNG_DECODER, RustPngDecoder};
+
+    static DECODER: RustPngDecoder = RustPngDecoder::new();
     // SAFETY: 由调用方保证没有别的线程在用 libghostty。
-    if let Err(err) = unsafe { libghostty_vt::kitty::graphics::set_png_decoder(Some(Box::new(decoder))) } {
+    if let Err(err) = unsafe { PNG_DECODER.install_unsafe(&DECODER) } {
         tracing::warn!("failed to install the PNG decoder for Kitty images: {err}");
     }
 }

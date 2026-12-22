@@ -21,7 +21,7 @@ impl Session {
         let search = match &mut self.search {
             Some(search) => search,
             None => {
-                let mut search = Search::new(&mut self.terminal)?;
+                let mut search = Search::new(&self.terminal)?;
                 search.set_scroll(Scroll::None)?;
                 self.search.insert(search)
             }
@@ -31,8 +31,8 @@ impl Session {
             search.set_needle(&mut self.terminal, b"")?;
         } else {
             search.set_needle(&mut self.terminal, needle.as_bytes())?;
-            search.run(&mut self.terminal)?;
-            search.select_next(&mut self.terminal)?;
+            search.run(&self.terminal)?;
+            search.select_next(&self.terminal)?;
             // 选中的匹配可能在视口最后一行：平滑滚动错开的半行会把它挡掉一截。
             self.scroll_offset = 0.;
             self.reveal_selected()?;
@@ -43,7 +43,7 @@ impl Session {
     /// 选中的匹配不在视口里时滚到让它落在中间，前后几行都看得到；已经看得到时不动。
     fn reveal_selected(&mut self) -> libghostty_vt::error::Result<()> {
         let Some(search) = &mut self.search else { return Ok(()) };
-        if let Some(row) = hidden_selected_row(search, &mut self.terminal)? {
+        if let Some(row) = hidden_selected_row(search, &self.terminal)? {
             self.scroll_to_row(row);
         }
         Ok(())
@@ -54,12 +54,13 @@ impl Session {
         let Some(search) = &mut self.search else {
             return;
         };
-        let result = search.run(&mut self.terminal).and_then(|()| {
-            if backward { search.select_prev(&mut self.terminal) } else { search.select_next(&mut self.terminal) }
+        let result = search.run(&self.terminal).and_then(|()| {
+            let found = if backward { search.select_prev(&self.terminal) } else { search.select_next(&self.terminal) };
+            found.map(drop)
         });
         // 不留平滑滚动错开的半行。
         self.scroll_offset = 0.;
-        log_err("search step", result.and_then(|_| self.reveal_selected()));
+        log_err("search step", result.and_then(|()| self.reveal_selected()));
     }
 
     /// 搜索栏上显示的进度：选中的是第几个（从 0 数，没选中为 `None`）和匹配总数。
@@ -77,41 +78,37 @@ impl Session {
 
 /// 选中的匹配开头在视口外时，它在整个屏幕（含回滚历史）中的行号；没选中或已经看得到时为 `None`。
 fn hidden_selected_row(
-    search: &mut Search<'static, 'static>,
-    terminal: &mut Terminal<'static, 'static>,
+    search: &mut Search<'static>,
+    terminal: &Terminal<'static>,
 ) -> libghostty_vt::error::Result<Option<u32>> {
-    let snapshot = search.snapshot(terminal)?;
-    let terminal = snapshot.terminal();
-    let Some(selected) = snapshot.selected_match()? else { return Ok(None) };
-    if terminal.point_from_grid_ref(&selected.start(), point::Space::Viewport)?.is_some() {
+    let Some(selected) = search.selected_match(terminal)? else { return Ok(None) };
+    if terminal.point_from_grid_ref(selected.start(), point::Space::Viewport)?.is_some() {
         return Ok(None);
     }
-    Ok(terminal.point_from_grid_ref(&selected.start(), point::Space::Screen)?.map(|point| point.y))
+    Ok(terminal.point_from_grid_ref(selected.start(), point::Space::Screen)?.map(|point| point.y))
 }
 
 /// 让搜索追上终端的最新内容，再把视口里的匹配换算成逐行的高亮段。
 pub(super) fn search_highlights(
-    search: &mut Search<'static, 'static>,
-    terminal: &mut Terminal<'static, 'static>,
+    search: &mut Search<'static>,
+    terminal: &Terminal<'static>,
 ) -> libghostty_vt::error::Result<Vec<Highlight>> {
-    search.run(terminal)?;
-    let snapshot = search.snapshot(terminal)?;
-    let terminal = snapshot.terminal();
+    // 搜索在这里追上终端，要在读 `viewport_matches` 之前。
+    let selected = search.selected_match(terminal)?;
     let cols = terminal.cols()?;
     let rows = terminal.rows()?;
-    let selected = snapshot.selected_match()?;
     let mut highlights = Vec::new();
     let mut matches = MatchBuffer::new();
-    for found in snapshot.viewport_matches(&mut matches)? {
-        let start = terminal.point_from_grid_ref(&found.start(), point::Space::Viewport)?;
-        let end = terminal.point_from_grid_ref(&found.end(), point::Space::Viewport)?;
+    for found in search.viewport_matches(terminal, &mut matches)? {
+        let start = terminal.point_from_grid_ref(found.start(), point::Space::Viewport)?;
+        let end = terminal.point_from_grid_ref(found.end(), point::Space::Viewport)?;
         // 一端在视口外的匹配按视口边缘截断。两端都在外面的，列出来可能只因为和视口在同一页上，
         // 整个在视口上面或下面，不画；也可能比视口还长、盖住了整个视口，整个视口都画。
         let ((x0, y0), (x1, y1)) = match (start, end) {
             (None, None) => {
                 let screen = |grid_ref| terminal.point_from_grid_ref(grid_ref, point::Space::Screen);
                 let top = terminal.grid_ref(Point::Viewport(point::Coordinate { x: 0, y: 0 }))?;
-                match (screen(&found.start())?, screen(&found.end())?, screen(&top)?) {
+                match (screen(found.start())?, screen(found.end())?, screen(top)?) {
                     (Some(start), Some(end), Some(top)) if start.y < top.y && end.y > top.y => {
                         ((0, 0), (cols.saturating_sub(1), u32::from(rows.saturating_sub(1))))
                     }
@@ -124,7 +121,7 @@ pub(super) fn search_highlights(
             ),
         };
         let is_selected = match &selected {
-            Some(selected) => selected.equals(terminal, &found)?,
+            Some(selected) => selected.equals(&found)?,
             None => false,
         };
         for y in y0..=y1.min(u32::from(rows.saturating_sub(1))) {

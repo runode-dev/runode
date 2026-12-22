@@ -1,6 +1,9 @@
 use std::{cell::RefCell, rc::Rc};
 
-use libghostty_vt::Terminal;
+use libghostty_vt::{
+    Terminal,
+    effect::{ClipboardRead, ClipboardReadError, OnClipboardRead, OnClipboardWrite, OnPtyWrite},
+};
 use runode_types::grid::GridSize;
 
 use super::*;
@@ -167,22 +170,26 @@ fn answers_use_the_target_and_terminator_of_the_query() {
 }
 
 /// 一份只接了写剪贴板回调的 VT，`writes` 是写剪贴板的开关；返回 VT、记下的请求和它写回程序的字节。
-fn writing_terminal(writes: bool) -> (Terminal<'static, 'static>, Rc<Effects>, Rc<RefCell<Vec<u8>>>) {
+fn writing_terminal(writes: bool) -> (Terminal<'static>, Rc<Effects>, Rc<RefCell<Vec<u8>>>) {
+    struct Writes(Rc<Effects>, Rc<RefCell<Vec<u8>>>);
+    impl OnPtyWrite for Writes {
+        fn on_pty_write<'t>(&mut self, _: &'t Terminal<'_>, data: &'t [u8]) {
+            self.1.borrow_mut().extend_from_slice(data);
+        }
+    }
+    impl OnClipboardWrite for Writes {
+        fn on_clipboard_write<'t>(&mut self, _: &'t Terminal<'_>, write: ClipboardWrite<'t>) -> Replied {
+            take_write(write, &self.0)
+        }
+    }
     let mut terminal =
         crate::vt::new_terminal(GridSize { cols: 20, rows: 4, cell_width_px: 8, cell_height_px: 16 }).unwrap();
     let effects = Rc::new(Effects::default());
     effects.clipboard_writes.set(writes);
     let written = Rc::new(RefCell::new(Vec::new()));
     terminal
-        .on_pty_write({
-            let written = written.clone();
-            move |_, data| written.borrow_mut().extend_from_slice(data)
-        })
-        .unwrap()
-        .on_clipboard_write({
-            let effects = effects.clone();
-            move |_, write| take_write(write, &effects)
-        })
+        .register_effects(Writes(effects.clone(), written.clone()))
+        .and_then(|effects| effects.with_on_pty_write()?.with_on_clipboard_write())
         .unwrap();
     (terminal, effects, written)
 }
@@ -226,19 +233,27 @@ fn denied_writes_are_refused_by_the_vt() {
 /// 一份装了读剪贴板回调（一律拒绝）的 VT 回给程序的 OSC 52 回话，按先后：VT 自己认出的读请求，
 /// 拒绝时它回空的剪贴板，目标和终止符照请求的。
 fn vt_answers(bytes: &[u8]) -> Vec<Vec<u8>> {
+    struct Denies(Vec<Vec<u8>>);
+    impl OnPtyWrite for Denies {
+        fn on_pty_write<'t>(&mut self, _: &'t Terminal<'_>, data: &'t [u8]) {
+            self.0.push(data.to_vec());
+        }
+    }
+    impl OnClipboardRead for Denies {
+        fn on_clipboard_read<'t>(&mut self, _: &'t Terminal<'_>, read: ClipboardRead<'t>) -> Replied {
+            read.reply(Err(ClipboardReadError::Denied)).finish()
+        }
+    }
     let mut terminal =
         crate::vt::new_terminal(GridSize { cols: 20, rows: 4, cell_width_px: 8, cell_height_px: 16 }).unwrap();
-    let written = Rc::new(RefCell::new(Vec::new()));
     terminal
-        .on_pty_write({
-            let written = written.clone();
-            move |_, data| written.borrow_mut().push(data.to_vec())
-        })
-        .unwrap()
-        .on_clipboard_read(|_, read| read.reply(Err(libghostty_vt::effect::ClipboardReadError::Denied), &[], false))
+        .register_effects(Denies(Vec::new()))
+        .and_then(|effects| effects.with_on_pty_write()?.with_on_clipboard_read())
         .unwrap();
     terminal.vt_write(bytes);
-    written.take().into_iter().filter(|answer| answer.starts_with(b"\x1b]52;")).collect()
+    let mut written = std::mem::take(&mut terminal.effect_handler_mut::<Denies>().unwrap().0);
+    written.retain(|answer| answer.starts_with(b"\x1b]52;"));
+    written
 }
 
 /// `QueryScanner` 认出的读请求，按切成的块一块块喂，回空的剪贴板时写的字节。

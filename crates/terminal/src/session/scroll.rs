@@ -3,7 +3,7 @@
 use libghostty_vt::terminal::{ScrollViewport, Terminal};
 use runode_types::grid::ViewportScroll;
 
-use super::Session;
+use super::{Session, log_err};
 
 impl Session {
     /// 视口停在最底部，没有翻回滚历史，也没有平滑滚动错开的半行。
@@ -30,12 +30,12 @@ impl Session {
     /// 部分挪视口，剩下的记在 `scroll_offset`，绘制时整屏往下错开这么多，露出视口上面那一行
     /// 的一部分。返回画面是否变了。
     pub fn scroll_smoothly(&mut self, lines: f32) -> bool {
-        let top = |terminal: &Terminal<'static, 'static>| terminal.scrollbar().map_or(0, |s| s.offset);
+        let top = |terminal: &Terminal<'static>| terminal.scrollbar().map_or(0, |s| s.offset);
         let before = (top(&self.terminal), self.scroll_offset);
         let mut offset = self.scroll_offset + lines;
         let whole = offset.floor();
         if whole != 0. {
-            self.terminal.scroll_viewport(ScrollViewport::Delta(-(whole as isize)));
+            self.move_viewport(ScrollViewport::Delta(-(whole as isize)));
             // 到了历史顶上或者已经在底部时视口挪不动，按实际挪了多少扣。
             offset -= before.0 as f32 - top(&self.terminal) as f32;
         }
@@ -49,7 +49,7 @@ impl Session {
     pub(super) fn scroll_to_row(&mut self, row: u32) {
         self.scroll_offset = 0.;
         let half = usize::from(self.size.get().rows / 2);
-        self.terminal.scroll_viewport(ScrollViewport::Row((row as usize).saturating_sub(half)));
+        self.move_viewport(ScrollViewport::Row((row as usize).saturating_sub(half)));
     }
 
     /// 滚动视口；`Page(n)` 按视口高度翻 n 页，负数往回翻。
@@ -60,13 +60,18 @@ impl Session {
             ViewportScroll::Bottom => ScrollViewport::Bottom,
             ViewportScroll::Page(pages) => ScrollViewport::Delta(pages * self.size.get().rows as isize),
         };
-        self.terminal.scroll_viewport(scroll);
+        self.move_viewport(scroll);
     }
 
     /// 视口顶上跳过 `prompts` 个提示符，负数往回，靠 shell 集成标在提示符上的记号。那个方向上
     /// 提示符不够时停在最后一个，往后越过最后一个时回到底部。
     pub fn jump_to_prompt(&mut self, prompts: isize) {
         self.scroll_offset = 0.;
-        self.terminal.scroll_viewport(ScrollViewport::DeltaPrompt(prompts));
+        self.move_viewport(ScrollViewport::DeltaPrompt(prompts));
+    }
+
+    /// 只挪 VT 的视口，不动 `scroll_offset`。
+    pub(super) fn move_viewport(&mut self, scroll: ScrollViewport) {
+        log_err("viewport scroll", self.terminal.scroll_viewport(scroll));
     }
 }

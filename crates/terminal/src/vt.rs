@@ -16,10 +16,11 @@ use libghostty_vt::{
     kitty::graphics::{Image, ImageFormat, PlacementIterator},
     mode::Mode,
     point::{self, Point},
-    render::{CursorVisualStyle, RenderState},
+    render::RenderState,
     screen::{CellSemanticContent, RowSemanticPrompt, Screen},
     selection::Selection,
     snapshot::Decoder,
+    terminal::CursorStyle,
 };
 use runode_types::{
     base64,
@@ -59,7 +60,7 @@ pub(crate) fn log_err<T>(what: &str, result: libghostty_vt::error::Result<T>) ->
 /// 按 `size` 新建一个 VT，按默认配置设好 `configure_common` 的选项（之后 `apply_theme` 再按
 /// 实际配置设一遍），并从一开始就记录没写完的序列，随时能编快照。要在喂输入之前开始记录：
 /// 开的时候已经停在序列中间的话，这条序列编不出来，要等它结束。记录的开销可以忽略。
-pub(crate) fn new_terminal(size: GridSize) -> Result<Terminal<'static, 'static>> {
+pub(crate) fn new_terminal(size: GridSize) -> Result<Terminal<'static>> {
     let mut terminal = Terminal::new(size.cols, size.rows)?;
     configure_common(&mut terminal, Some(DEFAULT_SCROLLBACK_LIMIT))?;
     terminal.set_continuation_max_bytes(CONTINUATION_MAX_BYTES)?;
@@ -68,7 +69,7 @@ pub(crate) fn new_terminal(size: GridSize) -> Result<Terminal<'static, 'static>>
 }
 
 /// VT 现在的尺寸，单元格的像素按总像素除以行列数算。
-pub(crate) fn terminal_size(terminal: &Terminal<'_, '_>) -> Result<GridSize> {
+pub(crate) fn terminal_size(terminal: &Terminal<'_>) -> Result<GridSize> {
     let (cols, rows) = (terminal.cols()?, terminal.rows()?);
     let cell = |total: u32, cells: u16| u16::try_from(total / u32::from(cells.max(1))).unwrap_or(u16::MAX);
     Ok(GridSize {
@@ -88,16 +89,16 @@ pub(crate) fn terminal_size(terminal: &Terminal<'_, '_>) -> Result<GridSize> {
 ///
 /// Kitty 图片只收直接写在序列里的，VT 不读文件、临时文件和共享内存：几份 VT 各读一遍会对不上
 /// （临时文件读完就删，各份 VT 也不一定在同一台机器上）。按这几种方式传的命令 VT 回不支持。
-pub(crate) fn configure_common(terminal: &mut Terminal<'_, '_>, scrollback_bytes: Option<usize>) -> Result<()> {
+pub(crate) fn configure_common(terminal: &mut Terminal<'_>, scrollback_bytes: Option<usize>) -> Result<()> {
     terminal
         .set_scrollback_max_lines(Some(SCROLLBACK_LINES))?
         // libghostty 把 `None` 当成恢复它自己的默认上限，不限要明说。
         .set_scrollback_max_bytes(Some(scrollback_bytes.unwrap_or(usize::MAX)))?
         .set_unknown_max_bytes(UNKNOWN_SEQUENCE_MAX_BYTES)?
         .set_kitty_image_storage_limit(KITTY_IMAGE_STORAGE_BYTES)?
-        .set_kitty_image_from_file_allowed(false)?
+        .allow_kitty_image_from_file(false)?
         .set_kitty_image_temp_file_dir(None)?
-        .set_kitty_image_from_shared_mem_allowed(false)?;
+        .allow_kitty_image_from_shared_mem(false)?;
     Ok(())
 }
 
@@ -109,7 +110,7 @@ pub(crate) fn configure_common(terminal: &mut Terminal<'_, '_>, scrollback_bytes
 /// 丢掉历史。所以宿主和界面两份 VT 要在输出流的同一个位置（`HostMsg::ThemeApplied`）套用
 /// 同样的主题。结果只取决于 VT 自己的状态（快照里都带着），所以从快照解出来的
 /// VT 和原来那份套同样的主题，结果一样。
-pub(crate) fn apply_theme(terminal: &mut Terminal<'_, '_>, settings: &TermSettings) {
+pub(crate) fn apply_theme(terminal: &mut Terminal<'_>, settings: &TermSettings) {
     // 默认调色板读出来的是上次设置的值，先重置回内置调色板再叠加配置，
     // 否则旧主题设过、新主题没设的条目会残留。
     let mut palette = match terminal.set_default_color_palette(None).and_then(|t| t.default_color_palette()) {
@@ -151,15 +152,12 @@ pub(crate) fn apply_theme(terminal: &mut Terminal<'_, '_>, settings: &TermSettin
 /// 生效）。程序用 DECSCUSR 设过形状时 libghostty 两样都不动，这里也不用管。
 ///
 /// 程序用模式 12 设的值恰好等于旧的默认闪烁时分不出来，当作跟着默认值，随新配置变。
-fn set_default_cursor<'a, 't, 's>(
-    terminal: &'a mut Terminal<'t, 's>,
-    settings: &TermSettings,
-) -> Result<&'a mut Terminal<'t, 's>> {
+fn set_default_cursor<'a, 't>(terminal: &'a mut Terminal<'t>, settings: &TermSettings) -> Result<&'a mut Terminal<'t>> {
     let blinking = terminal.mode(Mode::CURSOR_BLINKING)?;
     terminal.set_default_cursor_style(Some(ghostty_cursor_style(settings.cursor_style)))?;
     let old_default = terminal.mode(Mode::CURSOR_BLINKING)?;
     // 没配置时默认不闪烁：闪烁要一直重画，进程就一直多占着画帧的那些内存。
-    terminal.set_default_cursor_blink(Some(settings.cursor_blink.unwrap_or(false)))?;
+    terminal.enable_default_cursor_blink(Some(settings.cursor_blink.unwrap_or(false)))?;
     if blinking != old_default {
         terminal.set_mode(Mode::CURSOR_BLINKING, blinking)?;
     }
@@ -200,7 +198,7 @@ impl From<Error> for SnapshotError {
 /// 没写完的序列等。快照格式还没有兼容保证，只能交给同一个构建解码。
 ///
 /// 不带的东西：选区、视口滚到了哪里、搜索，以及 `configure_common` 设的选项和各种回调。
-pub(crate) fn encode_snapshot(terminal: &Terminal<'_, '_>) -> std::result::Result<Vec<u8>, SnapshotError> {
+pub(crate) fn encode_snapshot(terminal: &Terminal<'_>) -> std::result::Result<Vec<u8>, SnapshotError> {
     match terminal.encode_snapshot_alloc(None) {
         Ok(bytes) => Ok(bytes.map(|bytes| bytes.to_vec()).unwrap_or_default()),
         // 续接取不到、或者续接里的字节不肯编时 libghostty 都报 InvalidValue；回到 ground 的
@@ -212,7 +210,7 @@ pub(crate) fn encode_snapshot(terminal: &Terminal<'_, '_>) -> std::result::Resul
 
 /// 解出一份 `encode_snapshot` 编的快照，按编快照那份的回滚上限设好 `configure_common` 的选项，
 /// 并接着记录没写完的序列，所以解出来的 VT 也能再编快照。一次解完，不按页增量解码。
-pub(crate) fn decode_snapshot(bytes: &[u8]) -> std::result::Result<Terminal<'static, 'static>, SnapshotError> {
+pub(crate) fn decode_snapshot(bytes: &[u8]) -> std::result::Result<Terminal<'static>, SnapshotError> {
     let mut decoder = Decoder::new_buf(bytes)?;
     // 恢复图片时就按两份 VT 共用的存储上限，不先按新终端的默认上限占着内存。
     decoder
@@ -235,19 +233,16 @@ pub(crate) fn decode_snapshot(bytes: &[u8]) -> std::result::Result<Terminal<'sta
 /// 光标形状和配置的默认形状 `default_cursor` 不一样（程序用 DECSCUSR 设过，比如 shell 集成在
 /// 提示符上换成竖线）时补一条 DECSCUSR，图片由 `replay_images` 补。重放丢掉的东西见测试
 /// `replay_loses_what_the_formatter_cannot_express`。
-pub(crate) fn format_replay(
-    terminal: &Terminal<'static, '_>,
-    default_cursor: settings::CursorStyle,
-) -> Result<Vec<u8>> {
+pub(crate) fn format_replay(terminal: &Terminal<'static>, default_cursor: settings::CursorStyle) -> Result<Vec<u8>> {
     let mut out = Vec::new();
     // SAFETY: 写进 `Vec` 不会回头调用这个格式化器或它的终端。
     unsafe { replay_formatter(terminal)?.format_write(&mut out) }?;
     replay_images(terminal, REPLAY_IMAGE_BYTES, &mut out)?;
     let shape = RenderState::new()?.update(terminal)?.cursor_visual_style()?;
     let decscusr = match shape {
-        CursorVisualStyle::Block => Some((1, settings::CursorStyle::Block)),
-        CursorVisualStyle::Underline => Some((3, settings::CursorStyle::Underline)),
-        CursorVisualStyle::Bar => Some((5, settings::CursorStyle::Bar)),
+        CursorStyle::Block => Some((1, settings::CursorStyle::Block)),
+        CursorStyle::Underline => Some((3, settings::CursorStyle::Underline)),
+        CursorStyle::Bar => Some((5, settings::CursorStyle::Bar)),
         _ => None,
     };
     if let Some((n, style)) = decscusr
@@ -274,8 +269,8 @@ pub(crate) fn format_replay(
 ///
 /// 放图片要挪光标，所以前后用 DECSC、DECRC 保住格式化写好的光标，代价是程序自己用 DECSC 存的
 /// 光标被换掉（格式化本来也带不过去）。都带 `q=2`，接收的 VT 是宿主那份时也不会应答。
-fn replay_images(terminal: &Terminal<'static, '_>, mut budget: usize, out: &mut Vec<u8>) -> Result<()> {
-    let Some(graphics) = terminal.kitty_graphics()? else { return Ok(()) };
+fn replay_images(terminal: &Terminal<'static>, mut budget: usize, out: &mut Vec<u8>) -> Result<()> {
+    let graphics = terminal.kitty_graphics()?;
     let mut iterator = PlacementIterator::new()?;
     let mut placements = iterator.update(&graphics)?;
     let mut sent = HashSet::new();
@@ -420,9 +415,7 @@ pub(crate) fn decode_base64(text: &[u8]) -> Option<Vec<u8>> {
 
 /// `format_replay` 的格式化器：带上格式化能复原的全部终端状态。软折行的行接起来输出，靠自动
 /// 折行在原处折回去；分开输出的话每行末尾是 `\r\n`，软折行就成了硬换行。
-pub(crate) fn replay_formatter<'t, 'alloc, 'cb>(
-    terminal: &'t Terminal<'alloc, 'cb>,
-) -> Result<Formatter<'t, 'alloc, 'cb>> {
+pub(crate) fn replay_formatter<'t, 'alloc>(terminal: &'t Terminal<'alloc>) -> Result<Formatter<'t, 'alloc>> {
     let mut formatter = Formatter::new(terminal)?;
     formatter.set_format(Format::Vt)?.set_unwrap(true)?.set_trim(false)?.set_extras(Extras::ALL)?;
     Ok(formatter)
@@ -432,7 +425,7 @@ pub(crate) fn replay_formatter<'t, 'alloc, 'cb>(
 ///
 /// 读的是活动区，不管用户把视口翻到了哪里。主屏幕上以最后一个有字的行和光标所在行中靠下
 /// 的那行为底，往上取一屏高，内容没占满一屏时会带上回滚历史里的几行；备用屏幕上就是整屏。
-pub(crate) fn detection_text(terminal: &Terminal<'_, '_>) -> Result<Option<String>> {
+pub(crate) fn detection_text(terminal: &Terminal<'_>) -> Result<Option<String>> {
     let rows = usize::from(terminal.rows()?);
     let total = terminal.total_rows()?;
     if rows == 0 || total == 0 {
@@ -467,7 +460,7 @@ pub(crate) fn detection_text(terminal: &Terminal<'_, '_>) -> Result<Option<Strin
 /// 回滚历史）里最后一个有字的行往上这么多屏幕行，活动区里还没写到的空行不算。终端软折开的行
 /// 接回一行，最上面是半截时往上补到那条逻辑行的开头，最多补一屏高。一个逻辑行一个 `\n`，
 /// 行尾空白去掉，末尾的空行去掉。
-pub(crate) fn screen_tail(terminal: &Terminal<'_, '_>, lines: Option<u32>) -> Result<String> {
+pub(crate) fn screen_tail(terminal: &Terminal<'_>, lines: Option<u32>) -> Result<String> {
     let total = terminal.total_rows()?;
     let rows = usize::from(terminal.rows()?);
     if total == 0 || lines == Some(0) {
@@ -522,7 +515,7 @@ pub(crate) enum CommandOutput {
 /// 输入行下面时那条命令还在跑，输出取到底。最早那个提示符上面还有内容、又正好要它前面那条
 /// 时，那条命令的提示符已经被挤出回滚历史，给剩下的部分并标上截断；shell 启动时打印的内容
 /// 也会这样被当成一条截断的输出。读的是活动的屏幕，全屏程序在备用屏幕上时没有标记。
-pub(crate) fn command_output(terminal: &Terminal<'_, '_>, n: u32) -> Result<CommandOutput> {
+pub(crate) fn command_output(terminal: &Terminal<'_>, n: u32) -> Result<CommandOutput> {
     let total = terminal.total_rows()?;
     let cols = terminal.cols()?;
     let point = |x: u16, y: usize| Point::Screen(point::Coordinate { x, y: u32::try_from(y).unwrap_or(u32::MAX) });
@@ -600,13 +593,11 @@ pub(crate) fn snapshot_format() -> std::result::Result<u16, SnapshotError> {
 
 /// 滚动区域的上下边距（DECSTBM，从 0 起、含两端），以及设没设左右边距（DECSLRM）。libghostty-vt
 /// 没有直接读的接口，借格式化只输出左上一格加上滚动区域解出来：区域不是整屏时它才写出这两条序列。
-pub(crate) fn scroll_margins(terminal: &Terminal<'_, '_>) -> Result<((u16, u16), bool)> {
+pub(crate) fn scroll_margins(terminal: &Terminal<'_>) -> Result<((u16, u16), bool)> {
     let corner = || terminal.grid_ref(Point::Active(point::Coordinate { x: 0, y: 0 }));
-    let selection = Selection::new(corner()?, corner()?, false);
+    let selection = Selection::new(terminal, corner()?, corner()?, false);
     let mut formatter = Formatter::new(terminal)?;
-    formatter.set_format(Format::Vt)?.set_extras(Extras::SCROLLING_REGION)?;
-    // SAFETY: 选区的两端取自同一个终端当前的屏幕。
-    unsafe { formatter.set_selection(Some(&selection)) }?;
+    formatter.set_format(Format::Vt)?.set_extras(Extras::SCROLLING_REGION)?.set_selection(Some(selection))?;
     let bytes = formatter.format_alloc(None)?;
     let mut rows = (0, terminal.rows()?.saturating_sub(1));
     let mut sides = false;
@@ -625,19 +616,14 @@ pub(crate) fn scroll_margins(terminal: &Terminal<'_, '_>) -> Result<((u16, u16),
 
 /// 整个屏幕（含回滚历史）第 `first` 到 `last` 行的纯文字，一行一项，行尾空白去掉。软换行
 /// 不接起来，和屏幕上的行一一对应；末尾的空行可能没有。
-pub(crate) fn screen_lines(terminal: &Terminal<'_, '_>, first: usize, last: usize) -> Result<Vec<String>> {
+pub(crate) fn screen_lines(terminal: &Terminal<'_>, first: usize, last: usize) -> Result<Vec<String>> {
     format_lines(terminal, first, last, false)
 }
 
 /// 整个屏幕（含回滚历史）第 `first` 到 `last` 行的纯文字，一项一个逻辑行：终端软折开的行
 /// 接回一行，行尾空白去掉；末尾的空行可能没有。`first` 落在上一行软折下来的半截上时，往上
 /// 补到那条逻辑行的开头，最多补 `extend` 行，补不到就从半截开始。
-pub(crate) fn logical_lines(
-    terminal: &Terminal<'_, '_>,
-    first: usize,
-    last: usize,
-    extend: usize,
-) -> Result<Vec<String>> {
+pub(crate) fn logical_lines(terminal: &Terminal<'_>, first: usize, last: usize, extend: usize) -> Result<Vec<String>> {
     let mut first = first;
     let floor = first.saturating_sub(extend);
     while first > floor {
@@ -650,18 +636,17 @@ pub(crate) fn logical_lines(
     format_lines(terminal, first, last, true)
 }
 
-fn format_lines(terminal: &Terminal<'_, '_>, first: usize, last: usize, unwrap: bool) -> Result<Vec<String>> {
+fn format_lines(terminal: &Terminal<'_>, first: usize, last: usize, unwrap: bool) -> Result<Vec<String>> {
     let cols = terminal.cols()?;
     let point = |x: u16, y: usize| Point::Screen(point::Coordinate { x, y: u32::try_from(y).unwrap_or(u32::MAX) });
     let selection = Selection::new(
+        terminal,
         terminal.grid_ref(point(0, first))?,
         terminal.grid_ref(point(cols.saturating_sub(1), last))?,
         false,
     );
     let mut formatter = Formatter::new(terminal)?;
-    formatter.set_format(Format::Plain)?.set_unwrap(unwrap)?.set_trim(true)?;
-    // SAFETY: 选区的两端取自同一个终端当前的屏幕。
-    unsafe { formatter.set_selection(Some(&selection)) }?;
+    formatter.set_format(Format::Plain)?.set_unwrap(unwrap)?.set_trim(true)?.set_selection(Some(selection))?;
     let bytes = formatter.format_alloc(None)?;
     let text = String::from_utf8_lossy(&bytes);
     let text = blank_kitty_placeholders(&text);

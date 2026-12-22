@@ -30,7 +30,7 @@ pub(crate) fn row_text(frame: &Frame, y: u16) -> String {
 }
 
 /// 活动区第 `y` 行的文字，行尾空白去掉。
-pub(crate) fn screen_row(terminal: &Terminal<'static, 'static>, y: u32) -> String {
+pub(crate) fn screen_row(terminal: &Terminal<'static>, y: u32) -> String {
     let top = terminal.total_rows().unwrap() - usize::from(terminal.rows().unwrap());
     vt::screen_lines(terminal, top + y as usize, top + y as usize).unwrap().remove(0)
 }
@@ -93,7 +93,7 @@ pub(crate) fn idle_session() -> Session {
     session
 }
 
-pub(crate) fn scrollback_rows(terminal: &Terminal<'static, 'static>) -> u64 {
+pub(crate) fn scrollback_rows(terminal: &Terminal<'static>) -> u64 {
     let scrollbar = terminal.scrollbar().unwrap();
     scrollbar.total - scrollbar.len
 }

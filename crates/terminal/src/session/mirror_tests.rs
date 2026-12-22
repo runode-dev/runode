@@ -30,7 +30,7 @@ use crate::{
 const COMPARED_ROWS: usize = 200;
 
 /// 一份 VT 的可比状态，按名字列出，不一样时报出是哪一项。
-fn state(terminal: &Terminal<'static, 'static>) -> Vec<(&'static str, String)> {
+fn state(terminal: &Terminal<'static>) -> Vec<(&'static str, String)> {
     let total = terminal.total_rows().unwrap();
     let first = total.saturating_sub(usize::from(terminal.rows().unwrap()) + COMPARED_ROWS);
     vec![
@@ -44,7 +44,7 @@ fn state(terminal: &Terminal<'static, 'static>) -> Vec<(&'static str, String)> {
                 terminal.cursor_y().unwrap(),
                 terminal.is_cursor_pending_wrap().unwrap(),
                 terminal.is_cursor_visible().unwrap(),
-                terminal.cursor_style().unwrap()
+                terminal.cursor_visual_style().unwrap()
             ),
         ),
         ("modes", MODES.iter().map(|&mode| u8::from(terminal.mode(mode).unwrap()).to_string()).collect()),
@@ -244,11 +244,11 @@ fn redacted_shell_reports_keep_the_terminals_in_step() {
 
 /// 1 到 `count` 号 Kitty 图片的尺寸和像素，没有的是 `None`。
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-fn images(terminal: &Terminal<'static, 'static>, count: u32) -> Vec<Option<(u32, u32, Vec<u8>)>> {
+fn images(terminal: &Terminal<'static>, count: u32) -> Vec<Option<(u32, u32, Vec<u8>)>> {
     let graphics = terminal.kitty_graphics().unwrap();
     (1..=count)
         .map(|id| {
-            let image = graphics.as_ref()?.image(id)?;
+            let image = graphics.image(id)?;
             Some((image.width().unwrap(), image.height().unwrap(), vt::image_rgba(&image)?.into_owned()))
         })
         .collect()
@@ -302,7 +302,7 @@ fn contains(haystack: &[u8], needle: &[u8]) -> bool {
 }
 
 /// VT 里没写完的序列（续接）。
-fn continuation(terminal: &Terminal<'static, 'static>) -> Vec<u8> {
+fn continuation(terminal: &Terminal<'static>) -> Vec<u8> {
     terminal.continuation_alloc(None).unwrap().map(|bytes| bytes.to_vec()).unwrap_or_default()
 }
 
@@ -359,7 +359,7 @@ fn a_screen_given_inside_a_shell_report_leaves_out_its_contents() {
             // 重放本来不带没写完的序列，停在报告开头的半截里（比如刚到 `ESC ] 6`）时靠
             // `redacted_vt_replay` 补上的那几个字节，剩下的半截才不会被当成文字。
             assert!(!replayed.take_bell(), "{context}: the replay rang the bell");
-            let text = |terminal: &Terminal<'static, 'static>| vt::screen_lines(terminal, 0, 5).unwrap();
+            let text = |terminal: &Terminal<'static>| vt::screen_lines(terminal, 0, 5).unwrap();
             assert_eq!(text(&replayed.terminal), text(host.terminal()), "{context}: replay");
             assert!(replayed.terminal.is_vt_ground().unwrap(), "{context}: replay");
         }

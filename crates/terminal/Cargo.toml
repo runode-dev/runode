@@ -10,7 +10,8 @@ publish.workspace = true
 runode-paths.workspace = true
 runode-types.workspace = true
 runode-agent.workspace = true
-libghostty-vt = { workspace = true, features = ["png"] }
+# vendored：从源码编 libghostty-vt，不找系统里装的。
+libghostty-vt = { workspace = true, features = ["png", "vendored"] }
 portable-pty.workspace = true
 anyhow.workspace = true
 memchr.workspace = true

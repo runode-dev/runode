@@ -40,7 +40,7 @@ impl Slot {
 }
 
 /// 活动区第 `y` 行连同软换行接在一起的上下几行，从哪一行到哪一行（都含）；`rows` 是活动区的行数。
-pub(crate) fn wrapped_rows(terminal: &Terminal<'_, '_>, y: u32, rows: u32) -> Result<(u32, u32)> {
+pub(crate) fn wrapped_rows(terminal: &Terminal<'_>, y: u32, rows: u32) -> Result<(u32, u32)> {
     let row = |y: u32| terminal.grid_ref(Point::Active(point::Coordinate { x: 0, y }))?.row();
     let mut top = y;
     while top > 0 && row(top)?.is_wrap_continuation()? {
@@ -57,7 +57,7 @@ pub(crate) fn wrapped_rows(terminal: &Terminal<'_, '_>, y: u32, rows: u32) -> Re
 /// 或者光标所在的这条输入里找不到 shell 集成标出的提示符时为 `None`。
 ///
 /// 读的是活动区，不管视口有没有翻到回滚历史里。
-pub fn read(terminal: &Terminal<'_, '_>) -> Result<Option<PromptInput>> {
+pub fn read(terminal: &Terminal<'_>) -> Result<Option<PromptInput>> {
     if terminal.active_screen()? == Screen::Alternate || !terminal.is_cursor_at_prompt()? {
         return Ok(None);
     }
@@ -103,7 +103,7 @@ pub fn read(terminal: &Terminal<'_, '_>) -> Result<Option<PromptInput>> {
 /// 软换行接起来，续行提示符分开的各行之间用换行连接，每行末尾的空白去掉。没读到输入，
 /// 或者往上直到活动区顶上都没找到主提示符（命令太长、开头已经滚进回滚历史）时为 `None`，
 /// 免得记下半条命令。
-pub fn submitted_command(terminal: &Terminal<'_, '_>) -> Result<Option<String>> {
+pub fn submitted_command(terminal: &Terminal<'_>) -> Result<Option<String>> {
     let cols = terminal.cols()?;
     // 从下往上读到的各行：行里用户输入的文字，以及这一行是不是上一行软换行接下来的。
     let mut lines: Vec<(String, bool)> = Vec::new();
@@ -167,9 +167,7 @@ fn slot(grid_ref: &GridRef<'_>) -> Result<Slot> {
     let len = match grid_ref.graphemes(&mut buf) {
         Ok(len) => len,
         // 组合字符多得放不下时只取基本字符。
-        Err(Error::OutOfSpace { .. }) => {
-            return Ok(Slot::Text(char::from_u32(cell.codepoint()?).unwrap_or(' ').to_string()));
-        }
+        Err(Error::OutOfSpace { .. }) => return Ok(Slot::Text(cell.codepoint()?.to_string())),
         Err(err) => return Err(err),
     };
     Ok(Slot::Text(buf[..len].iter().collect()))
@@ -178,9 +176,9 @@ fn slot(grid_ref: &GridRef<'_>) -> Result<Slot> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::cell::RefCell;
+    use libghostty_vt::effect::{OnSemanticPrompt, SemanticPrompt, SemanticPromptKind};
 
-    fn terminal(cols: u16, rows: u16) -> Terminal<'static, 'static> {
+    fn terminal(cols: u16, rows: u16) -> Terminal<'static> {
         Terminal::new(cols, rows).unwrap()
     }
 
@@ -279,19 +277,18 @@ mod tests {
     }
 
     /// 在 OSC 133;C 的回调里读刚提交的命令。
-    fn submitted(t: &mut Terminal<'static, 'static>, bytes: &[u8]) -> Vec<Option<String>> {
-        let seen = std::rc::Rc::new(RefCell::new(Vec::new()));
-        t.on_semantic_prompt({
-            let seen = seen.clone();
-            move |term, event| {
-                if let Ok(libghostty_vt::effect::SemanticPromptKind::OutputStart) = event.kind() {
-                    seen.borrow_mut().push(submitted_command(term).unwrap());
+    fn submitted(t: &mut Terminal<'static>, bytes: &[u8]) -> Vec<Option<String>> {
+        struct Seen(Vec<Option<String>>);
+        impl OnSemanticPrompt for Seen {
+            fn on_semantic_prompt<'t>(&mut self, term: &'t Terminal<'_>, event: SemanticPrompt<'t>) {
+                if let Ok(SemanticPromptKind::OutputStart) = event.kind() {
+                    self.0.push(submitted_command(term).unwrap());
                 }
             }
-        })
-        .unwrap();
+        }
+        t.register_effects(Seen(Vec::new())).unwrap().with_on_semantic_prompt().unwrap();
         t.vt_write(bytes);
-        seen.take()
+        std::mem::take(&mut t.effect_handler_mut::<Seen>().unwrap().0)
     }
 
     #[test]
