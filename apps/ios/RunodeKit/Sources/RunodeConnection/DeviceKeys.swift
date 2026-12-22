@@ -138,17 +138,9 @@ public struct KeychainDeviceKeyStore: DeviceKeyStore {
         self.service = service
     }
 
-    private func query(for machine: UUID) -> [String: Any] {
-        [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: machine.uuidString,
-        ]
-    }
-
     public func save(_ key: StoredDeviceKey, for machine: UUID) throws {
         let data = try JSONEncoder().encode(key)
-        var add = query(for: machine)
+        var add = keychainQuery(service: service, machine: machine)
         add[kSecValueData as String] = data
         add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         var status = SecItemAdd(add as CFDictionary, nil)
@@ -157,32 +149,43 @@ public struct KeychainDeviceKeyStore: DeviceKeyStore {
                 kSecValueData as String: data,
                 kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
             ]
-            status = SecItemUpdate(query(for: machine) as CFDictionary, update as CFDictionary)
+            status = SecItemUpdate(
+                keychainQuery(service: service, machine: machine) as CFDictionary, update as CFDictionary)
         }
-        guard status == errSecSuccess else { throw LinkFailure.keychain(Self.describe(status)) }
+        guard status == errSecSuccess else { throw LinkFailure.keychain(keychainDescription(status)) }
     }
 
     public func key(for machine: UUID) throws -> StoredDeviceKey? {
-        var lookup = query(for: machine)
+        var lookup = keychainQuery(service: service, machine: machine)
         lookup[kSecReturnData as String] = true
         lookup[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: CFTypeRef?
         let status = SecItemCopyMatching(lookup as CFDictionary, &result)
         if status == errSecItemNotFound { return nil }
         guard status == errSecSuccess, let data = result as? Data else {
-            throw LinkFailure.keychain(Self.describe(status))
+            throw LinkFailure.keychain(keychainDescription(status))
         }
         return try JSONDecoder().decode(StoredDeviceKey.self, from: data)
     }
 
     public func deleteKey(for machine: UUID) throws {
-        let status = SecItemDelete(query(for: machine) as CFDictionary)
+        let status = SecItemDelete(keychainQuery(service: service, machine: machine) as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else {
-            throw LinkFailure.keychain(Self.describe(status))
+            throw LinkFailure.keychain(keychainDescription(status))
         }
     }
+}
 
-    private static func describe(_ status: OSStatus) -> String {
-        (SecCopyErrorMessageString(status, nil) as String?) ?? "OSStatus \(status)"
-    }
+/// `service` 下 `machine` 的那个通用密码项：`account` 是这台电脑记录的编号。
+func keychainQuery(service: String, machine: UUID) -> [String: Any] {
+    [
+        kSecClass as String: kSecClassGenericPassword,
+        kSecAttrService as String: service,
+        kSecAttrAccount as String: machine.uuidString,
+    ]
+}
+
+/// 系统对 `status` 的说明，没有时给出数字。
+func keychainDescription(_ status: OSStatus) -> String {
+    (SecCopyErrorMessageString(status, nil) as String?) ?? "OSStatus \(status)"
 }

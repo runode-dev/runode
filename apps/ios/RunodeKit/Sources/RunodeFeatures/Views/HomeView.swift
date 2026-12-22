@@ -299,12 +299,10 @@
                     ? String(localized: "在哪里新开终端？") : String(localized: "在哪台电脑上新开终端？")
                 Section(title) {
                     ForEach(targets) { target in
-                        if target.list.agents.isEmpty {
-                            Button(target.title) { spawn(at: target) }
-                        } else {
-                            Menu(target.title) {
-                                SpawnKindItems(agents: target.list.agents) { agent in spawn(at: target, agent: agent) }
-                            }
+                        SpawnControl(agents: target.list.agents) { agent in
+                            spawn(at: target, agent: agent)
+                        } label: {
+                            Text(target.title)
                         }
                     }
                 }

@@ -1,6 +1,7 @@
 #if os(iOS)
     import RunodeConnection
     import RunodeSpeech
+    import RunodeTerminal
     import SwiftUI
 
     /// 设置页：外观、终端、语音输入、通知、配对过的电脑、报给电脑的设备名，以及版本和开源许可。开关、选择器要系统的
@@ -37,15 +38,7 @@
                 }
             }
             // 设置页盖着首页，首页的提示弹不出来：电脑改名、删除出的错在这里说。
-            .alert(
-                "出错了",
-                isPresented: Binding(
-                    get: { machines.errorMessage != nil }, set: { if !$0 { machines.errorMessage = nil } })
-            ) {
-                Button("好") {}
-            } message: {
-                Text(machines.errorMessage ?? "")
-            }
+            .errorAlert($machines.errorMessage)
         }
 
         // MARK: 外观
@@ -117,13 +110,13 @@
                 get: { settings.preferences.fontSize == nil },
                 set: { follows in
                     // 关掉跟随时从系统现在给的字号开始调。
-                    settings.setFontSize(follows ? nil : Double(TerminalViewFontDefaults.systemBase))
+                    settings.setFontSize(follows ? nil : Double(TerminalView.defaultFontSize))
                 })
         }
 
         private var fontSize: Binding<Double> {
             Binding(
-                get: { settings.preferences.fontSize ?? Double(TerminalViewFontDefaults.systemBase) },
+                get: { settings.preferences.fontSize ?? Double(TerminalView.defaultFontSize) },
                 set: { settings.setFontSize($0) })
         }
 
@@ -222,14 +215,6 @@
             let short = info?["CFBundleShortVersionString"] as? String ?? "—"
             guard let build = info?["CFBundleVersion"] as? String else { return short }
             return "\(short)（\(build)）"
-        }
-    }
-
-    /// 设置里关掉「字号跟随系统」时的起点：按现在的动态字体算的终端默认字号。
-    @MainActor
-    private enum TerminalViewFontDefaults {
-        static var systemBase: CGFloat {
-            UIFontMetrics(forTextStyle: .body).scaledValue(for: 13).rounded()
         }
     }
 

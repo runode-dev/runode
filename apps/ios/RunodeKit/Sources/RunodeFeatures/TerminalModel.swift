@@ -287,7 +287,7 @@ public final class TerminalModel {
     public func updateFitSize(_ size: GridSize) {
         fitSize = size
         guard fitsPhone else { return }
-        if passiveFit { rememberFit() } else { requestFit() }
+        requestFit(focus: !passiveFit)
     }
 
     /// 用户在导航栏上选尺寸方式。
@@ -348,12 +348,13 @@ public final class TerminalModel {
         }
     }
 
-    /// 要按手机屏幕的尺寸：先告诉宿主想要的尺寸，再算一次交互，轮到这部手机决定。
-    private func requestFit() {
+    /// 要按手机屏幕的尺寸：先告诉宿主想要的尺寸，再算一次交互，轮到这部手机决定。重新连上后仍要适配手机时 `focus`
+    /// 为假：只让宿主记下尺寸，不算交互，不从正在用的电脑那里抢。
+    private func requestFit(focus: Bool = true) {
         guard let fitSize, channel != nil, !awaitingAttach, fitSize != requestedFit else { return }
         requestedFit = fitSize
         link.send(.resize(id: sessionId, size: fitSize))
-        link.send(.focus(id: sessionId, focused: true))
+        if focus { link.send(.focus(id: sessionId, focused: true)) }
     }
 
     /// 不再决定尺寸：断开后不带尺寸重新连上，宿主忘掉这条连接请求过的尺寸，尺寸交还给电脑上最近用过
@@ -362,13 +363,6 @@ public final class TerminalModel {
         guard generation != nil, requestedFit != nil || channel != nil else { return }
         link.send(.detach(id: sessionId))
         attach()
-    }
-
-    /// 重新连上后仍要适配手机：只让宿主记下手机想要的尺寸，不算交互，不从正在用的电脑那里抢。
-    private func rememberFit() {
-        guard let fitSize, channel != nil, !awaitingAttach, fitSize != requestedFit else { return }
-        requestedFit = fitSize
-        link.send(.resize(id: sessionId, size: fitSize))
     }
 
     // MARK: 事件
@@ -474,12 +468,8 @@ public final class TerminalModel {
             display?.terminalDidReset(terminal, settings: settings)
             // 适配手机，但 `Attach` 时还不知道视图多大（或者重新连上时没带）：现在补上。
             if fitsPhone, requestedFit == nil {
-                if rejoin == .reconnect {
-                    passiveFit = true
-                    rememberFit()
-                } else {
-                    requestFit()
-                }
+                if rejoin == .reconnect { passiveFit = true }
+                requestFit(focus: rejoin != .reconnect)
             }
         case .snapshotEnd:
             guard !awaitingAttach, channel != nil else { return }

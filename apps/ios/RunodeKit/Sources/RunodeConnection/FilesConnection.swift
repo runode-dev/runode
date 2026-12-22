@@ -17,37 +17,23 @@ public final class FilesConnection: Sendable {
     /// 连上 `machine` 的文件服务。
     public static func open(
         machine: MachineRecord, keyStore: any DeviceKeyStore, discovery: any HostDiscovery,
-        open: @escaping TransportOpener = { target, fingerprint in
-            try await TLSChannel.open(to: target, fingerprint: fingerprint)
-        },
-        tunnel: @escaping TunnelOpener = { node, fingerprint, secret in
-            try await IrohDialer.shared.open(node: node, fingerprint: fingerprint, secret: secret)
-        }
+        open: @escaping TransportOpener = TLSChannel.opener,
+        tunnel: @escaping TunnelOpener = IrohDialer.open(node:fingerprint:secret:)
     ) async throws -> FilesConnection {
-        let deviceId = machine.deviceId
-        return try await dial(
+        try await dialService(
             machine, keyStore: keyStore, discovery: discovery, open: open, tunnel: tunnel,
-            handshake: { transport, key in try await handshake(over: transport, deviceId: deviceId, key: key) },
+            hello: FilesClientMsg.filesHello(version: filesVersion),
+            accept: { (transport, decoder, reply: FilesHostMsg) in
+                switch reply {
+                case .ready:
+                    return FilesConnection(transport: transport, decoder: decoder)
+                case .incompatible(let version):
+                    throw LinkFailure.incompatible(String(localized: "电脑管理文件的方式是第 \(version) 版，和这个 app 不一样"))
+                default:
+                    throw LinkFailure.protocolViolation(String(localized: "电脑没有先报能不能管理文件"))
+                }
+            },
             close: { $0.close() })
-    }
-
-    private static func handshake(
-        over transport: any FrameTransport, deviceId: String, key: StoredDeviceKey
-    ) async throws -> FilesConnection {
-        let outcome = try await GateClient.run(over: transport, credential: .auth(deviceId: deviceId, key: key))
-        transport.send(try Frame.control(FilesClientMsg.filesHello(version: filesVersion)).encoded())
-        let decoder = try await withTimeout(GateClient.timeout, onTimeout: { transport.close() }) {
-            var reader = FrameReader(transport: transport, decoder: outcome.decoder)
-            switch try JSONDecoder().decode(FilesHostMsg.self, from: try await reader.nextControl()) {
-            case .ready:
-                return reader.decoder
-            case .incompatible(let version):
-                throw LinkFailure.incompatible(String(localized: "电脑管理文件的方式是第 \(version) 版，和这个 app 不一样"))
-            default:
-                throw LinkFailure.protocolViolation(String(localized: "电脑没有先报能不能管理文件"))
-            }
-        }
-        return FilesConnection(transport: transport, decoder: decoder)
     }
 
     /// 一帧最多带这么多字节，不超过 `maxFilesFrame`。

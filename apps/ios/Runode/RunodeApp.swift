@@ -69,23 +69,22 @@ enum AppComposition {
             themes: DefaultsStore("theme"))
         dependencies.notifications = notifications
         // 按存着的最新记录连：终端的连接每次连上都会记下电脑报的跨网络地址，打开页面时拿到的记录可能还没有。
+        let latest: @Sendable (MachineRecord) async -> MachineRecord = { machine in
+            await store.all().first { $0.id == machine.id } ?? machine
+        }
         dependencies.openScreen = { machine in
-            let latest = await store.all().first { $0.id == machine.id } ?? machine
-            return try await ScreenConnection.open(machine: latest, keyStore: keyStore, discovery: discovery)
+            try await ScreenConnection.open(machine: await latest(machine), keyStore: keyStore, discovery: discovery)
         }
         dependencies.unlockPasswords = KeychainUnlockPasswords()
         dependencies.openSpeech = { machine in
-            let latest = await store.all().first { $0.id == machine.id } ?? machine
-            return try await SpeechConnection.open(machine: latest, keyStore: keyStore, discovery: discovery)
+            try await SpeechConnection.open(machine: await latest(machine), keyStore: keyStore, discovery: discovery)
         }
         dependencies.speechModels = URL.applicationSupportDirectory.appending(path: "speech-models")
         dependencies.openMedia = { machine in
-            let latest = await store.all().first { $0.id == machine.id } ?? machine
-            return try await MediaConnection.open(machine: latest, keyStore: keyStore, discovery: discovery)
+            try await MediaConnection.open(machine: await latest(machine), keyStore: keyStore, discovery: discovery)
         }
         dependencies.openFiles = { machine in
-            let latest = await store.all().first { $0.id == machine.id } ?? machine
-            return try await FilesConnection.open(machine: latest, keyStore: keyStore, discovery: discovery)
+            try await FilesConnection.open(machine: await latest(machine), keyStore: keyStore, discovery: discovery)
         }
         dependencies.beginBackgroundTask = { name in
             let task = BackgroundTask(name: name)

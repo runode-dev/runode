@@ -61,7 +61,7 @@ public enum SessionStatus: Hashable, Sendable {
             }
         }
         if !session.meta.foregroundIsShell, let foreground = session.meta.foreground, !foreground.isEmpty {
-            return .running(Presentation.programLabel(foreground))
+            return .running(SessionMeta.programLabel(foreground))
         }
         return .shell
     }

@@ -28,12 +28,8 @@ public struct RemotePairing: Pairing {
 
     public init(
         keyStore: any DeviceKeyStore, discovery: any HostDiscovery,
-        open: @escaping TransportOpener = { target, fingerprint in
-            try await TLSChannel.open(to: target, fingerprint: fingerprint)
-        },
-        tunnel: @escaping TunnelOpener = { node, fingerprint, secret in
-            try await IrohDialer.shared.open(node: node, fingerprint: fingerprint, secret: secret)
-        },
+        open: @escaping TransportOpener = TLSChannel.opener,
+        tunnel: @escaping TunnelOpener = IrohDialer.open(node:fingerprint:secret:),
         closeTunnel: @escaping TunnelCloser = IrohDialer.forget(secret:),
         generateKey: @escaping @Sendable () throws -> StoredDeviceKey = { try StoredDeviceKey.generate() }
     ) {

@@ -127,16 +127,10 @@
                     } description: {
                         Text("新开一个终端，在手机上就能用。")
                     } actions: {
-                        Group {
-                            if model.agents.isEmpty {
-                                Button("新开终端") { Task { await model.spawn() } }
-                            } else {
-                                Menu("新开终端") {
-                                    SpawnKindItems(agents: model.agents) { agent in
-                                        Task { await model.spawn(agent: agent) }
-                                    }
-                                }
-                            }
+                        SpawnControl(agents: model.agents) { agent in
+                            Task { await model.spawn(agent: agent) }
+                        } label: {
+                            Text("新开终端")
                         }
                         .prominentButtonStyle()
                         .controlSize(.large)
@@ -160,7 +154,7 @@
                             .disabled(!model.linkState.isConnected)
                     }
                 }
-                NewMenuItem {
+                ToolbarItem(placement: .primaryAction) {
                     Menu {
                         Section {
                             spawnItem(agent: nil) {
@@ -181,6 +175,7 @@
                     .modifier(ProminentToolbarButton())
                     .disabled(!model.linkState.isConnected || model.isSpawning)
                 }
+                .withoutSharedBackground()
             }
             .sheet(
                 isPresented: Binding(
@@ -221,13 +216,7 @@
                 }
                 .disabled(renameText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
-            .alert(
-                "出错了", isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })
-            ) {
-                Button("好") {}
-            } message: {
-                Text(model.errorMessage ?? "")
-            }
+            .errorAlert($model.errorMessage)
         }
 
         /// 一个会话一张卡片，样子按 `SessionStatus` 分。等你回答的卡片只有头部能点开终端，下面的按键是快速
@@ -487,7 +476,7 @@
     }
 
     /// 新建菜单在工具栏上的按钮样式；iOS 26 上圆由 `NewMenuLabel` 画，所在的工具栏项要去掉系统的玻璃底
-    /// （`NewMenuItem`）。
+    /// （`withoutSharedBackground`）。
     private struct ProminentToolbarButton: ViewModifier {
         @Environment(\.isEnabled) private var isEnabled
         @Environment(\.themeColors) private var colors
@@ -502,23 +491,6 @@
                     .buttonBorderShape(.circle)
                     .foregroundStyle(isEnabled ? AnyShapeStyle(colors.page) : AnyShapeStyle(.secondary))
             }
-        }
-    }
-
-    /// 放新建菜单的工具栏项。
-    private struct NewMenuItem<Content: View>: ToolbarContent {
-        @ViewBuilder let content: () -> Content
-
-        var body: some ToolbarContent {
-            if #available(iOS 26, *) {
-                item.sharedBackgroundVisibility(.hidden)
-            } else {
-                item
-            }
-        }
-
-        private var item: some ToolbarContent {
-            ToolbarItem(placement: .primaryAction) { content() }
         }
     }
 
@@ -558,16 +530,11 @@
                             .fixedSize()
                     }
                     if canSpawn {
-                        Group {
-                            if agents.isEmpty {
-                                Button { onSpawn(nil) } label: { spawnLabel }
-                            } else {
-                                Menu {
-                                    SpawnKindItems(agents: agents, action: onSpawn)
-                                } label: {
-                                    spawnLabel
-                                }
-                            }
+                        SpawnControl(agents: agents, action: onSpawn) {
+                            Label("在这里新开终端", systemImage: "plus")
+                                .labelStyle(.iconOnly)
+                                .frame(minWidth: 44, minHeight: 32, alignment: .trailing)
+                                .contentShape(Rectangle())
                         }
                         .font(.body.weight(.semibold))
                         .foregroundStyle(.secondary)
@@ -591,26 +558,15 @@
             .contextMenu {
                 if case .workspace = section.id {
                     if canSpawn {
-                        if agents.isEmpty {
-                            Button("在这里新开终端", systemImage: "plus") { onSpawn(nil) }.disabled(isSpawning)
-                        } else {
-                            Menu("在这里新开终端", systemImage: "plus") {
-                                SpawnKindItems(agents: agents, action: onSpawn)
-                            }
-                            .disabled(isSpawning)
+                        SpawnControl(agents: agents, action: onSpawn) {
+                            Label("在这里新开终端", systemImage: "plus")
                         }
+                        .disabled(isSpawning)
                     }
                     Button("改名", systemImage: "pencil", action: onRename)
                 }
             }
             .plainListRow()
-        }
-
-        private var spawnLabel: some View {
-            Label("在这里新开终端", systemImage: "plus")
-                .labelStyle(.iconOnly)
-                .frame(minWidth: 44, minHeight: 32, alignment: .trailing)
-                .contentShape(Rectangle())
         }
     }
 

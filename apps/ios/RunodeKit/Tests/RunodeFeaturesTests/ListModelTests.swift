@@ -1136,10 +1136,10 @@ actor UnwritableMachineStore: MachineStore {
     }
 
     @Test func programLabelsDropTheExeSuffix() {
-        #expect(Presentation.programLabel("powershell.exe") == "powershell")
-        #expect(Presentation.programLabel("Code.EXE") == "Code")
-        #expect(Presentation.programLabel("zsh") == "zsh")
-        #expect(Presentation.programLabel(".exe") == ".exe")
+        #expect(SessionMeta.programLabel("powershell.exe") == "powershell")
+        #expect(SessionMeta.programLabel("Code.EXE") == "Code")
+        #expect(SessionMeta.programLabel("zsh") == "zsh")
+        #expect(SessionMeta.programLabel(".exe") == ".exe")
     }
 
     @Test func pairingListsTwoAddressesIPv4First() {

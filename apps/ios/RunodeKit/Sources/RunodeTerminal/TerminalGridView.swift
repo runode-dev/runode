@@ -264,15 +264,14 @@
                 if cell.underline != .none {
                     context.setFillColor(ink)
                     let y = baseline + max(1, font.size * 0.12)
-                    context.fill(CGRect(x: x, y: y, width: width, height: max(1, font.size / 14)))
+                    context.fill(CGRect(x: x, y: y, width: width, height: font.thickness))
                     if cell.underline == .double {
-                        context.fill(CGRect(x: x, y: y + 2, width: width, height: max(1, font.size / 14)))
+                        context.fill(CGRect(x: x, y: y + 2, width: width, height: font.thickness))
                     }
                 }
                 if cell.attributes.contains(.strikethrough) {
                     context.setFillColor(ink)
-                    context.fill(
-                        CGRect(x: x, y: top + font.cellHeight / 2, width: width, height: max(1, font.size / 14)))
+                    context.fill(CGRect(x: x, y: top + font.cellHeight / 2, width: width, height: font.thickness))
                 }
             }
         }
@@ -476,13 +475,9 @@
             let column = cursor.onWideTail ? max(cursor.column - 1, 0) : cursor.column
             let cell = cellAt(row: cursor.row, column: column) ?? .blank
             let (cellForeground, cellBackground) = colors(of: cell)
-            let cursorColor: Rgb =
-                switch settings.cursorColor {
-                case .rgb(let rgb): rgb
-                case .cellForeground: cellForeground
-                case .cellBackground: cellBackground
-                case nil: screen.cursorColor ?? screen.foreground
-                }
+            let cursorColor =
+                settings.cursorColor?.resolved(foreground: cellForeground, background: cellBackground)
+                ?? screen.cursorColor ?? screen.foreground
             let shape: CursorShape = hasKeyboardFocus ? cursor.shape : .blockHollow
             context.setFillColor(color(cursorColor))
             context.setStrokeColor(color(cursorColor))
@@ -491,12 +486,9 @@
                 context.fill(rect)
                 // 隐藏的字（SGR 8）光标压在上面也不露出来。
                 guard hasText(cell) else { return }
-                let textColor: Rgb =
-                    switch settings.cursorText {
-                    case .rgb(let rgb): rgb
-                    case .cellForeground: cellForeground
-                    case .cellBackground, nil: cellBackground
-                    }
+                let textColor =
+                    settings.cursorText?.resolved(foreground: cellForeground, background: cellBackground)
+                    ?? cellBackground
                 let textInk = color(textColor)
                 if drawPowerline(cell.text, in: rect, color: textInk, context: context) { return }
                 let ctFont = font.font(bold: cell.attributes.contains(.bold), italic: cell.attributes.contains(.italic))

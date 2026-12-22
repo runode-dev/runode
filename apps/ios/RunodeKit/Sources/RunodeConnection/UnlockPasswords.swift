@@ -36,18 +36,10 @@ public struct KeychainUnlockPasswords: UnlockPasswordStore {
         self.service = service
     }
 
-    private func query(for machine: UUID) -> [String: Any] {
-        [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: machine.uuidString,
-        ]
-    }
-
     public func hasPassword(for machine: UUID) -> Bool {
         let context = LAContext()
         context.interactionNotAllowed = true
-        var lookup = query(for: machine)
+        var lookup = keychainQuery(service: service, machine: machine)
         lookup[kSecUseAuthenticationContext as String] = context
         let status = SecItemCopyMatching(lookup as CFDictionary, nil)
         // 要验证身份才读得出来的项不让交互时报 `errSecInteractionNotAllowed`，说明它在。
@@ -55,12 +47,12 @@ public struct KeychainUnlockPasswords: UnlockPasswordStore {
     }
 
     public func password(for machine: UUID, reason: String) async throws -> String? {
-        let lookup = query(for: machine)
+        let service = service
         // 读的时候系统弹 Face ID，会卡住线程，放到别的线程上。
         return try await Task.detached {
             let context = LAContext()
             context.localizedReason = reason
-            var request = lookup
+            var request = keychainQuery(service: service, machine: machine)
             request[kSecReturnData as String] = true
             request[kSecMatchLimit as String] = kSecMatchLimitOne
             request[kSecUseAuthenticationContext as String] = context
@@ -68,7 +60,7 @@ public struct KeychainUnlockPasswords: UnlockPasswordStore {
             let status = SecItemCopyMatching(request as CFDictionary, &result)
             if status == errSecItemNotFound { return nil }
             guard status == errSecSuccess, let data = result as? Data else {
-                throw LinkFailure.keychain(Self.describe(status))
+                throw LinkFailure.keychain(keychainDescription(status))
             }
             return String(decoding: data, as: UTF8.self)
         }.value
@@ -82,18 +74,14 @@ public struct KeychainUnlockPasswords: UnlockPasswordStore {
                 nil, kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly, .userPresence, &error)
         else { throw LinkFailure.keychain(String(describing: error?.takeRetainedValue())) }
         deletePassword(for: machine)
-        var add = query(for: machine)
+        var add = keychainQuery(service: service, machine: machine)
         add[kSecValueData as String] = Data(password.utf8)
         add[kSecAttrAccessControl as String] = access
         let status = SecItemAdd(add as CFDictionary, nil)
-        guard status == errSecSuccess else { throw LinkFailure.keychain(Self.describe(status)) }
+        guard status == errSecSuccess else { throw LinkFailure.keychain(keychainDescription(status)) }
     }
 
     public func deletePassword(for machine: UUID) {
-        SecItemDelete(query(for: machine) as CFDictionary)
-    }
-
-    private static func describe(_ status: OSStatus) -> String {
-        (SecCopyErrorMessageString(status, nil) as String?) ?? "OSStatus \(status)"
+        SecItemDelete(keychainQuery(service: service, machine: machine) as CFDictionary)
     }
 }

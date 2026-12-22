@@ -79,12 +79,8 @@ public actor HostConnection: HostLink {
     public init(
         machine: MachineRecord, keyStore: any DeviceKeyStore, machines: any MachineStore,
         discovery: any HostDiscovery, identity: ClientIdentity, policy: ReconnectPolicy = ReconnectPolicy(),
-        open: @escaping TransportOpener = { target, fingerprint in
-            try await TLSChannel.open(to: target, fingerprint: fingerprint)
-        },
-        tunnel: @escaping TunnelOpener = { node, fingerprint, secret in
-            try await IrohDialer.shared.open(node: node, fingerprint: fingerprint, secret: secret)
-        },
+        open: @escaping TransportOpener = TLSChannel.opener,
+        tunnel: @escaping TunnelOpener = IrohDialer.open(node:fingerprint:secret:),
         networkChange: @escaping @Sendable () async -> Void = awaitNetworkChange
     ) {
         self.machine = machine

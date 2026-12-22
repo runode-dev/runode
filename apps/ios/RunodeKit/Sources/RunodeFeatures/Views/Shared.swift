@@ -20,8 +20,6 @@
         var card: Color
         /// 卡片里的小块（按键、输入框、图标底），相当于 `tertiarySystemFill`。
         var fill: Color
-        /// 屏幕预览的底，相当于 `secondarySystemFill`。
-        var secondaryFill: Color
         /// 按下时盖在卡片上的一层，相当于 `systemFill`。
         var pressed: Color
         /// 卡片里凸起的一块（按键、选项、标签）。
@@ -44,9 +42,9 @@
 
         static let system = ThemeColors(
             page: Color(.systemGroupedBackground), card: Color(.secondarySystemGroupedBackground),
-            fill: Color(.tertiarySystemFill), secondaryFill: Color(.secondarySystemFill), pressed: Color(.systemFill),
-            raised: Color(.tertiarySystemFill), well: Color(.systemBackground), hairline: Color(.separator),
-            strongHairline: Color(.opaqueSeparator), stackEdge: Color(.tertiarySystemGroupedBackground),
+            fill: Color(.tertiarySystemFill), pressed: Color(.systemFill), raised: Color(.tertiarySystemFill),
+            well: Color(.systemBackground), hairline: Color(.separator), strongHairline: Color(.opaqueSeparator),
+            stackEdge: Color(.tertiarySystemGroupedBackground),
             waiting: status(\.waiting), waitingFill: status(\.waitingFill), onWaitingFill: status(\.onWaitingFill),
             working: status(\.working), success: status(\.success), failure: status(\.failure))
 
@@ -65,7 +63,6 @@
             page = Color(theme.page)
             card = Color(theme.card)
             fill = foreground.opacity(0.10)
-            secondaryFill = foreground.opacity(0.14)
             pressed = foreground.opacity(0.18)
             raised = Color(theme.raised)
             well = Color(theme.well)
@@ -79,12 +76,6 @@
             working = Color(status.working)
             success = Color(status.success)
             failure = Color(status.failure)
-        }
-    }
-
-    extension UIColor {
-        convenience init(_ rgb: Rgb) {
-            self.init(red: CGFloat(rgb.r) / 255, green: CGFloat(rgb.g) / 255, blue: CGFloat(rgb.b) / 255, alpha: 1)
         }
     }
 
@@ -113,6 +104,19 @@
         /// `borderedProminent` 字固定是白的，强调色是主题的前景色，深色主题下就成了白底白字。
         func prominentButtonStyle() -> some View {
             modifier(ProminentButton())
+        }
+
+        /// `message` 非空时弹出错框，点「好」清空。
+        func errorAlert(_ message: Binding<String?>, title: LocalizedStringKey = "出错了") -> some View {
+            alert(
+                title,
+                isPresented: Binding(
+                    get: { message.wrappedValue != nil }, set: { if !$0 { message.wrappedValue = nil } })
+            ) {
+                Button("好") {}
+            } message: {
+                Text(message.wrappedValue ?? "")
+            }
         }
     }
 
@@ -380,20 +384,6 @@
         }
     }
 
-    /// `cardList` 里一组卡片下面的说明小字。
-    struct ListSectionFooter: View {
-        let text: String
-
-        var body: some View {
-            Text(text)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 4)
-                .padding(.bottom, 8)
-                .plainListRow()
-        }
-    }
-
     extension View {
         /// 标题放在导航栏左边（下面可以再带一行小字，前面可以带应用的标志），不随内容滚动变大变小，
         /// 也不居中。`navigationTitle` 照样设上，下一页的返回按钮用得到，只是不显示在导航栏中间。
@@ -453,15 +443,6 @@
         let maxWidth: CGFloat
 
         var body: some ToolbarContent {
-            // iOS 26 起导航栏上的按钮都有一块玻璃底，标题不要。
-            if #available(iOS 26, *) {
-                item.sharedBackgroundVisibility(.hidden)
-            } else {
-                item
-            }
-        }
-
-        private var item: some ToolbarContent {
             ToolbarItem(placement: .topBarLeading) {
                 HStack(spacing: 8) {
                     if showsMark {
@@ -486,6 +467,18 @@
                 .fixedSize()
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isHeader)
+            }
+            .withoutSharedBackground()
+        }
+    }
+
+    extension ToolbarContent {
+        /// iOS 26 起导航栏上的项都有一块玻璃底，标题和自己画底的按钮不要。
+        @ToolbarContentBuilder func withoutSharedBackground() -> some ToolbarContent {
+            if #available(iOS 26, *) {
+                sharedBackgroundVisibility(.hidden)
+            } else {
+                self
             }
         }
     }
@@ -795,6 +788,25 @@
                     action(agent)
                 } label: {
                     AgentMenuLabel(title: agent.label, kind: agent.kind)
+                }
+            }
+        }
+    }
+
+    /// 新开终端的按钮：电脑上装着 agent 时是 `SpawnKindItems` 的菜单，没装时按下就开普通终端。
+    struct SpawnControl<Content: View>: View {
+        let agents: [InstalledAgent]
+        let action: (InstalledAgent?) -> Void
+        @ViewBuilder let label: () -> Content
+
+        var body: some View {
+            if agents.isEmpty {
+                Button { action(nil) } label: { label() }
+            } else {
+                Menu {
+                    SpawnKindItems(agents: agents, action: action)
+                } label: {
+                    label()
                 }
             }
         }

@@ -127,7 +127,7 @@
                 .toolbarBackground(.visible, for: .navigationBar)
                 .toolbarColorScheme(chromeScheme, for: .navigationBar)
                 .toolbar {
-                    TitleItem { titleView }
+                    ToolbarItem(placement: .principal) { titleView }.withoutSharedBackground()
                     ToolbarItem(placement: .primaryAction) { moreMenu }
                 }
                 // 之后电脑在布局变了时推 `LayoutChanged`，列表收到就重新要。
@@ -169,15 +169,8 @@
                 } message: {
                     Text(dictation?.errorMessage ?? "")
                 }
-                .alert(
-                    "发送失败",
-                    isPresented: Binding(
-                        get: { mediaSend?.errorMessage != nil }, set: { if !$0 { mediaSend?.errorMessage = nil } })
-                ) {
-                    Button("好") {}
-                } message: {
-                    Text(mediaSend?.errorMessage ?? "")
-                }
+                .errorAlert(
+                    Binding(get: { mediaSend?.errorMessage }, set: { mediaSend?.errorMessage = $0 }), title: "发送失败")
                 .environment(\.themeColors, chrome)
         }
 
@@ -240,7 +233,7 @@
         @ViewBuilder
         private var dictationBadge: some View {
             if let phase = dictation?.phase, phase != .idle {
-                HStack(spacing: 6) {
+                badge {
                     if phase == .recording {
                         Circle().fill(.red).frame(width: 8, height: 8)
                     } else {
@@ -249,14 +242,6 @@
                     Text(phase == .recording ? "正在听…" : "正在识别…")
                         .font(.footnote)
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(.regularMaterial, in: .capsule)
-                .environment(\.colorScheme, scheme)
-                .padding(.bottom, 8)
-                .allowsHitTesting(false)
-                .accessibilityElement(children: .combine)
-                .transition(.opacity)
             }
         }
 
@@ -264,12 +249,18 @@
         @ViewBuilder
         private var mediaBadge: some View {
             if let text = mediaProgressText {
-                HStack(spacing: 6) {
+                badge {
                     ProgressView().controlSize(.mini)
                     Text(text)
                         .font(.footnote)
                         .monospacedDigit()
                 }
+            }
+        }
+
+        /// 终端底部正中的提示用的胶囊。
+        private func badge(@ViewBuilder _ content: () -> some View) -> some View {
+            HStack(spacing: 6) { content() }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
                 .background(.regularMaterial, in: .capsule)
@@ -278,7 +269,6 @@
                 .allowsHitTesting(false)
                 .accessibilityElement(children: .combine)
                 .transition(.opacity)
-            }
         }
 
         private var mediaProgressText: String? {
@@ -392,30 +382,31 @@
         @ViewBuilder
         private var banner: some View {
             if let message = bannerMessage {
-                TimelineView(.periodic(from: .now, by: 1)) { context in
-                    HStack(spacing: 10) {
-                        Image(systemName: bannerSymbol)
-                            .foregroundStyle(bannerTint)
-                        Text(message(context.date))
+                HStack(spacing: 10) {
+                    Image(systemName: isDisconnected ? "wifi.exclamationmark" : "arrow.triangle.2.circlepath")
+                        .foregroundStyle(isDisconnected ? Color.orange : Color.secondary)
+                    // 只放文字：开始、停止走秒时里面的东西会重建，正按着的重试按钮就丢了。
+                    LinkClock(state: model.linkState) { now in
+                        Text(message(now))
                             .font(.subheadline)
                             .fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 8)
-                        if canRetry {
-                            Button("重试") { model.reconnect() }
-                                .buttonStyle(.bordered)
-                                .frame(minHeight: 44)
-                        }
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 6)
-                    .frame(minHeight: 44)
-                    .background(.regularMaterial, in: .card)
-                    .tint(Color(model.foreground))
-                    .environment(\.colorScheme, scheme)
-                    .padding(.horizontal, 12)
-                    .padding(.top, 8)
-                    .accessibilityElement(children: .contain)
+                    Spacer(minLength: 8)
+                    if isDisconnected {
+                        Button("重试") { model.reconnect() }
+                            .buttonStyle(.bordered)
+                            .frame(minHeight: 44)
+                    }
                 }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 6)
+                .frame(minHeight: 44)
+                .background(.regularMaterial, in: .card)
+                .tint(Color(model.foreground))
+                .environment(\.colorScheme, scheme)
+                .padding(.horizontal, 12)
+                .padding(.top, 8)
+                .accessibilityElement(children: .contain)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height + 8 } action: { bannerHeight = $0 }
                 .transition(.opacity)
             }
@@ -472,22 +463,9 @@
             }
         }
 
-        private var canRetry: Bool {
+        private var isDisconnected: Bool {
             if case .disconnected = model.phase { return true }
             return false
-        }
-
-        private var bannerSymbol: String {
-            switch model.phase {
-            case .disconnected: "wifi.exclamationmark"
-            case .connecting: "arrow.triangle.2.circlepath"
-            default: "info.circle"
-            }
-        }
-
-        private var bannerTint: Color {
-            if case .disconnected = model.phase { return .orange }
-            return .secondary
         }
 
         /// 底部的回答行和按键栏；两样都没有时整条不占地方。
@@ -804,24 +782,6 @@
                 key: UIColor(theme.card), border: UIColor(theme.hairline), label: UIColor(theme.foreground),
                 selectedKey: UIColor(theme.foreground), selectedLabel: UIColor(theme.page),
                 background: UIColor(theme.page))
-        }
-    }
-
-    /// 导航栏正中的标题。
-    private struct TitleItem<Content: View>: ToolbarContent {
-        @ViewBuilder let content: () -> Content
-
-        var body: some ToolbarContent {
-            // iOS 26 起导航栏上的项都有一块玻璃底，标题不要。
-            if #available(iOS 26, *) {
-                item.sharedBackgroundVisibility(.hidden)
-            } else {
-                item
-            }
-        }
-
-        private var item: some ToolbarContent {
-            ToolbarItem(placement: .principal) { content() }
         }
     }
 #endif

@@ -92,13 +92,7 @@
             ) {
                 if let url = model.shared { ShareSheet(items: [url]) }
             }
-            .alert(
-                "出错了", isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })
-            ) {
-                Button("好") {}
-            } message: {
-                Text(model.errorMessage ?? "")
-            }
+            .errorAlert($model.errorMessage)
         }
 
         private var title: String {
@@ -344,14 +338,7 @@
                     } message: {
                         Text("打开以后电脑上有人改了这个文件。覆盖会丢掉那些改动。")
                     }
-                    .alert(
-                        "出错了",
-                        isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })
-                    ) {
-                        Button("好") {}
-                    } message: {
-                        Text(model.errorMessage ?? "")
-                    }
+                    .errorAlert($model.errorMessage)
             }
         }
 

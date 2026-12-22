@@ -98,17 +98,12 @@ enum SelectionGeometry {
     static func selectionColors(foreground: Rgb, background: Rgb, settings: TermSettings, screenBackground: Rgb)
         -> (foreground: Rgb, background: Rgb)
     {
-        func resolve(_ color: TerminalColor) -> Rgb {
-            switch color {
-            case .rgb(let rgb): rgb
-            case .cellForeground: foreground
-            case .cellBackground: background
-            }
-        }
-        let selectedBackground = settings.selectionBackground.map(resolve) ?? defaultBackground(screenBackground)
+        let selectedBackground =
+            settings.selectionBackground?.resolved(foreground: foreground, background: background)
+            ?? defaultBackground(screenBackground)
         let selectedForeground: Rgb =
             switch (settings.selectionForeground, settings.selectionBackground) {
-            case (let color?, _): resolve(color)
+            case (let color?, _): color.resolved(foreground: foreground, background: background)
             case (nil, _?): background
             case (nil, nil): foreground
             }

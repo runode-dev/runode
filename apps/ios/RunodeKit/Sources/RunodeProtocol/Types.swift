@@ -92,6 +92,15 @@ public enum TerminalColor: Hashable, Sendable, Codable {
     case cellForeground
     case cellBackground
 
+    /// 在前景、背景是这两种颜色的格子上实际的颜色。
+    public func resolved(foreground: Rgb, background: Rgb) -> Rgb {
+        switch self {
+        case .rgb(let color): color
+        case .cellForeground: foreground
+        case .cellBackground: background
+        }
+    }
+
     private enum Key: String, CodingKey { case rgb }
 
     public init(from decoder: any Decoder) throws {
@@ -452,8 +461,8 @@ public struct SessionMeta: Hashable, Sendable, Decodable {
         return nil
     }
 
-    /// 界面上写的程序名：进程名去掉 Windows 可执行文件的 `.exe`。
-    static func programLabel(_ name: String) -> String {
+    /// 界面上写的程序名：Windows 上的进程名带着 `.exe`，写成 `powershell` 而不是 `powershell.exe`。
+    public static func programLabel(_ name: String) -> String {
         guard name.count > 4, name.lowercased().hasSuffix(".exe") else { return name }
         return String(name.dropLast(4))
     }

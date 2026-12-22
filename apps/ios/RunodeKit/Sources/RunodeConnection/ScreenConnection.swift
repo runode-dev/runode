@@ -20,54 +20,39 @@ public final class ScreenConnection: Sendable {
     /// `Ready` 之后已经收到、还没切成帧的字节。
     private let decoder: FrameDecoder
 
-    private init(transport: any FrameTransport, decoder: FrameDecoder, ready: Ready) {
+    private init(
+        transport: any FrameTransport, decoder: FrameDecoder, displays: [ScreenDisplay], screenCapture: Bool,
+        postEvent: Bool
+    ) {
         self.transport = transport
         self.decoder = decoder
-        displays = ready.displays
-        screenCapture = ready.screenCapture
-        postEvent = ready.postEvent
-    }
-
-    private struct Ready: Sendable {
-        var displays: [ScreenDisplay]
-        var screenCapture: Bool
-        var postEvent: Bool
+        self.displays = displays
+        self.screenCapture = screenCapture
+        self.postEvent = postEvent
     }
 
     /// 连上 `machine` 的远程桌面。
     public static func open(
         machine: MachineRecord, keyStore: any DeviceKeyStore, discovery: any HostDiscovery,
-        open: @escaping TransportOpener = { target, fingerprint in
-            try await TLSChannel.open(to: target, fingerprint: fingerprint)
-        },
-        tunnel: @escaping TunnelOpener = { node, fingerprint, secret in
-            try await IrohDialer.shared.open(node: node, fingerprint: fingerprint, secret: secret)
-        }
+        open: @escaping TransportOpener = TLSChannel.opener,
+        tunnel: @escaping TunnelOpener = IrohDialer.open(node:fingerprint:secret:)
     ) async throws -> ScreenConnection {
-        let deviceId = machine.deviceId
-        return try await dial(
+        try await dialService(
             machine, keyStore: keyStore, discovery: discovery, open: open, tunnel: tunnel,
-            handshake: { transport, key in try await handshake(over: transport, deviceId: deviceId, key: key) },
+            hello: ScreenClientMsg.screenHello(version: screenVersion),
+            accept: { (transport, decoder, reply: ScreenHostMsg) in
+                switch reply {
+                case let .ready(displays, screenCapture, postEvent) where !displays.isEmpty:
+                    return ScreenConnection(
+                        transport: transport, decoder: decoder, displays: displays, screenCapture: screenCapture,
+                        postEvent: postEvent)
+                case .incompatible(let version):
+                    throw LinkFailure.incompatible(String(localized: "电脑的远程桌面是第 \(version) 版，和这个 app 不一样"))
+                default:
+                    throw LinkFailure.protocolViolation(String(localized: "电脑没有先报屏幕的情况"))
+                }
+            },
             close: { $0.close() })
-    }
-
-    private static func handshake(
-        over transport: any FrameTransport, deviceId: String, key: StoredDeviceKey
-    ) async throws -> ScreenConnection {
-        let outcome = try await GateClient.run(over: transport, credential: .auth(deviceId: deviceId, key: key))
-        transport.send(try Frame.control(ScreenClientMsg.screenHello(version: screenVersion)).encoded())
-        let (decoder, ready) = try await withTimeout(GateClient.timeout, onTimeout: { transport.close() }) {
-            var reader = FrameReader(transport: transport, decoder: outcome.decoder)
-            switch try JSONDecoder().decode(ScreenHostMsg.self, from: try await reader.nextControl()) {
-            case let .ready(displays, screenCapture, postEvent) where !displays.isEmpty:
-                return (reader.decoder, Ready(displays: displays, screenCapture: screenCapture, postEvent: postEvent))
-            case .incompatible(let version):
-                throw LinkFailure.incompatible(String(localized: "电脑的远程桌面是第 \(version) 版，和这个 app 不一样"))
-            default:
-                throw LinkFailure.protocolViolation(String(localized: "电脑没有先报屏幕的情况"))
-            }
-        }
-        return ScreenConnection(transport: transport, decoder: decoder, ready: ready)
     }
 
     /// 电脑发来的消息和画面，到连接断开为止；只能取一次。流结束时连接已经关了。取一个才读一个：

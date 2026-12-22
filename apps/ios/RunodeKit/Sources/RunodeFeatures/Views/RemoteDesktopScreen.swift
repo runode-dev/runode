@@ -652,11 +652,8 @@
             case .began:
                 flushArmedClick()
                 model.drag(.began, x: x, y: y)
-                startEdgePan(recognizer)
             case .changed: model.drag(.moved, x: x, y: y)
-            case .ended, .cancelled, .failed:
-                stopEdgePan()
-                model.drag(.ended, x: x, y: y)
+            case .ended, .cancelled, .failed: model.drag(.ended, x: x, y: y)
             default: break
             }
         }
@@ -685,7 +682,7 @@
             edgeLink = nil
         }
 
-        /// 触屏模式按着左键拖、手指停在页面边上那一圈时，放大着的画面往那边挪，越靠边越快，手指下的位置跟着变。
+        /// 触屏模式长按后拖、手指停在页面边上那一圈时，放大着的画面往那边挪，越靠边越快，手指下的位置跟着变。
         @objc private func edgeTick() {
             guard let recognizer = edgeRecognizer, [.began, .changed].contains(recognizer.state) else {
                 return stopEdgePan()

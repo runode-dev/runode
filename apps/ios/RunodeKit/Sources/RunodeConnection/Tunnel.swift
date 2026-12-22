@@ -50,6 +50,13 @@ public actor IrohDialer {
         close(pool.remove(secret).map { [$0] } ?? [])
     }
 
+    /// 在 `shared` 上 `open`。
+    public static func open(
+        node: String, fingerprint: CertificateFingerprint, secret: Data
+    ) async throws -> any FrameTransport {
+        try await shared.open(node: node, fingerprint: fingerprint, secret: secret)
+    }
+
     /// 在 `shared` 上 `forget`。
     public static func forget(secret: Data) async {
         await shared.forget(secret: secret)

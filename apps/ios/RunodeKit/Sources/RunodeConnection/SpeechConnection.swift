@@ -19,37 +19,23 @@ public final class SpeechConnection: Sendable {
     /// 连上 `machine` 的识别。
     public static func open(
         machine: MachineRecord, keyStore: any DeviceKeyStore, discovery: any HostDiscovery,
-        open: @escaping TransportOpener = { target, fingerprint in
-            try await TLSChannel.open(to: target, fingerprint: fingerprint)
-        },
-        tunnel: @escaping TunnelOpener = { node, fingerprint, secret in
-            try await IrohDialer.shared.open(node: node, fingerprint: fingerprint, secret: secret)
-        }
+        open: @escaping TransportOpener = TLSChannel.opener,
+        tunnel: @escaping TunnelOpener = IrohDialer.open(node:fingerprint:secret:)
     ) async throws -> SpeechConnection {
-        let deviceId = machine.deviceId
-        return try await dial(
+        try await dialService(
             machine, keyStore: keyStore, discovery: discovery, open: open, tunnel: tunnel,
-            handshake: { transport, key in try await handshake(over: transport, deviceId: deviceId, key: key) },
+            hello: SpeechClientMsg.speechHello(version: speechVersion),
+            accept: { (transport, decoder, reply: SpeechHostMsg) in
+                switch reply {
+                case .ready(let installed):
+                    return SpeechConnection(transport: transport, decoder: decoder, installed: installed)
+                case .incompatible(let version):
+                    throw LinkFailure.incompatible(String(localized: "电脑的语音识别是第 \(version) 版，和这个 app 不一样"))
+                default:
+                    throw LinkFailure.protocolViolation(String(localized: "电脑没有先报识别的情况"))
+                }
+            },
             close: { $0.close() })
-    }
-
-    private static func handshake(
-        over transport: any FrameTransport, deviceId: String, key: StoredDeviceKey
-    ) async throws -> SpeechConnection {
-        let outcome = try await GateClient.run(over: transport, credential: .auth(deviceId: deviceId, key: key))
-        transport.send(try Frame.control(SpeechClientMsg.speechHello(version: speechVersion)).encoded())
-        let (decoder, installed) = try await withTimeout(GateClient.timeout, onTimeout: { transport.close() }) {
-            var reader = FrameReader(transport: transport, decoder: outcome.decoder)
-            switch try JSONDecoder().decode(SpeechHostMsg.self, from: try await reader.nextControl()) {
-            case .ready(let installed):
-                return (reader.decoder, installed)
-            case .incompatible(let version):
-                throw LinkFailure.incompatible(String(localized: "电脑的语音识别是第 \(version) 版，和这个 app 不一样"))
-            default:
-                throw LinkFailure.protocolViolation(String(localized: "电脑没有先报识别的情况"))
-            }
-        }
-        return SpeechConnection(transport: transport, decoder: decoder, installed: installed)
     }
 
     /// 发一段录音（`speechSampleRate` 的单声道，-1 到 1）。

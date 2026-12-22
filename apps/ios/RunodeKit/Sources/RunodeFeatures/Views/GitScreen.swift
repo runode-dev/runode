@@ -85,13 +85,7 @@
             } message: {
                 Text("暂存以后它们算作已解决，里面的冲突标记会跟着提交进去。")
             }
-            .alert(
-                "出错了", isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })
-            ) {
-                Button("好") {}
-            } message: {
-                Text(model.errorMessage ?? "")
-            }
+            .errorAlert($model.errorMessage)
         }
 
         private var discardTitle: String {

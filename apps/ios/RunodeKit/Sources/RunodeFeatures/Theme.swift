@@ -66,20 +66,14 @@ public struct StatusPalette: Hashable, Sendable {
     public var working: Rgb
     public var success: Rgb
     public var failure: Rgb
-    /// diff 里加的行。
-    public var diffAdded: Rgb
-    /// diff 里删的行。
-    public var diffRemoved: Rgb
 
     public static let dark = StatusPalette(
         waiting: Rgb(hex: 0xF5A83C), waitingFill: Rgb(hex: 0xF5A83C), onWaitingFill: Rgb(hex: 0x1B1203),
-        working: Rgb(hex: 0x7FA9FF), success: Rgb(hex: 0x7FD49B), failure: Rgb(hex: 0xF0958A),
-        diffAdded: Rgb(hex: 0x9BE0B2), diffRemoved: Rgb(hex: 0xF0958A))
+        working: Rgb(hex: 0x7FA9FF), success: Rgb(hex: 0x7FD49B), failure: Rgb(hex: 0xF0958A))
 
     public static let light = StatusPalette(
         waiting: Rgb(hex: 0x9C5B00), waitingFill: Rgb(hex: 0xF5A83C), onWaitingFill: Rgb(hex: 0x1B1203),
-        working: Rgb(hex: 0x2F66D0), success: Rgb(hex: 0x197A42), failure: Rgb(hex: 0xC23A2E),
-        diffAdded: Rgb(hex: 0x197A42), diffRemoved: Rgb(hex: 0xC23A2E))
+        working: Rgb(hex: 0x2F66D0), success: Rgb(hex: 0x197A42), failure: Rgb(hex: 0xC23A2E))
 }
 
 extension Rgb {

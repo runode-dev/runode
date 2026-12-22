@@ -246,12 +246,11 @@ public struct VideoFrame: Hashable, Sendable {
     /// 解 `FrameKind.video` 的载荷：`u8 标志（第 0 位是关键帧）| i64 LE pts | u8 参数集个数 |
     /// 每个参数集 u32 LE 长度和内容 | 帧的数据`。格式不对时返回 `nil`。
     public init?(payload: Data) {
-        let bytes = [UInt8](payload)
-        var at = 0
-        func take(_ count: Int) -> ArraySlice<UInt8>? {
-            guard count >= 0, bytes.count - at >= count else { return nil }
-            defer { at += count }
-            return bytes[at..<at + count]
+        var rest = payload
+        func take(_ count: Int) -> Data? {
+            guard rest.count >= count else { return nil }
+            defer { rest = rest.dropFirst(count) }
+            return rest.prefix(count)
         }
         func little<T: FixedWidthInteger>(_ type: T.Type) -> T? {
             guard let raw = take(MemoryLayout<T>.size) else { return nil }
@@ -263,6 +262,7 @@ public struct VideoFrame: Hashable, Sendable {
             guard let length = little(UInt32.self), let set = take(Int(length)) else { return nil }
             sets.append(Data(set))
         }
-        self.init(data: Data(bytes[at...]), keyframe: flags & 1 != 0, parameterSets: sets, ptsMicros: pts)
+        // 切片的下标不从 0 起，重新包成 `Data`。
+        self.init(data: Data(rest), keyframe: flags & 1 != 0, parameterSets: sets, ptsMicros: pts)
     }
 }

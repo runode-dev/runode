@@ -12,9 +12,7 @@ ios_dir="$(cd "$script_dir/.." && pwd)"
 derived="$ios_dir/build/dd"
 bundle_id=dev.runode.mobile
 
-if [[ ! -d "$ios_dir/Frameworks/ghostty-vt.xcframework" || ! -d "$ios_dir/RunodeKit/Sources/GhosttyVt/include" ]]; then
-  "$script_dir/build-ghostty-vt.sh"
-fi
+"$script_dir/build-ghostty-vt.sh" --if-missing
 
 # 从 simctl 的 JSON 里挑一台可用的 iPhone：按名字或 UDID 找，没给时先挑开着的。
 udid="$(xcrun simctl list devices available --json | /usr/bin/python3 -I -c '

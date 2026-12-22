@@ -78,19 +78,13 @@ public actor MemoryMachineStore: MachineStore {
         machines.append(machine)
     }
 
-    public func updateLastAddress(id: UUID, _ address: String) {
-        guard let index = machines.firstIndex(where: { $0.id == id }) else { return }
-        machines[index].lastAddress = address
-    }
+    public func updateLastAddress(id: UUID, _ address: String) { update(id) { $0.lastAddress = address } }
+    public func updateNode(id: UUID, _ node: String) { update(id) { $0.node = node } }
+    public func updateName(id: UUID, _ name: String) { update(id) { $0.name = name } }
 
-    public func updateNode(id: UUID, _ node: String) {
+    private func update(_ id: UUID, _ change: (inout MachineRecord) -> Void) {
         guard let index = machines.firstIndex(where: { $0.id == id }) else { return }
-        machines[index].node = node
-    }
-
-    public func updateName(id: UUID, _ name: String) {
-        guard let index = machines.firstIndex(where: { $0.id == id }) else { return }
-        machines[index].name = name
+        change(&machines[index])
     }
 
     public func remove(id: UUID) { machines.removeAll { $0.id == id } }
@@ -146,24 +140,15 @@ public actor FileMachineStore: MachineStore {
         try write(machines)
     }
 
-    public func updateLastAddress(id: UUID, _ address: String) throws {
-        var machines = try load()
-        guard let index = machines.firstIndex(where: { $0.id == id }) else { return }
-        machines[index].lastAddress = address
-        try write(machines)
-    }
+    public func updateLastAddress(id: UUID, _ address: String) throws { try update(id) { $0.lastAddress = address } }
+    public func updateNode(id: UUID, _ node: String) throws { try update(id) { $0.node = node } }
+    public func updateName(id: UUID, _ name: String) throws { try update(id) { $0.name = name } }
 
-    public func updateNode(id: UUID, _ node: String) throws {
+    /// 没有这条时不写盘。
+    private func update(_ id: UUID, _ change: (inout MachineRecord) -> Void) throws {
         var machines = try load()
         guard let index = machines.firstIndex(where: { $0.id == id }) else { return }
-        machines[index].node = node
-        try write(machines)
-    }
-
-    public func updateName(id: UUID, _ name: String) throws {
-        var machines = try load()
-        guard let index = machines.firstIndex(where: { $0.id == id }) else { return }
-        machines[index].name = name
+        change(&machines[index])
         try write(machines)
     }
 

@@ -39,7 +39,7 @@ public struct TransportTarget: Hashable, Sendable {
     }
 }
 
-/// 打开一条到 `target` 的、指纹对得上的连接。真的实现是 `TLSChannel.open`，测试换成假的。
+/// 打开一条到 `target` 的、指纹对得上的连接。真的实现是 `TLSChannel.opener`，测试换成假的。
 public typealias TransportOpener =
     @Sendable (_ target: TransportTarget, _ fingerprint: CertificateFingerprint) async throws -> any FrameTransport
 
@@ -69,6 +69,11 @@ public final class TLSChannel: FrameTransport {
     private init(connection: NWConnection, queue: DispatchQueue) {
         self.connection = connection
         self.queue = queue
+    }
+
+    /// 按默认的时限 `open`。
+    public static let opener: TransportOpener = { target, fingerprint in
+        try await open(to: target, fingerprint: fingerprint)
     }
 
     /// 连上 `target` 并做完 TLS 握手。`timeout` 内没握完手、证书指纹不对、对方不说 TLS 1.3 都报错。

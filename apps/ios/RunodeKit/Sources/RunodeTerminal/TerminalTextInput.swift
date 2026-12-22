@@ -68,14 +68,7 @@
         public var hasText: Bool { true }
 
         public func insertText(_ text: String) {
-            let hadMarked = !markedText.isEmpty
-            if hadMarked {
-                inputDelegate?.textWillChange(self)
-                markedText = ""
-                markedSelection = NSRange(location: 0, length: 0)
-                inputDelegate?.textDidChange(self)
-                positionMarkedText()
-            }
+            discardMarkedText()
             typeText(text)
         }
 
@@ -115,7 +108,7 @@
             positionMarkedText()
         }
 
-        /// 丢掉组字中的文字，不发出去：它是给原来那个会话打的。告诉系统文字变了，输入法才一起丢掉它那份组字。
+        /// 丢掉组字中的文字，不发出去；告诉系统文字变了，输入法才一起丢掉它那份组字。
         func discardMarkedText() {
             guard !markedText.isEmpty else { return }
             inputDelegate?.textWillChange(self)
@@ -142,13 +135,9 @@
             get {
                 TerminalTextRange(markedSelection.location, markedSelection.location + markedSelection.length)
             }
-            // 系统给的偏移可能是照旧的组字文字算的，按现在的长度夹住：`deleteBackward` 拿 `markedSelection`
-            // 直接当替换范围，越界会抛 NSRangeException。
             set {
                 guard let range = newValue as? TerminalTextRange else { return }
-                let from = min(max(range.from.offset, 0), documentLength)
-                let to = min(max(range.to.offset, 0), documentLength)
-                markedSelection = NSRange(location: from, length: to - from)
+                markedSelection = clamped(range)
             }
         }
 
@@ -156,19 +145,23 @@
 
         private var documentLength: Int { (markedText as NSString).length }
 
+        /// 系统给的偏移可能是照旧的组字文字算的，按现在的长度夹住：越界的范围拿去取、换文字会抛
+        /// NSRangeException。
+        private func clamped(_ range: TerminalTextRange) -> NSRange {
+            let from = min(max(range.from.offset, 0), documentLength)
+            let to = min(max(range.to.offset, 0), documentLength)
+            return NSRange(location: from, length: to - from)
+        }
+
         public func text(in range: UITextRange) -> String? {
             guard let range = range as? TerminalTextRange else { return nil }
-            let from = min(range.from.offset, documentLength)
-            let to = min(range.to.offset, documentLength)
-            return (markedText as NSString).substring(with: NSRange(location: from, length: to - from))
+            return (markedText as NSString).substring(with: clamped(range))
         }
 
         /// 组字时改的是组字文字里的那一段，组字接着组；不组字时文档是空的，换上的字就是输入。
         public func replace(_ range: UITextRange, withText text: String) {
             guard !markedText.isEmpty, let range = range as? TerminalTextRange else { return insertText(text) }
-            let from = min(range.from.offset, documentLength)
-            let to = min(range.to.offset, documentLength)
-            editMarkedText(NSRange(location: from, length: to - from), with: text)
+            editMarkedText(clamped(range), with: text)
         }
 
         public var beginningOfDocument: UITextPosition { TerminalTextPosition(0) }

@@ -80,7 +80,7 @@
         private var momentumVelocity: CGFloat = 0
         private var momentumLink: CADisplayLink?
         /// 拖动开始时手指所在的格子，程序自己管滚动时滚轮事件报在这里。
-        private var scrollAnchor = (column: 0, row: 0)
+        private var scrollAnchor = GridCell(column: 0, row: 0)
         private var repeatTask: Task<Void, Never>?
         /// 正在连发的键：只有松开或取消的是它才停，按下、松开别的键（比如 Shift）不打断连发。
         private var repeatingKey: UIKeyboardHIDUsage?
@@ -163,7 +163,7 @@
 
         /// 默认字号和可读的最小字号，都按动态字体放大缩小；用户定了字号时默认字号用它，可读的最小字号
         /// 不超过它。
-        static func fontSizes(for traits: UITraitCollection, override: CGFloat? = nil) -> (
+        static func fontSizes(for traits: UITraitCollection?, override: CGFloat? = nil) -> (
             base: CGFloat, readable: CGFloat
         ) {
             let metrics = UIFontMetrics(forTextStyle: .body)
@@ -171,6 +171,9 @@
             let readable = min(max(metrics.scaledValue(for: 9, compatibleWith: traits), 9), 20)
             return (base, min(readable, base))
         }
+
+        /// 用户没定字号时的默认字号，按现在的动态字体算。
+        public static var defaultFontSize: CGFloat { fontSizes(for: nil).base }
 
         /// 辅助栏上粘住的 Ctrl：下一个打的字按 Ctrl 组合键发。
         var controlLatched = false {
@@ -331,14 +334,14 @@
             aboveGrid.settings = settings
             grid.screen = ScreenFrame()
             grid.pruneImages()
-            backgroundColor = Self.uiColor(settings.background)
+            backgroundColor = UIColor(settings.background)
             refreshNow()
         }
 
         public func terminalSettingsDidChange(_ settings: TermSettings) {
             grid.settings = settings
             aboveGrid.settings = settings
-            backgroundColor = Self.uiColor(settings.background)
+            backgroundColor = UIColor(settings.background)
             grid.setNeedsDisplay()
             aboveGrid.setNeedsDisplay()
             scheduleRefresh()
@@ -725,10 +728,7 @@
                 stopMomentum()
                 editMenu.dismissMenu()
                 scrollbackRemainder = 0
-                let point = pan.location(in: grid)
-                scrollAnchor = (
-                    column: Int(point.x / max(grid.font.cellWidth, 1)), row: Int(point.y / max(grid.font.cellHeight, 1))
-                )
+                scrollAnchor = gridCell(at: pan.location(in: grid))
             case .changed:
                 let distance = pan.translation(in: self).y
                 pan.setTranslation(.zero, in: self)
@@ -771,11 +771,16 @@
             stopMomentum()
             guard abs(velocity) > 200 else { return }
             momentumVelocity = velocity
-            let link = CADisplayLink(target: self, selector: #selector(stepMomentum(_:)))
-            // ProMotion 屏上跟系统的滚动视图一样按 120Hz 走（应用开了 CADisableMinimumFrameDurationOnPhone）。
+            momentumLink = displayLink(#selector(stepMomentum(_:)))
+        }
+
+        /// 每一帧调一次 `selector`。ProMotion 屏上跟系统的滚动视图一样按 120Hz 走（应用开了
+        /// CADisableMinimumFrameDurationOnPhone）。
+        private func displayLink(_ selector: Selector) -> CADisplayLink {
+            let link = CADisplayLink(target: self, selector: selector)
             link.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
             link.add(to: .main, forMode: .common)
-            momentumLink = link
+            return link
         }
 
         @objc private func stepMomentum(_ link: CADisplayLink) {
@@ -844,13 +849,12 @@
                 }
                 return
             }
-            let row = Int((point.y / grid.font.cellHeight).rounded(.down))
+            let cell = gridCell(at: point)
             let tracking = terminal?.mouseTracking == true
             if tracking, grid.bounds.contains(point) {
-                let column = Int(point.x / grid.font.cellWidth)
-                delegate?.terminalView(self, didInput: .click(column: column, row: row))
+                delegate?.terminalView(self, didInput: .click(column: cell.column, row: cell.row))
             }
-            let atInput = grid.screen.cursor.map { row >= $0.row - 1 } ?? !tracking
+            let atInput = grid.screen.cursor.map { cell.row >= $0.row - 1 } ?? !tracking
             if atInput {
                 showKeyboard()
             } else if isFirstResponder {
@@ -877,13 +881,13 @@
                     return
                 }
                 selectFeedback.impactOccurred()
-                longPressOrigin = fingerCell(point)
+                longPressOrigin = gridCell(at: point)
             case .changed:
                 guard selecting, selectionDrag != nil else { return }
                 let point = press.location(in: grid)
                 // 手指离开按下的那格之前不拖，刚选中的词不被手指的抖动缩短。
                 if let origin = longPressOrigin {
-                    guard fingerCell(point) != origin else { return }
+                    guard gridCell(at: point) != origin else { return }
                     longPressOrigin = nil
                 }
                 dragSelection(to: point)
@@ -896,7 +900,7 @@
         }
 
         /// `point`（网格坐标）落在的那一格，不按格子边取整。
-        private func fingerCell(_ point: CGPoint) -> GridCell {
+        private func gridCell(at point: CGPoint) -> GridCell {
             let width = max(grid.font.cellWidth, 1)
             let height = max(grid.font.cellHeight, 1)
             return GridCell(column: Int((point.x / width).rounded(.down)), row: Int((point.y / height).rounded(.down)))
@@ -906,13 +910,12 @@
         /// 的只有空白时不进入，原来的选区也退出，返回假。
         @discardableResult
         func beginSelection(at point: CGPoint) -> Bool {
-            guard let terminal, grid.bounds.contains(point), grid.font.cellWidth > 0, grid.font.cellHeight > 0 else {
+            guard let terminal, grid.bounds.contains(point) else {
                 endSelection()
                 return false
             }
-            let column = Int(point.x / grid.font.cellWidth)
-            let row = Int(point.y / grid.font.cellHeight)
-            guard terminal.selectWord(column: column, row: row) else {
+            let cell = gridCell(at: point)
+            guard terminal.selectWord(column: cell.column, row: cell.row) else {
                 endSelection()
                 return false
             }
@@ -1068,11 +1071,10 @@
 
         /// 网格上的 `point`（网格坐标）落在选中的格子里。
         private func selectionContains(_ point: CGPoint) -> Bool {
-            guard grid.font.cellWidth > 0, grid.font.cellHeight > 0, point.x >= 0, point.y >= 0 else { return false }
-            let row = Int(point.y / grid.font.cellHeight)
-            let column = Int(point.x / grid.font.cellWidth)
-            guard grid.screen.selected.indices.contains(row), let range = grid.screen.selected[row] else { return false }
-            return range.contains(column)
+            let cell = gridCell(at: point)
+            let selected = grid.screen.selected
+            guard selected.indices.contains(cell.row), let range = selected[cell.row] else { return false }
+            return range.contains(cell.column)
         }
 
         /// 网格露在滚动视图里的部分（网格坐标）。
@@ -1151,10 +1153,7 @@
                 return
             }
             guard selectionScrollLink == nil else { return }
-            let link = CADisplayLink(target: self, selector: #selector(stepSelectionScroll(_:)))
-            link.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
-            link.add(to: .main, forMode: .common)
-            selectionScrollLink = link
+            selectionScrollLink = displayLink(#selector(stepSelectionScroll(_:)))
         }
 
         @objc private func stepSelectionScroll(_ link: CADisplayLink) {
@@ -1518,10 +1517,6 @@
 
         // MARK: 工具
 
-        static func uiColor(_ rgb: Rgb) -> UIColor {
-            UIColor(red: CGFloat(rgb.r) / 255, green: CGFloat(rgb.g) / 255, blue: CGFloat(rgb.b) / 255, alpha: 1)
-        }
-
         /// 组字中的文字画在光标处，带下划线。
         func positionMarkedText() {
             guard !markedText.isEmpty, let rect = grid.cursorRect else {
@@ -1534,9 +1529,9 @@
                 attributes: [
                     .font: UIFont.monospacedSystemFont(ofSize: grid.font.size, weight: .regular),
                     .underlineStyle: NSUnderlineStyle.single.rawValue,
-                    .foregroundColor: Self.uiColor(grid.screen.foreground),
+                    .foregroundColor: UIColor(grid.screen.foreground),
                 ])
-            markedLabel.backgroundColor = Self.uiColor(grid.screen.background)
+            markedLabel.backgroundColor = UIColor(grid.screen.background)
             markedLabel.sizeToFit()
             markedLabel.frame.origin = rect.origin
             markedLabel.frame.size.height = rect.height
@@ -1546,6 +1541,12 @@
         var cursorRectInSelf: CGRect {
             guard let rect = grid.cursorRect else { return CGRect(x: 0, y: 0, width: 1, height: 20) }
             return grid.convert(rect, to: self)
+        }
+    }
+
+    extension UIColor {
+        public convenience init(_ rgb: Rgb) {
+            self.init(red: CGFloat(rgb.r) / 255, green: CGFloat(rgb.g) / 255, blue: CGFloat(rgb.b) / 255, alpha: 1)
         }
     }
 #endif
