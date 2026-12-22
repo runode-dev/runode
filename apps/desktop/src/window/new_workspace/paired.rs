@@ -14,14 +14,14 @@ use gpui::{
 use runode_protocol::remote::{PAIRING_URI_PREFIX, PairingUri, RejectReason};
 use runode_remote::client::{self, Browser, Cancel, DialError, Found};
 
-use super::Source;
+use super::{Source, list_row};
 use crate::window::WindowView;
 use crate::{
     host_client::{hosts::HostId, paired},
     ui::{
         a11y::Press,
         button::{Button, ButtonVariant},
-        font_size::{FontSize, scaled},
+        font_size::FontSize,
         icons::MONITOR_ICON,
         input::{Input, InputEvent, InputState},
         theme::ActiveTheme as _,
@@ -283,21 +283,9 @@ impl WindowView {
                     runode_protocol::remote::encode_base64url(&found.fingerprint)
                 ));
                 let picked = pairing.picked.as_deref() == Some(name.as_str());
-                div()
-                    .id(id)
-                    .role(Role::Button)
-                    .aria_label(name.clone())
+                list_row(id, name.clone(), hover_bg)
                     .aria_description(rust_i18n::t!("workspace.pair_found_hint").into_owned())
-                    .flex_none()
-                    .h(scaled(26.))
-                    .px(px(8.))
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .rounded(px(4.))
-                    .cursor_pointer()
                     .when(picked, |row| row.bg(hover_bg))
-                    .hover(move |row| row.bg(hover_bg))
                     .child(svg().flex_none().path(MONITOR_ICON).size(px(14.)).text_color(fg.opacity(0.6)))
                     .child(div().flex_1().min_w_0().truncate().child(name.clone()))
                     .on_press(cx, move |this, _, cx| {

@@ -329,6 +329,25 @@ pub(crate) fn front_window(cx: &App) -> Option<WindowHandle<WindowView>> {
     front.or_else(|| windows(cx).into_iter().next())
 }
 
+/// 激活最前面那个窗口，在它里面办 `f`；一个窗口都没有时先开一个。`what` 是日志里 `f` 打开的东西的名字。GPUI 正借着
+/// 那个窗口派发事件时办不了，这时要先 `cx.defer`。
+pub(super) fn with_front_window(
+    what: &str,
+    cx: &mut App,
+    f: impl FnOnce(&mut WindowView, &mut Window, &mut Context<WindowView>),
+) {
+    if windows(cx).is_empty() {
+        super::open_window(cx, None);
+    }
+    let Some(handle) = front_window(cx) else { return };
+    if let Err(err) = handle.update(cx, |view, window, cx| {
+        window.activate_window();
+        f(view, window, cx);
+    }) {
+        tracing::warn!("failed to open the {what}: {err:#}");
+    }
+}
+
 /// 最前面那个窗口，终端窗口和单独的远程桌面窗口都算。app 不在前台时（辅助工具、自动化按菜单）没有活动窗口，
 /// 按窗口的前后顺序取最前面的。管理权限的浮窗不算：它浮在最上层、点过就成了活动窗口，菜单的退出确认、最小化
 /// 不该冲着它办。

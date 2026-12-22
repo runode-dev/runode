@@ -12,7 +12,7 @@
 //! 填好，带 `{{input}}` 的另要填一项（issue、PR 号），保存时换进去；定时模板另把「什么时候做」换成定时、填好什么时候跑
 //! 和先跑的命令。
 
-use crate::ui::dialog::{backdrop, is_dismiss_key};
+use crate::ui::dialog::{backdrop, cycle_focus, is_dismiss_key};
 use std::{
     cell::Cell,
     collections::{HashMap, HashSet},
@@ -28,7 +28,7 @@ use crate::kanban::{
     when,
 };
 use crate::ui::{
-    a11y::{Disable as _, Press, PressDown as _, StaticText},
+    a11y::{Disable as _, Press, PressDown as _, StaticText, heading},
     base_name,
     button::{Button, ButtonVariant},
     chip::Chip,
@@ -38,7 +38,7 @@ use crate::ui::{
     icons::{CHECK_ICON, CLOSE_ICON, FOLDER_ICON, PLUS_ICON, SPARKLE_ICON},
     input::{Input, InputEvent, InputState},
     kbd::Kbd,
-    menu::{Menu, MenuHost, MenuItem},
+    menu::{Menu, MenuHost, MenuItem, MenuTrigger as _},
     panel::TITLEBAR_HEIGHT,
     scrollbar::scrollbar,
     segmented::Segmented,
@@ -1365,16 +1365,10 @@ impl TodoDialog {
         items
     }
 
-    /// 框 `combo` 按下就开关它的菜单。菜单开着时在捕获阶段就关掉、不再往下传：不然菜单自己的「点到外面就关」
-    /// 先关了，按下又把它打开。
+    /// 框 `combo` 按下就开关它的菜单。
     fn opens_menu<E: StatefulInteractiveElement>(combo: Combo, element: E, cx: &mut Context<Self>) -> E {
         element
-            .capture_any_mouse_down(cx.listener(move |this, _, window, cx| {
-                if this.menu_for == Some(combo) && this.dropdown_open() {
-                    cx.stop_propagation();
-                    this.close_menu(window, cx);
-                }
-            }))
+            .closes_menu(cx, move |this| this.menu_for == Some(combo) && this.dropdown_open())
             .on_press_down(cx, move |this, window, cx| this.toggle_menu(combo, window, cx))
     }
 
@@ -1731,15 +1725,7 @@ impl TodoDialog {
         if event.keystroke.key != "tab" || modifiers.control || modifiers.alt || modifiers.platform {
             return;
         }
-        let fields = self.text_fields(cx);
-        let at = fields.iter().position(|field| field.is_focused(window));
-        let next = match at {
-            Some(at) if modifiers.shift => (at + fields.len() - 1) % fields.len(),
-            Some(at) => (at + 1) % fields.len(),
-            None => 0,
-        };
-        cx.stop_propagation();
-        window.focus(&fields[next], cx);
+        cycle_focus(&self.text_fields(cx), modifiers.shift, window, cx);
     }
 
     /// 对话框的标题：新建的一律是新建任务（定时也在里面挑），编辑的分任务和定时。
@@ -1801,17 +1787,12 @@ impl TodoDialog {
             .pt(px(14.))
             .pb(px(12.))
             .child(
-                div()
-                    .id("todo-dialog-title")
-                    .role(Role::Heading)
-                    .aria_level(1)
-                    .aria_label(title.clone())
+                heading("todo-dialog-title", 1, title)
                     .flex_1()
                     .min_w_0()
                     .truncate()
                     .text_size(FontSize::Title)
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(title),
+                    .font_weight(FontWeight::SEMIBOLD),
             )
             .children(templates)
             .child(close)

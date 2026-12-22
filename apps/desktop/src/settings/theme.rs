@@ -12,7 +12,7 @@ use super::{
     controls::{Press, dropdown, row},
     picker::{PickItem, PickTarget, ThemeSlot},
 };
-use crate::ui::a11y::StaticText;
+use crate::ui::a11y::static_text;
 use crate::{
     i18n::tr,
     ui::font_size::FontSize,
@@ -226,14 +226,7 @@ impl SettingsView {
         );
         // 提示和出错的文字报成 Label，VoiceOver 读得到写不进去的原因。
         let note = |id: &'static str, text: String, color| {
-            div()
-                .id(id)
-                .aria_static_text(text.clone())
-                .pt(px(10.))
-                .pl(px(4.))
-                .text_size(FontSize::Body)
-                .text_color(color)
-                .child(text)
+            static_text(id, text).pt(px(10.)).pl(px(4.)).text_size(FontSize::Body).text_color(color)
         };
         div()
             .flex()

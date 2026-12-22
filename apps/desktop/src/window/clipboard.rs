@@ -94,17 +94,12 @@ fn prompt_read(window: &mut Window, title: &str, detail: &str, cx: &mut App) -> 
 
     use block2::RcBlock;
     use objc2::MainThreadMarker;
-    use objc2_app_kit::{NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSModalResponse, NSView};
+    use objc2_app_kit::{NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSModalResponse};
     use objc2_foundation::NSString;
-    use raw_window_handle::RawWindowHandle;
 
     let (tx, rx) = oneshot::channel();
     let Some(mtm) = MainThreadMarker::new() else { return rx };
-    let Ok(handle) = raw_window_handle::HasWindowHandle::window_handle(window) else { return rx };
-    let RawWindowHandle::AppKit(handle) = handle.as_raw() else { return rx };
-    // SAFETY: GPUI 的 AppKit 句柄指着窗口里它画画的视图，窗口开着时一直有效；这里在主线程上。
-    let view = unsafe { handle.ns_view.cast::<NSView>().as_ref() };
-    let Some(ns_window) = view.window() else { return rx };
+    let Some(ns_window) = super::ns_window(window) else { return rx };
 
     let alert = NSAlert::new(mtm);
     alert.setAlertStyle(NSAlertStyle::Warning);

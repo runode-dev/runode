@@ -1,31 +1,27 @@
 //! 手机交给电脑识别的录音（`runode_protocol::speech`）：远程访问门禁过了的连接接到宿主所在的进程里，
 //! 录音收齐后交给识别子进程（`super::worker`）。
 
-use std::{io, thread, time::Duration};
+use std::{io, time::Duration};
 
 use anyhow::{Context as _, bail};
 use runode_config::Config;
 use runode_protocol::{
-    Frame, FrameKind, read_frame_limited,
+    Frame, FrameKind,
     speech::{MAX_AUDIO_SECS, SPEECH_VERSION, SpeechClientMsg, SpeechHostMsg},
-    write_control,
 };
 
 use super::worker::{self, MAX_AUDIO_BYTES};
-use crate::host_client::UnixStream;
+use crate::{
+    host_client::UnixStream,
+    remote_access::channel::{self, send},
+};
 
 /// 一段录音交过来后最多等这么久识别，要比手机等回话的时限短，手机才收得到出错的原因。
 const RECOGNIZE_TIMEOUT: Duration = Duration::from_secs(170);
 
 /// 给远程访问的一条新连接，另一头由后台线程按 `runode_protocol::speech` 应答。
 pub fn connect() -> io::Result<UnixStream> {
-    let (ours, theirs) = runode_host::socket_pair()?;
-    thread::Builder::new().name("remote-speech".into()).spawn(move || {
-        if let Err(err) = serve(&ours) {
-            tracing::debug!("remote speech ended: {err:#}");
-        }
-    })?;
-    Ok(theirs)
+    channel::connect("speech", serve)
 }
 
 fn serve(stream: &UnixStream) -> anyhow::Result<()> {
@@ -64,16 +60,12 @@ fn serve(stream: &UnixStream) -> anyhow::Result<()> {
 
 fn read(stream: &UnixStream) -> anyhow::Result<Frame> {
     // 录音帧不会比一整段录音还长。
-    read_frame_limited(&mut &*stream, MAX_AUDIO_BYTES as u32)?.context("the phone hung up")
-}
-
-fn send(stream: &UnixStream, message: &SpeechHostMsg) -> anyhow::Result<()> {
-    Ok(write_control(&mut &*stream, message)?)
+    channel::read(stream, MAX_AUDIO_BYTES as u32)?.context("the phone hung up")
 }
 
 #[cfg(test)]
 mod tests {
-    use runode_protocol::write_frame;
+    use runode_protocol::{read_frame_limited, write_control, write_frame};
 
     use super::*;
 

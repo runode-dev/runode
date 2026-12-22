@@ -6,19 +6,13 @@
 //! 它自己从主题读）；它要窗口办的事（文件树定位、出现收起和到最前时重排窗口、开关变了要存档、把路径打进
 //! 终端、按块暂存）经 `PreviewEvent` 交回来。自动换行和 Markdown 显示源码的开关在它身上，随窗口存档。
 
-use std::{
-    ops::Range,
-    path::{Path, PathBuf},
-};
+use std::{ops::Range, path::Path};
 
 use crate::preview_panel::{Dock, Input, PreviewEvent, PreviewPanel};
-use crate::ui::{
-    panel::{DIVIDER_GRAB_WIDTH, split_handle},
-    theme::ActiveTheme as _,
-};
+use crate::ui::panel::split_handle;
 use gpui::{
     AnyElement, App, Context, DragMoveEvent, Empty, Entity, EntityId, Focusable as _, Pixels, Point, Stateful, Window,
-    canvas, div, prelude::*, px, relative,
+    canvas, div, prelude::*,
 };
 use runode_config::PreviewClick;
 use runode_types::pane::{Axis, Direction};
@@ -28,6 +22,7 @@ pub(in crate::window) use crate::preview_panel::DiffTarget;
 use super::{
     Divider, RATIO_STEP, WindowView, cached_page, cards, covered_panes,
     pane_move::{DropZone, zone_at, zone_overlay},
+    panes::split_frame,
     status_bar,
     titlebar::DraggedFileTab,
 };
@@ -82,11 +77,6 @@ impl WindowView {
     /// 关掉当前 workspace 的第 `ix` 个文件标签。
     pub(super) fn close_file_tab(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.with_preview(cx, |panel, cx| panel.close_tab(ix, window, cx));
-    }
-
-    /// 把当前 workspace 的第 `ix` 个文件标签固定下来。
-    pub(super) fn pin_file_tab(&mut self, ix: usize, cx: &mut Context<Self>) {
-        self.with_preview(cx, |panel, cx| panel.pin_tab(ix, cx));
     }
 
     /// 把当前 workspace 的第 `from` 个文件标签挪到第 `to` 个位置并切过去；挪了位置时停靠着的预览改回盖住终端区。
@@ -160,23 +150,6 @@ impl WindowView {
         cx.notify();
     }
 
-    /// 关掉各 workspace 里 `path` 和它下面的文件的预览标签：主机 `host` 上的这个文件删掉了。
-    pub(super) fn close_previews_under(
-        &mut self,
-        path: &Path,
-        host: Option<&str>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.with_preview(cx, |panel, cx| panel.close_under(path, host, window, cx));
-    }
-
-    /// 主机 `host` 上的 `from` 改了名或挪到了 `to`：各 workspace 里那台主机上它和它下面的文件的预览标签跟过去，
-    /// 当前标签换了就重读。
-    pub(super) fn move_previews(&mut self, from: &Path, to: &Path, host: Option<&str>, cx: &mut Context<Self>) {
-        self.with_preview(cx, |panel, cx| panel.moved(from, to, host, cx));
-    }
-
     /// 窗口切回前台、切回这个 workspace 时，当前预览的文件变过就重读；在后台时监听到的改动只等到这时。
     pub(super) fn refresh_preview_if_changed(&mut self, cx: &mut Context<Self>) {
         self.with_preview(cx, |panel, cx| panel.refresh_if_changed(cx));
@@ -206,21 +179,6 @@ impl WindowView {
             window.focus(&view.focus_handle(cx), cx);
             view.update(cx, |view, cx| view.paste_text(text, window, cx));
         }
-    }
-
-    /// 监听到 `paths` 变了：当前预览的文件在里面就重读。
-    pub(super) fn preview_files_changed(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
-        self.with_preview(cx, |panel, cx| panel.files_changed(paths, cx));
-    }
-
-    /// 监听说不准哪里变了：当前预览跟着文件变的不比修改时间直接重读，工作区 diff 标签记下要重读。
-    pub(super) fn preview_all_files_changed(&mut self, cx: &mut Context<Self>) {
-        self.with_preview(cx, |panel, cx| panel.all_files_changed(cx));
-    }
-
-    /// 扫描结果换上以后，当前显示的 diff 标签对应的 git 状态变了就重读。
-    pub(in crate::window) fn reload_stale_diff(&mut self, cx: &mut Context<Self>) {
-        self.with_preview(cx, |panel, cx| panel.reload_stale_diff(cx));
     }
 
     /// workspace `id` 换上了新读到的 git 状态，交给预览栏重算改动标记。
@@ -373,11 +331,6 @@ impl WindowView {
         } else {
             (panes.into_any_element(), preview.into_any_element())
         };
-        // 分隔线停在前一块的这个比例处。
-        let split = if preview_first { dock.ratio } else { 1. - dock.ratio };
-        // 卡片样式下空隙本身就是分隔线；经典样式下是一像素的线。
-        let line = if cards(cx) { cx.theme().foreground.opacity(0.) } else { cx.theme().foreground.opacity(0.15) };
-        let grab = gap.max(DIVIDER_GRAB_WIDTH);
         let axis = if horizontal { Axis::Horizontal } else { Axis::Vertical };
         let handle = split_handle(
             "preview-divider",
@@ -396,37 +349,10 @@ impl WindowView {
                 let delta = if preview_first { delta } else { -delta };
                 this.with_preview(cx, |panel, _| panel.set_dock_ratio(dock.ratio + delta * RATIO_STEP));
             },
-        )
-        .absolute()
-        .map(|handle| {
-            if horizontal {
-                handle.top_0().h_full().w(px(grab)).left(relative(split)).ml(px((gap - grab) / 2.))
-            } else {
-                handle.left_0().w_full().h(px(grab)).top(relative(split)).mt(px((gap - grab) / 2.))
-            }
-        });
-        div()
-            .relative()
-            .size_full()
-            .flex()
-            .when(!horizontal, |el| el.flex_col())
-            .child(
-                div()
-                    .flex_none()
-                    .map(|el| if horizontal { el.w(relative(split)).h_full() } else { el.h(relative(split)).w_full() })
-                    .min_w_0()
-                    .min_h_0()
-                    .child(first),
-            )
-            .child(
-                div()
-                    .flex_none()
-                    .bg(line)
-                    .map(|el| if horizontal { el.w(px(gap)).h_full() } else { el.h(px(gap)).w_full() }),
-            )
-            .child(div().flex_1().min_w_0().min_h_0().child(second))
-            .child(handle)
-            .into_any_element()
+        );
+        // `dock.ratio` 是预览占的，前一块占的在预览排后面时是余下的。
+        let ratio = if preview_first { dock.ratio } else { 1. - dock.ratio };
+        split_frame(horizontal, ratio, first, second, handle, cx).into_any_element()
     }
 
     /// 拖着停靠的预览和终端之间的分隔线，鼠标到了 `position`。

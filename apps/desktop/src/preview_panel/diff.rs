@@ -20,7 +20,7 @@ use std::{
 
 use crate::i18n::action_for;
 use crate::ui::{
-    a11y::{A11yPress, PressDown as _, StaticText},
+    a11y::{PressDown as _, StaticText},
     button::{Button, ButtonSize},
     checkbox::Checkbox,
     font_size::FontSize,
@@ -513,22 +513,15 @@ impl PreviewPanel {
                 Some((rows, hsla(color)))
             }),
         );
-        let jump = |id: &'static str, icon: &'static str, key: &'static str, forward: bool| {
-            // 只有按下的处理，辅助工具按不到，另外登记。
-            let view = cx.entity().downgrade();
+        let mut jump = |id: &'static str, icon: &'static str, key: &'static str, forward: bool| {
             Button::new(id, rust_i18n::t!(key))
                 .icon(icon)
                 .with_size(ButtonSize::IconSm)
-                .on_a11y_press(view, move |this, _, cx| this.jump_to_change(tab, forward, row_height, cx))
                 .tooltip(tooltip(rust_i18n::t!(key), None))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _, _, cx| {
-                        cx.stop_propagation();
-                        this.jump_to_change(tab, forward, row_height, cx);
-                    }),
-                )
+                .on_press_down(cx, move |this, _, cx| this.jump_to_change(tab, forward, row_height, cx))
         };
+        let previous = jump("diff-previous", ARROW_UP_ICON, "preview.diff.previous_change", false);
+        let next = jump("diff-next", ARROW_DOWN_ICON, "preview.diff.next_change", true);
         let toolbar = div()
             .id("diff-toolbar")
             .role(Role::Toolbar)
@@ -549,8 +542,8 @@ impl PreviewPanel {
                 removed_label(view.file.removed).id("diff-removed").aria_static_text(format!("-{}", view.file.removed))
             }))
             .child(div().flex_1())
-            .child(jump("diff-previous", ARROW_UP_ICON, "preview.diff.previous_change", false))
-            .child(jump("diff-next", ARROW_DOWN_ICON, "preview.diff.next_change", true));
+            .child(previous)
+            .child(next);
         // 拖选时鼠标出了正文也接着跟。分屏时只有当前块跟：拖选改的是当前标签的。
         let current = self.tabs().is_some_and(|tabs| tabs.active == tab);
         let weak = cx.weak_entity();
@@ -973,14 +966,11 @@ impl PreviewPanel {
             .children(check)
             .child(div().flex_1().min_w_0().truncate().text_color(fg_hsla.opacity(0.5)).child(title))
             .children(buttons.into_iter().enumerate().map(|(bi, (icon, key, action))| {
-                // 只有按下的处理，辅助工具按不到，另外登记。
-                let view = cx.entity().downgrade();
                 let text = rust_i18n::t!(key).into_owned();
                 div()
                     .id(("preview-diff-hunk-button", hunk * 4 + bi))
                     .role(Role::Button)
                     .aria_label(action_for(&text, &name))
-                    .on_a11y_press(view, move |this, window, cx| this.hunk_button(tab, hunk, action, window, cx))
                     .flex_none()
                     .px(px(6.))
                     .h(px(font_size + ROW_EXTRA_HEIGHT - 3.))
@@ -993,13 +983,7 @@ impl PreviewPanel {
                     .hover(|button| button.bg(hover_bg))
                     .children(icon.map(|icon| svg().path(icon).size(px(12.)).text_color(fg_hsla.opacity(0.75))))
                     .child(text)
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _, window, cx| {
-                            cx.stop_propagation();
-                            this.hunk_button(tab, hunk, action, window, cx);
-                        }),
-                    )
+                    .on_press_down(cx, move |this, window, cx| this.hunk_button(tab, hunk, action, window, cx))
             }))
             .into_any_element()
     }

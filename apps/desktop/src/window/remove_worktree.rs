@@ -161,16 +161,7 @@ impl WindowView {
     ) {
         let title = rust_i18n::t!("worktree.remove_failed");
         if forced {
-            let answer = crate::prompt::show(
-                window,
-                PromptLevel::Warning,
-                &title,
-                Some(error),
-                &[PromptButton::cancel(rust_i18n::t!("worktree.ok"))],
-                cx,
-            );
-            // 只说一声，但收的那头要留到框关掉。
-            cx.foreground_executor().spawn(answer).detach();
+            crate::prompt::tell(window, PromptLevel::Warning, &title, error, rust_i18n::t!("worktree.ok"), cx);
             return;
         }
         let detail = format!("{error}\n\n{}", rust_i18n::t!("worktree.remove_force_hint"));

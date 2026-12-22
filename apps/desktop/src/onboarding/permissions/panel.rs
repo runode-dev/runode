@@ -15,7 +15,7 @@ use objc2_app_kit::NSWindow;
 use objc2_foundation::NSPoint;
 
 use super::{
-    super::{headline, text_label},
+    super::HEADLINE,
     Permissions, WatchGuard, draggable_app_icon, rows,
     system_settings::{self, QuitWatch, SettingsWindow},
 };
@@ -23,10 +23,12 @@ use crate::{
     config::AppConfig,
     ui::{
         self,
-        a11y::{Press as _, StaticText as _},
+        a11y::{Press as _, StaticText as _, static_text},
         button::{Button, ButtonSize, ButtonVariant},
+        card::surface_card,
         font_size::{self, FontSize},
         icons::{CHECK_ICON, CLOSE_ICON},
+        page::headline,
     },
 };
 
@@ -312,23 +314,13 @@ impl Render for PanelView {
                 .child(svg().path(CHECK_ICON).size(px(14.)).text_color(theme.success))
                 .child(text)
         } else {
-            text_label(
-                "permissions-panel-hint",
-                rust_i18n::t!("onboarding.permissions_panel_hint").into_owned(),
-                theme.foreground.opacity(0.75),
-            )
-            .text_size(FontSize::Body)
-            .text_center()
+            static_text("permissions-panel-hint", rust_i18n::t!("onboarding.permissions_panel_hint").into_owned())
+                .text_color(theme.foreground.opacity(0.75))
+                .text_size(FontSize::Body)
+                .text_center()
         };
         let note = div().w_full().px(px(14.)).py(px(10.)).rounded(px(10.)).bg(theme.ring.opacity(0.08)).child(note);
-        let card = div()
-            .w_full()
-            .rounded(px(12.))
-            .bg(theme.surface)
-            .border_1()
-            .border_color(theme.border)
-            .overflow_hidden()
-            .child(rows(&self.permissions, theme, cx));
+        let card = surface_card(theme).w_full().overflow_hidden().child(rows(&self.permissions, theme, cx));
         let body = div()
             .id("permissions-panel-body")
             .flex_1()
@@ -342,7 +334,7 @@ impl Render for PanelView {
             .items_center()
             .gap(px(14.))
             .child(icon)
-            .child(headline(title.clone(), 20.))
+            .child(headline(HEADLINE, title.clone(), 20.))
             .child(note)
             .child(card);
         ui::font::apply(div(), cx)

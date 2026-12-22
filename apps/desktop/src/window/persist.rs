@@ -461,9 +461,7 @@ impl WindowView {
                 SavedPanel::Git => SidePanel::Git,
                 SavedPanel::Actions => SidePanel::GitHubActions,
             });
-            let name = Some(saved_workspace.name)
-                .filter(|name| !name.trim().is_empty())
-                .unwrap_or_else(|| workspace_name(&host, &saved_workspace.dir));
+            let name = Some(saved_workspace.name).filter(|name| !name.trim().is_empty());
             if wi <= saved.active {
                 active = self.workspaces.len();
             }
@@ -472,20 +470,14 @@ impl WindowView {
             let id = self.next_id();
             ids.push(id);
             self.workspaces.push(Workspace {
-                id,
-                host: host.clone(),
-                name: name.into(),
-                repo: Default::default(),
                 common_git_dir: saved_workspace.project,
-                canonical: super::model::canonical_dir_later(&host, &saved_workspace.dir),
-                dir: saved_workspace.dir,
                 active: active_tab,
                 tabs,
-                tab_scroll: gpui::ScrollHandle::new(),
                 project,
                 panel,
                 last_panel: panel.unwrap_or_default(),
                 pinned_workflows: saved_workspace.pinned_workflows,
+                ..Workspace::new(id, host, name, saved_workspace.dir)
             });
         }
         let active = self.group_workspaces(active);

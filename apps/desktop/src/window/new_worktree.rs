@@ -24,16 +24,16 @@ use crate::{
     project_host::ProjectHost,
     remote_hosts,
     ui::{
-        a11y::{Press as _, PressDown as _, StaticText as _},
+        a11y::{Press as _, PressDown as _, StaticText as _, heading},
         button::{Button, ButtonSize, ButtonVariant},
-        dialog::{Dialog, backdrop, is_dismiss_key},
+        dialog::{Dialog, backdrop, cycle_focus, is_dismiss_key},
         font_size::{FontSize, scaled},
         icons::{
             CHEVRON_DOWN_ICON, CHEVRON_RIGHT_ICON, CLOSE_ICON, FOLDER_ICON, FOLDER_PLUS_ICON, MONITOR_ICON,
             SERVER_ICON, TERMINAL_ICON,
         },
         input::{Input, InputEvent, InputState},
-        menu::{MenuAnchors, MenuHost as _, MenuItem},
+        menu::{MenuAnchors, MenuHost as _, MenuItem, MenuTrigger as _},
         select::SelectTrigger,
         switch::Switch,
         theme::ActiveTheme as _,
@@ -566,14 +566,7 @@ impl WindowView {
             if dialog.advanced {
                 fields.push(dialog.branch.focus_handle(cx));
             }
-            let at = fields.iter().position(|field| field.is_focused(window));
-            let next = match at {
-                Some(at) if m.shift => (at + fields.len() - 1) % fields.len(),
-                Some(at) => (at + 1) % fields.len(),
-                None => 0,
-            };
-            cx.stop_propagation();
-            window.focus(&fields[next], cx);
+            cycle_focus(&fields, m.shift, window, cx);
         }
     }
 
@@ -721,12 +714,7 @@ impl WindowView {
             .when(open, |select| select.bg(theme.mix(0.08)))
             .hover(move |select| select.bg(hover_bg))
             .child(anchors.track(combo.id()))
-            .capture_any_mouse_down(cx.listener(move |this, _, window, cx| {
-                if this.worktree_menu_open(combo) {
-                    cx.stop_propagation();
-                    this.close_menu(window, cx);
-                }
-            }))
+            .closes_menu(cx, move |this| this.worktree_menu_open(combo))
             .on_press_down(cx, move |this, window, cx| this.toggle_worktree_menu(combo, window, cx))
     }
 
@@ -766,14 +754,9 @@ impl WindowView {
             .items_center()
             .justify_between()
             .child(
-                div()
-                    .id("new-worktree-title")
-                    .role(Role::Heading)
-                    .aria_level(1)
-                    .aria_label(title.clone())
+                heading("new-worktree-title", 1, title.clone())
                     .text_size(FontSize::Heading)
-                    .font_weight(FontWeight::BOLD)
-                    .child(title.clone()),
+                    .font_weight(FontWeight::BOLD),
             )
             .child(close);
 

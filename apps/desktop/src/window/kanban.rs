@@ -62,25 +62,23 @@ fn best_workspace(dirs: &[&Path], dir: &Path, worktree: Option<&Path>, home: Opt
 impl WindowView {
     /// 打开或收起看板；开着的是定时页时换到任务页，开着看板的对话框时不理。
     pub(super) fn toggle_kanban(&mut self, _: &ToggleKanban, window: &mut Window, cx: &mut Context<Self>) {
-        if self.todo_dialog(cx).is_some() {
-            return;
-        }
-        if self.showing_todo_page(false, cx) {
-            self.close_kanban(window, cx);
-        } else {
-            self.show_kanban(false, window, cx);
-        }
+        self.toggle_todo_page(false, window, cx);
     }
 
     /// 打开或收起定时页；开着的是任务页时换到定时页，开着看板的对话框时不理。
     pub(super) fn toggle_schedules(&mut self, _: &ToggleSchedules, window: &mut Window, cx: &mut Context<Self>) {
+        self.toggle_todo_page(true, window, cx);
+    }
+
+    /// 打开或收起看板的定时页（`schedules`）或任务页。
+    fn toggle_todo_page(&mut self, schedules: bool, window: &mut Window, cx: &mut Context<Self>) {
         if self.todo_dialog(cx).is_some() {
             return;
         }
-        if self.showing_todo_page(true, cx) {
+        if self.showing_todo_page(schedules, cx) {
             self.close_kanban(window, cx);
         } else {
-            self.show_kanban(true, window, cx);
+            self.show_kanban(schedules, window, cx);
         }
     }
 

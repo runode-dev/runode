@@ -12,6 +12,7 @@
 //!
 //! `pairing` 是窗口里的配对设备页在界面上给手机配对的那部分。
 
+pub mod channel;
 pub mod files;
 #[cfg(windows)]
 pub mod firewall;
@@ -25,6 +26,7 @@ use std::{
     time::{Duration, SystemTime},
 };
 
+use gpui::{App, AppContext as _, Task};
 use runode_config::Config;
 use runode_host::Host;
 use runode_protocol::remote::ChannelRefusal;
@@ -55,7 +57,7 @@ pub fn apply(service: &Service, listen: Option<Listen>, config: &Config) {
 
 /// 配置里推送的设置。直连 APNs 要 `apns-key-file`、`apns-key-id`、`apns-team-id`、`apns-bundle-id`
 /// 四项都配了，缺几项时不直连，记一条警告。
-pub fn push_settings(config: &Config) -> PushSettings {
+fn push_settings(config: &Config) -> PushSettings {
     let key = [&config.apns_key_file, &config.apns_key_id, &config.apns_team_id, &config.apns_bundle_id];
     let direct = match key {
         [Some(file), Some(key_id), Some(team_id), Some(bundle)] => Some(ApnsKey {
@@ -86,24 +88,28 @@ pub fn push_settings(config: &Config) -> PushSettings {
     }
 }
 
-/// 发一次测试推送（`runode_remote::send_test_push`），回推到了几台；一台都没推到时回给用户看的那句话。
-/// 会阻塞，调用方放到后台跑。
-pub fn send_test_push(
-    dirs: &runode_paths::Dirs,
-    settings: &PushSettings,
-    content: &runode_remote::TestPush,
-) -> Result<usize, String> {
-    match runode_remote::send_test_push(dirs, settings, content) {
-        Ok(0) => {
-            // 配对了手机却没有登记时，要用户去手机上重连、看原因，和还没配对分开提示。
-            let paired = runode_remote::list_devices(dirs)
-                .is_ok_and(|devices| devices.iter().any(|device| device.kind.is_mobile()));
-            let key = if paired { "settings.test_push.not_registered" } else { "settings.test_push.no_phone" };
-            Err(rust_i18n::t!(key).into_owned())
+/// 在后台发一次测试推送（`runode_remote::send_test_push`），用这时全局配置里的推送设置，推送开没开都发。回推到了
+/// 几台；一台都没推到时回给用户看的那句话。
+pub fn send_test_push(cx: &App) -> Task<Result<usize, String>> {
+    let dirs = runode_paths::Dirs::from_env();
+    let settings = push_settings(&cx.global::<crate::config::AppConfig>().0);
+    let content = runode_remote::TestPush {
+        title: rust_i18n::t!("settings.test_push.push_title").into_owned(),
+        lines: vec![rust_i18n::t!("settings.test_push.push_line").into_owned()],
+    };
+    cx.background_spawn(async move {
+        match runode_remote::send_test_push(&dirs, &settings, &content) {
+            Ok(0) => {
+                // 配对了手机却没有登记时，要用户去手机上重连、看原因，和还没配对分开提示。
+                let paired = runode_remote::list_devices(&dirs)
+                    .is_ok_and(|devices| devices.iter().any(|device| device.kind.is_mobile()));
+                let key = if paired { "settings.test_push.not_registered" } else { "settings.test_push.no_phone" };
+                Err(rust_i18n::t!(key).into_owned())
+            }
+            Ok(count) => Ok(count),
+            Err(err) => Err(rust_i18n::t!("settings.test_push.failed", err = err).into_owned()),
         }
-        Ok(count) => Ok(count),
-        Err(err) => Err(rust_i18n::t!("settings.test_push.failed", err = err).into_owned()),
-    }
+    })
 }
 
 /// 门禁过了的连接接到 `host` 上的远程访问，先关着，由调用方按配置 `apply`。起不了后台线程时

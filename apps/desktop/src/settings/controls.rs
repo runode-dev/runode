@@ -1,7 +1,8 @@
 //! 设置页里的控件：一行设置的排版，分段选项、下拉按钮、输入框和色块（按钮用 `Button`，开关用 `Switch`）。颜色在 render
 //! 里从窗口的主题（`Theme`）读，和终端窗口的界面一个色调。
 
-use crate::ui::a11y::StaticText;
+use crate::ui::a11y::static_text;
+use crate::ui::card::surface_card;
 use crate::ui::select::SelectTrigger;
 use crate::ui::theme::Theme;
 use gpui::{AnyElement, Div, ElementId, Entity, Hsla, SharedString, Stateful, div, prelude::*, px};
@@ -74,13 +75,9 @@ impl Cards {
         }
         let items = std::mem::take(&mut self.items);
         // 每行底下都有分隔线，内容往下多出一像素让卡片裁掉最后一行的那条。
-        let card = div()
+        let card = surface_card(&self.theme)
             .mb(px(8.))
             .px(px(20.))
-            .rounded(px(12.))
-            .bg(self.theme.surface)
-            .border_1()
-            .border_color(self.theme.border)
             .overflow_hidden()
             .child(div().mb(px(-1.)).flex().flex_col().children(items));
         self.page = std::mem::replace(&mut self.page, div()).child(card);
@@ -164,7 +161,7 @@ pub(super) fn stacked(header: Div, theme: &Theme) -> Div {
 /// 上次写回失败的原因，用 `Role::Label` 报给辅助工具；`id` 按它属于哪一项取，不按错误文字取，几项同样的
 /// 错误才不会撞 id。
 pub(super) fn error_text(id: impl Into<ElementId>, err: String, theme: &Theme) -> Stateful<Div> {
-    div().id(id).aria_static_text(err.clone()).text_size(FontSize::Small).text_color(theme.destructive).child(err)
+    static_text(id, err).text_size(FontSize::Small).text_color(theme.destructive)
 }
 
 /// 下拉按钮跟着界面字号最多放大到基准宽度的这么多倍：这一行左边的说明不跟着按钮让位，按钮再宽就把说明

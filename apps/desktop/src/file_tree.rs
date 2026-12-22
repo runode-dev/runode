@@ -35,7 +35,7 @@ use std::{
 use crate::WorkspaceId;
 use crate::project_host::ProjectHost;
 use crate::ui::{
-    a11y::A11yPress,
+    a11y::{A11yPress, PressDown as _},
     actions::{Copy, Cut, FocusTerminal, Paste},
     button::{Button, ButtonSize},
     file_icons::{file_icon, folder_icon},
@@ -65,6 +65,7 @@ use crate::git_view::status_tint;
 pub use listing::{Listings, list_dirs};
 pub use search::SearchOptions;
 
+pub(crate) use edit::op_error_text;
 use edit::{FileClipboard, FileEdit};
 use listing::Decoration;
 use search::FileSearch;
@@ -627,8 +628,6 @@ impl FileTree {
                 .size(px(TOOLBAR_BUTTON_SIZE))
                 .tooltip(tooltip(text, None))
         };
-        // 这几个按钮只有按下的处理，辅助工具按不到，另外登记按下时做的事。
-        let view = cx.entity().downgrade();
         // 搜索结果排成树还是列表；没在搜时淡着、点了没反应。
         let searching = self.searching(cx);
         let (icon, text) = if self.search.tree {
@@ -638,29 +637,13 @@ impl FileTree {
         };
         let view_toggle = button("search-view", icon, text)
             .when(!searching, |button| button.opacity(0.4))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
-                    cx.stop_propagation();
-                    if this.searching(cx) {
-                        this.toggle_search_tree(cx);
-                    }
-                }),
-            )
-            .on_a11y_press(view.clone(), |this, _, cx| {
+            .on_press_down(cx, |this, _, cx| {
                 if this.searching(cx) {
                     this.toggle_search_tree(cx);
                 }
             });
         let refresh = button("files-refresh", REFRESH_ICON, rust_i18n::t!("files.refresh"))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|_, _, _, cx| {
-                    cx.stop_propagation();
-                    cx.emit(FileTreeEvent::Refresh);
-                }),
-            )
-            .on_a11y_press(view.clone(), |_, _, cx| cx.emit(FileTreeEvent::Refresh));
+            .on_press_down(cx, |_, _, cx| cx.emit(FileTreeEvent::Refresh));
         // 菜单开着时不挂提示：鼠标停在按钮上，提示到点会盖在菜单上面。
         let more_label = rust_i18n::t!("files.more");
         let more = Button::new("files-more", SharedString::from(more_label.clone()))
@@ -670,14 +653,7 @@ impl FileTree {
             .when(self.menu.is_none(), |more| more.tooltip(tooltip(more_label, None)))
             .relative()
             .child(self.anchors.track("files-more"))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _: &MouseDownEvent, window, cx| {
-                    cx.stop_propagation();
-                    this.open_files_more_menu(this.anchors.below("files-more", window), cx);
-                }),
-            )
-            .on_a11y_press(view, |this, window, cx| {
+            .on_press_down(cx, |this, window, cx| {
                 this.open_files_more_menu(this.anchors.below("files-more", window), cx)
             });
         panel_title()
@@ -787,7 +763,7 @@ impl FileTree {
         let drop_bg = theme.mix(0.20);
         let (fg, info) = (theme.foreground, theme.info);
         let color = match row.decoration {
-            Decoration::None | Decoration::Ignored | Decoration::ContainsChanges(_) => fg.opacity(0.85),
+            Decoration::None | Decoration::Ignored | Decoration::ContainsChanges => fg.opacity(0.85),
             Decoration::Status(status) => status_tint(status, theme),
         };
         let selected_path = self.state().selected.clone().filter(|selected| row.holds(selected));
@@ -805,7 +781,7 @@ impl FileTree {
         // 行尾的 git 标记：文件用等宽小字写状态字母，含改动的目录画一个点。
         let status = match row.decoration {
             Decoration::Status(status) => Some(status.letter()),
-            Decoration::ContainsChanges(_) => Some("•"),
+            Decoration::ContainsChanges => Some("•"),
             Decoration::None | Decoration::Ignored => None,
         };
         let badge = match row.decoration {
@@ -818,7 +794,7 @@ impl FileTree {
                     .when_some(font::mono(cx), |badge, family| badge.font_family(family))
                     .child(status.letter()),
             ),
-            Decoration::ContainsChanges(_) => Some(div().flex_none().ml(px(6.)).size(px(6.)).rounded_full().bg(info)),
+            Decoration::ContainsChanges => Some(div().flex_none().ml(px(6.)).size(px(6.)).rounded_full().bg(info)),
             Decoration::None | Decoration::Ignored => None,
         };
         let renaming = self.renaming(row);

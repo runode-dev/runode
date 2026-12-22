@@ -91,25 +91,14 @@ impl WindowView {
         self.collapsed_projects.iter().any(|(h, d)| h == host && d == dir)
     }
 
-    /// 侧栏里的各个项目，按列表的先后，不重复。
-    fn projects(&self) -> Vec<(HostId, PathBuf)> {
-        let mut projects: Vec<(HostId, PathBuf)> = Vec::new();
-        for workspace in &self.workspaces {
-            if !projects.iter().any(|(h, d)| *h == workspace.host && d == workspace.project_dir()) {
-                projects.push((workspace.host.clone(), workspace.project_dir().to_path_buf()));
-            }
-        }
-        projects
-    }
-
     /// 侧栏里能新建工作树的项目，按列表的先后。
     pub(in crate::window) fn repo_projects(&self) -> Vec<RepoProject> {
-        self.projects()
-            .into_iter()
-            .filter_map(|(host, dir)| {
-                let workspaces = || self.workspaces.iter().filter(|w| w.host == host && w.project_dir() == dir);
-                let main_worktree = workspaces().find_map(|workspace| workspace.repo.main_worktree.clone())?;
-                let avatar = workspaces().find_map(|workspace| workspace.repo.avatar.clone());
+        self.workspaces
+            .chunk_by(|a, b| a.host == b.host && a.project_dir() == b.project_dir())
+            .filter_map(|group| {
+                let (host, dir) = (group[0].host.clone(), group[0].project_dir().to_path_buf());
+                let main_worktree = group.iter().find_map(|workspace| workspace.repo.main_worktree.clone())?;
+                let avatar = group.iter().find_map(|workspace| workspace.repo.avatar.clone());
                 let name = project_name(&host, &main_worktree);
                 Some(RepoProject { host, dir, main_worktree, name, avatar })
             })

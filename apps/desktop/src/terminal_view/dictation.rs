@@ -224,14 +224,6 @@ fn report(err: &anyhow::Error, window: &mut Window, cx: &mut Context<TerminalVie
     } else {
         format!("{err:#}")
     };
-    // 只说一声，但收的那头要留到框关掉。
-    let answer = crate::prompt::show(
-        window,
-        PromptLevel::Warning,
-        &rust_i18n::t!("dictation.failed"),
-        Some(&detail),
-        &[PromptButton::cancel(rust_i18n::t!("dictation.ok"))],
-        cx,
-    );
-    cx.foreground_executor().spawn(answer).detach();
+    let title = rust_i18n::t!("dictation.failed");
+    crate::prompt::tell(window, PromptLevel::Warning, &title, &detail, rust_i18n::t!("dictation.ok"), cx);
 }

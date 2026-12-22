@@ -95,8 +95,10 @@ pub(crate) use new_workspace::add_remote_host;
 pub(crate) use onboarding::show_onboarding;
 pub(crate) use screen_viewer::show_remote_desktop;
 pub(crate) use settings_page::show_settings;
-pub(crate) use status_bar::item_icon_and_title as status_item_icon_and_title;
 pub use status_bar::watch as watch_status;
+pub(crate) use status_bar::{
+    hidden_lines as status_bar_hidden_lines, item_icon_and_title as status_item_icon_and_title,
+};
 pub use tasks::{RunTaskKey, TaskKeys};
 pub use titlebar::titlebar_options;
 
@@ -619,22 +621,7 @@ impl WindowView {
                 tracing::error!("failed to start terminal session: {err:#}");
                 let dir = home_dir().unwrap_or_else(|| PathBuf::from("/"));
                 let id = self.next_id();
-                self.workspaces.push(Workspace {
-                    id,
-                    host: HostId::Local,
-                    name: model::workspace_name(&HostId::Local, &dir).into(),
-                    repo: Default::default(),
-                    common_git_dir: None,
-                    canonical: model::canonical_dir_later(&HostId::Local, &dir),
-                    dir,
-                    tabs: Vec::new(),
-                    active: 0,
-                    tab_scroll: ScrollHandle::new(),
-                    project: Default::default(),
-                    panel: None,
-                    last_panel: Default::default(),
-                    pinned_workflows: Vec::new(),
-                });
+                self.workspaces.push(Workspace::new(id, HostId::Local, None, dir));
                 self.activate_workspace(ix, window, cx);
             }
         }
@@ -722,8 +709,8 @@ impl WindowView {
         self.render_side_panel(width, window, cx).unwrap_or_else(|| Empty.into_any_element())
     }
 
-    fn render_status_bar_slot(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        self.render_status_bar(window, cx).into_any_element()
+    fn render_status_bar_slot(&mut self, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        self.render_status_bar(cx).into_any_element()
     }
 }
 
@@ -1246,6 +1233,21 @@ impl WindowView {
         body
     }
 
+    /// 标题栏的根元素：空白处能拖动窗口，文件标签（没落在别的文件标签上）拖回来时停靠着的预览改回盖住终端区。
+    fn titlebar_shell(cx: &mut Context<Self>) -> Stateful<Div> {
+        div()
+            .id("titlebar")
+            .w_full()
+            .h(px(TITLEBAR_HEIGHT))
+            .flex_none()
+            .flex()
+            .text_size(FontSize::Body)
+            .on_mouse_down(MouseButton::Left, drag_window)
+            .on_drop(cx.listener(|this, dragged: &titlebar::DraggedFileTab, window, cx| {
+                this.undock_preview(dragged.ix, window, cx);
+            }))
+    }
+
     /// 经典样式的标题栏：多个标签时是标签条和新建标签按钮，只有一个时居中写标题。
     fn render_classic_titlebar(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let ClassicTitlebar { show_tabs, left_inset, right_inset, .. } = self.classic_titlebar(window, cx);
@@ -1311,18 +1313,7 @@ impl WindowView {
                     .into_any_element(),
             ]
         };
-        div()
-            .id("titlebar")
-            .w_full()
-            .h(px(TITLEBAR_HEIGHT))
-            .flex_none()
-            .flex()
-            .text_size(FontSize::Body)
-            .on_mouse_down(MouseButton::Left, drag_window)
-            // 文件标签拖回标题栏（没落在别的文件标签上）：停靠着的预览改回盖住终端区。
-            .on_drop(cx.listener(|this, dragged: &titlebar::DraggedFileTab, window, cx| {
-                this.undock_preview(dragged.ix, window, cx);
-            }))
+        Self::titlebar_shell(cx)
             // 给红绿灯和侧栏开关让出的位置；后面跟着标签时右边画一条分隔线，和新建标签按钮
             // 左边那条对称。
             .child(
@@ -1414,20 +1405,9 @@ impl WindowView {
             .overflow_x_scroll()
             .track_scroll(&self.workspace().tab_scroll)
             .children(self.render_tabs(tab_width, true, cx));
-        div()
-            .id("titlebar")
-            .w_full()
-            .h(px(TITLEBAR_HEIGHT))
-            .flex_none()
-            .flex()
+        Self::titlebar_shell(cx)
             .items_center()
             .pr(px(CARD_GAP + titlebar::window_controls_width(window)))
-            .text_size(FontSize::Body)
-            .on_mouse_down(MouseButton::Left, drag_window)
-            // 文件标签拖回标题栏（没落在别的文件标签上）：停靠着的预览改回盖住终端区。
-            .on_drop(cx.listener(|this, dragged: &titlebar::DraggedFileTab, window, cx| {
-                this.undock_preview(dragged.ix, window, cx);
-            }))
             // 拖来的分屏放到标签以外的地方：成为排在最后的新标签。
             .drag_over::<pane_move::DraggedPane>(move |style, _, _, _| style.bg(drop_bg))
             .on_drop(cx.listener(move |this, dragged: &pane_move::DraggedPane, window, cx| {

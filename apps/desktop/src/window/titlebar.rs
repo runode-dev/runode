@@ -100,8 +100,7 @@ struct DraggedTab {
 
 impl Render for DraggedTab {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // 底色和当前标签一样。
-        let bg = if super::cards(cx) { cx.theme().tab_active } else { cx.theme().mix(0.08) };
+        let (bg, _) = tab_backgrounds(super::cards(cx), cx);
         drag_chip(self.width, px(TITLEBAR_HEIGHT), self.title.clone(), bg, cx).justify_center()
     }
 }
@@ -117,7 +116,7 @@ pub(super) struct DraggedFileTab {
 
 impl Render for DraggedFileTab {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let bg = if super::cards(cx) { cx.theme().tab_active } else { cx.theme().mix(0.08) };
+        let (bg, _) = tab_backgrounds(super::cards(cx), cx);
         drag_chip(self.width, px(TITLEBAR_HEIGHT), self.name.clone(), bg, cx).justify_center()
     }
 }
@@ -312,6 +311,21 @@ impl WindowView {
                     .child(side_content(shortcut.clone())),
             )
         };
+        let close = Button::new(("tab-close", id), close_label)
+            .with_size(ButtonSize::IconXs)
+            .text_size(px(14.))
+            .child("×")
+            // 紧凑时平时宽度为零，悬停时才撑开，标题让出位置，两者不重叠。不能用 display 切换：悬停状态在 prepaint
+            // 和 paint 之间可能变化，prepaint 时隐藏、paint 时显示会让 gpui 去画没 prepaint 过的子元素而 panic。
+            .map(|close| {
+                if compact {
+                    close.w_0().overflow_hidden().group_hover(group.clone(), |close| close.w(px(TAB_CLOSE_SIZE)))
+                } else {
+                    close.reveal_on_hover(group.clone())
+                }
+            })
+            .tooltip(close_tooltip)
+            .on_press_down(cx, move |this, window, cx| this.close_tab_by_id(id, window, cx));
         let view = cx.entity().downgrade();
         div()
             .id(("tab", id))
@@ -424,21 +438,8 @@ impl WindowView {
                         .child(label)
                         .children(driven_tooltip.map(|driven| driven_icon(("tab-driven", id), fg).tooltip(driven)))
                         .map(|el| {
-                            let close = Button::new(("tab-close", id), close_label.clone())
-                                .with_size(ButtonSize::IconXs)
-                                .text_size(px(14.))
-                                .child("×")
-                                .tooltip(close_tooltip)
-                                .on_press_down(cx, move |this, window, cx| this.close_tab_by_id(id, window, cx));
                             if compact {
-                                // 平时宽度为零，悬停时才撑开；不能用 display 切换：悬停状态在 prepaint 和
-                                // paint 之间可能变化。
-                                el.children(tab.bell.then(|| div().flex_none().child(bell_dot()))).child(
-                                    close
-                                        .w_0()
-                                        .overflow_hidden()
-                                        .group_hover(group, |close| close.w(px(TAB_CLOSE_SIZE))),
-                                )
+                                el.children(tab.bell.then(|| div().flex_none().child(bell_dot()))).child(close)
                             } else {
                                 // 右侧槽位平时放响铃标记或快捷键提示，悬停时换成关闭按钮，宽度不变。
                                 el.child(
@@ -452,44 +453,18 @@ impl WindowView {
                                         .justify_end()
                                         .child(
                                             div()
-                                                .group_hover(group.clone(), |hint| hint.invisible())
+                                                .group_hover(group, |hint| hint.invisible())
                                                 .child(side_content(shortcut)),
                                         )
                                         .child(
-                                            div()
-                                                .absolute()
-                                                .inset_0()
-                                                .flex()
-                                                .items_center()
-                                                .justify_end()
-                                                .child(close.reveal_on_hover(group)),
+                                            div().absolute().inset_0().flex().items_center().justify_end().child(close),
                                         ),
                                 )
                             }
                         })
                 }
                 _ => el
-                    .child(
-                        Button::new(("tab-close", id), close_label)
-                            .with_size(ButtonSize::IconXs)
-                            .text_size(px(14.))
-                            .child("×")
-                            // 紧凑时平时宽度为零，悬停时才撑开，标题让出位置，两者不重叠。
-                            // 不能用 display 切换：悬停状态在 prepaint 和 paint 之间可能变化，
-                            // prepaint 时隐藏、paint 时显示会让 gpui 去画没 prepaint 过的子元素而 panic。
-                            .map(|close| {
-                                if compact {
-                                    close
-                                        .w_0()
-                                        .overflow_hidden()
-                                        .group_hover(group, |close| close.w(px(TAB_CLOSE_SIZE)))
-                                } else {
-                                    close.reveal_on_hover(group)
-                                }
-                            })
-                            .tooltip(close_tooltip)
-                            .on_press_down(cx, move |this, window, cx| this.close_tab_by_id(id, window, cx)),
-                    )
+                    .child(close)
                     .child(titled(title, mark, ("tab-agent", id), !active, cx).flex_1())
                     .children(driven_tooltip.map(|driven| driven_icon(("tab-driven", id), fg).tooltip(driven)))
                     .children(side_slot),
@@ -620,7 +595,7 @@ impl WindowView {
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                     cx.stop_propagation();
                     if event.click_count >= 2 {
-                        this.pin_file_tab(ix, cx);
+                        this.with_preview(cx, |panel, cx| panel.pin_tab(ix, cx));
                     }
                     this.show_file_tab(ix, window, cx);
                 }),

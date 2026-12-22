@@ -3,7 +3,7 @@
 //! 不管推送开没开，也不管监听开在哪个进程里。
 
 use crate::ui::theme::Theme;
-use gpui::{AppContext as _, Context, Div, Task};
+use gpui::{Context, Div, Task};
 
 use super::{
     SettingsView,
@@ -13,8 +13,8 @@ use crate::ui::a11y::Disable as _;
 use crate::ui::button::{Button, ButtonVariant};
 
 const ERROR_ID: &str = "test-push";
-/// 测试推送用到的配置项，按下时都要已经写回。
-const PUSH_KEYS: [&str; 5] =
+/// 直连 APNs、FCM 要的密钥几项。
+pub(super) const PUSH_KEYS: [&str; 5] =
     ["apns-key-file", "apns-key-id", "apns-team-id", "apns-bundle-id", "fcm-service-account-file"];
 
 #[derive(Default)]
@@ -49,20 +49,14 @@ impl SettingsView {
             return;
         }
         self.errors.remove(ERROR_ID);
-        // 刚改的密钥几项可能还没写回（停手计时没到、按下时焦点还在输入框里）：先写回，写不进去的不测。
+        // 刚改的密钥几项可能还没写回（停手计时没到、按下时焦点还在输入框里）：先写回，写不进去的不测。写回时全局
+        // 配置马上重载，推送的设置从那里取。
         self.commit_all(cx);
         if PUSH_KEYS.iter().any(|key| self.errors.contains_key(*key)) {
             cx.notify();
             return;
         }
-        let dirs = runode_paths::Dirs::from_env();
-        // 写回时配置马上重载了，`self.config` 要等观察者回调才换，所以读全局的。
-        let settings = crate::remote_access::push_settings(&cx.global::<crate::config::AppConfig>().0);
-        let content = runode_remote::TestPush {
-            title: rust_i18n::t!("settings.test_push.push_title").into_owned(),
-            lines: vec![rust_i18n::t!("settings.test_push.push_line").into_owned()],
-        };
-        let job = cx.background_spawn(async move { crate::remote_access::send_test_push(&dirs, &settings, &content) });
+        let job = crate::remote_access::send_test_push(cx);
         self.test_push = State::Sending {
             _task: cx.spawn(async move |this, cx| {
                 let result = job.await;

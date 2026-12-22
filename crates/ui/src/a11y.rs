@@ -6,8 +6,8 @@
 use std::rc::Rc;
 
 use gpui::{
-    AccessibleAction, ClickEvent, Context, InteractiveElement, MouseButton, MouseDownEvent, Role, SharedString,
-    StatefulInteractiveElement, Styled, WeakEntity, Window,
+    AccessibleAction, ClickEvent, Context, Div, ElementId, InteractiveElement, MouseButton, MouseDownEvent,
+    ParentElement as _, Role, SharedString, Stateful, StatefulInteractiveElement, Styled, WeakEntity, Window, div,
 };
 
 /// 鼠标移到 `group` 上才露出来的按钮：平时完全透明，不用 `invisible`。GPUI 不画隐藏的元素，鼠标事件和辅助工具的
@@ -136,3 +136,15 @@ pub trait StaticText: StatefulInteractiveElement + Sized {
 }
 
 impl<E: StatefulInteractiveElement> StaticText for E {}
+
+/// 写着 `text` 的一段字，照 `StaticText` 报给辅助工具；颜色、字号由调用方接着写。
+pub fn static_text(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Stateful<Div> {
+    let text = text.into();
+    div().id(id).aria_static_text(text.clone()).child(text)
+}
+
+/// 写着 `text` 的标题，报给辅助工具的是第 `level` 级；字号、字重由调用方接着写。
+pub fn heading(id: impl Into<ElementId>, level: usize, text: impl Into<SharedString>) -> Stateful<Div> {
+    let text = text.into();
+    div().id(id).role(Role::Heading).aria_level(level).aria_label(text.clone()).child(text)
+}

@@ -24,7 +24,7 @@ use std::{
 };
 
 use crate::ui::{
-    a11y::{A11yPress, Press, PressDown, StaticText},
+    a11y::{Press, PressDown, StaticText},
     button::{Button, ButtonSize, ButtonVariant},
     font_size::{self, FontSize, scaled},
     hsla,
@@ -537,20 +537,12 @@ impl ActionsPanel {
     /// 页的标题行和内容，面板外框和顶上的标签由 app 画。
     fn render_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         self.a11y = window.is_a11y_active();
-        let view = cx.entity().downgrade();
         let refresh = Button::new("actions-refresh", rust_i18n::t!("github_actions.refresh"))
             .icon(REFRESH_ICON)
             .with_size(ButtonSize::Icon)
             .size(px(22.))
             .tooltip(tooltip(rust_i18n::t!("github_actions.refresh"), None))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
-                    cx.stop_propagation();
-                    this.refresh_github_actions(cx);
-                }),
-            )
-            .on_a11y_press(view, |this, _, cx| this.refresh_github_actions(cx));
+            .on_press_down(cx, |this, _, cx| this.refresh_github_actions(cx));
         let title = panel_title()
             .child(div().flex_1().min_w_0().truncate().text_color(cx.theme().foreground).child("GitHub Actions"))
             .child(refresh);

@@ -382,16 +382,14 @@ impl GitPanel {
             }
             // 暂存全部会把带冲突标记的文件也暂存进去，绕过 git 自己「有冲突不让提交」的保护。
             if git.unstaged.iter().any(|file| file.status == git::FileStatus::Conflicted) {
-                // 只说一声，但收的那头要留到框关掉。
-                let answer = crate::prompt::show(
+                crate::prompt::tell(
                     window,
                     PromptLevel::Warning,
                     &rust_i18n::t!("git.conflicts_title"),
-                    Some(&rust_i18n::t!("git.conflicts_detail")),
-                    &[PromptButton::cancel(rust_i18n::t!("git.ok"))],
+                    &rust_i18n::t!("git.conflicts_detail"),
+                    rust_i18n::t!("git.ok"),
                     cx,
                 );
-                cx.foreground_executor().spawn(answer).detach();
                 return;
             }
             let answer = crate::prompt::show(
@@ -672,14 +670,6 @@ pub fn show_git_error(err: &git::GitError, window: &mut Window, cx: &mut App) {
     if detail.len() < message.len() {
         detail.push('…');
     }
-    // 只说一声，但收的那头要留到框关掉。
-    let answer = crate::prompt::show(
-        window,
-        PromptLevel::Warning,
-        &rust_i18n::t!("git.failed"),
-        Some(&detail),
-        &[PromptButton::cancel(rust_i18n::t!("git.ok"))],
-        cx,
-    );
-    cx.foreground_executor().spawn(answer).detach();
+    let title = rust_i18n::t!("git.failed");
+    crate::prompt::tell(window, PromptLevel::Warning, &title, &detail, rust_i18n::t!("git.ok"), cx);
 }

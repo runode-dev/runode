@@ -50,7 +50,7 @@ use std::{
 use crate::WorkspaceId;
 use crate::ui::{
     self as ui,
-    a11y::{A11yPress, PressDown, StaticText},
+    a11y::{PressDown, StaticText},
     actions::{Copy, InsertFilePath, SelectAll},
     base_name,
     button::{Button, ButtonSize, Toggle},
@@ -1355,8 +1355,6 @@ impl PreviewPanel {
                 .size(px(22.))
                 .tooltip(tooltip(text, None))
         };
-        // 这几个按钮只有按下的处理，辅助工具按不到，另外登记按下时做的事。
-        let view = cx.entity().downgrade();
         let typeset = self.markdown_shown(preview);
         let buttons = div()
             .flex_none()
@@ -1370,14 +1368,7 @@ impl PreviewPanel {
                 buttons.child(
                     toggle("preview-source", CODE_ICON, !typeset, text)
                         .aria_label(rust_i18n::t!("preview.show_source").into_owned())
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|this, _, _, cx| {
-                                cx.stop_propagation();
-                                this.toggle_preview_source(cx);
-                            }),
-                        )
-                        .on_a11y_press(view.clone(), |this, _, cx| this.toggle_preview_source(cx)),
+                        .on_press_down(cx, |this, _, cx| this.toggle_preview_source(cx)),
                 )
             })
             .when(matches!(&preview.content, Some(Loaded::Diff(content)) if content.editable()), |buttons| {
@@ -1400,14 +1391,7 @@ impl PreviewPanel {
                 |buttons| {
                     buttons.child(
                         toggle("preview-wrap", WRAP_ICON, self.wrap, rust_i18n::t!("preview.wrap"))
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(|this, _, _, cx| {
-                                    cx.stop_propagation();
-                                    this.toggle_preview_wrap(cx);
-                                }),
-                            )
-                            .on_a11y_press(view.clone(), |this, _, cx| this.toggle_preview_wrap(cx)),
+                            .on_press_down(cx, |this, _, cx| this.toggle_preview_wrap(cx)),
                     )
                 },
             );

@@ -4,7 +4,6 @@
 use std::{
     io,
     path::{Path, PathBuf},
-    thread,
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -12,9 +11,9 @@ use anyhow::{Context as _, bail};
 use runode_protocol::{
     Frame, FrameKind,
     media::{MAX_MEDIA_BYTES, MAX_MEDIA_FRAME, MEDIA_VERSION, MediaClientMsg, MediaHostMsg},
-    read_frame_limited, write_control,
 };
 
+use super::channel::{self, control, send};
 use crate::{
     host_client::UnixStream,
     project_host::upload::{UploadOp, child, text, uploads_dir},
@@ -25,14 +24,7 @@ const HEAD_LEN: usize = 12;
 
 /// 给远程访问的一条新连接，另一头由后台线程按 `runode_protocol::media` 应答。
 pub fn connect() -> io::Result<UnixStream> {
-    let (ours, theirs) = runode_host::socket_pair()?;
-    thread::Builder::new().name("remote-media".into()).spawn(move || {
-        let root = uploads_dir(&runode_paths::Dirs::from_env());
-        if let Err(err) = serve_in(&ours, root.as_deref()) {
-            tracing::debug!("remote media ended: {err:#}");
-        }
-    })?;
-    Ok(theirs)
+    channel::connect("media", |stream| serve_in(stream, uploads_dir(&runode_paths::Dirs::from_env()).as_deref()))
 }
 
 /// 在 `stream` 上收文件，存进 `root`（放上传的目录，没有 home 目录时为空）。对面断开时正常返回；对面发的
@@ -199,25 +191,17 @@ fn format(head: &[u8]) -> Option<(&'static str, &'static str)> {
 
 /// 读一帧；对面断开时为 `None`。
 fn read(stream: &UnixStream) -> anyhow::Result<Option<Frame>> {
-    Ok(read_frame_limited(&mut &*stream, MAX_MEDIA_FRAME)?)
-}
-
-fn control(frame: &Frame) -> anyhow::Result<MediaClientMsg> {
-    if frame.kind != FrameKind::Control {
-        bail!("expected a control frame, got {:?}", frame.kind);
-    }
-    Ok(frame.message()?)
-}
-
-fn send(stream: &UnixStream, message: &MediaHostMsg) -> anyhow::Result<()> {
-    Ok(write_control(&mut &*stream, message)?)
+    channel::read(stream, MAX_MEDIA_FRAME)
 }
 
 #[cfg(test)]
 mod tests {
-    use std::{fs, thread::JoinHandle};
+    use std::{
+        fs,
+        thread::{self, JoinHandle},
+    };
 
-    use runode_protocol::write_frame;
+    use runode_protocol::{write_control, write_frame};
 
     use super::*;
 

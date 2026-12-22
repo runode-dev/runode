@@ -4,13 +4,13 @@ use crate::ui::icons::{
     ALERT_NOTE_ICON, CHEVRON_DOWN_ICON, CHEVRON_RIGHT_ICON, CHEVRON_UP_ICON, MINUS_ICON, SEARCH_ICON, VOLUME_ICON,
 };
 use crate::ui::{
-    a11y::StaticText as _,
+    a11y::{StaticText as _, heading, static_text},
     chip::Chip,
     segmented::Segmented,
     theme::{ActiveTheme as _, Theme},
 };
 use gpui::{
-    AnyElement, AppContext as _, Context, Div, ElementId, Entity, Role, SharedString, Window, div, prelude::*, px, svg,
+    AnyElement, AppContext as _, Context, Div, ElementId, Entity, SharedString, Window, div, prelude::*, px, svg,
 };
 use runode_config::StatusItem;
 use runode_types::{agent::AgentKind, speech::DictationCloud};
@@ -19,6 +19,7 @@ use super::{
     Commit, SettingsView,
     controls::{Cards, Press, RowExtras, dropdown, error_text, input_box, row, row_with, stacked, swatch},
     picker::{PickItem, PickTarget},
+    test_push::PUSH_KEYS,
 };
 use crate::{
     i18n::{action_for, os_key, tr},
@@ -532,24 +533,15 @@ impl SettingsView {
         if !query.is_empty() {
             return self.render_search(&query, theme, window, cx);
         }
-        let title = div()
-            .id("settings-title")
-            .role(Role::Heading)
-            .aria_level(1)
-            .aria_label(self.page.title())
+        let title = heading("settings-title", 1, self.page.title())
             .pt(px(8.))
             .pb(px(4.))
             .text_size(FontSize::Display)
-            .font_weight(gpui::FontWeight::SEMIBOLD)
-            .child(self.page.title());
-        let description = self.page.description();
-        let description = div()
-            .id("settings-description")
-            .aria_static_text(description.clone())
+            .font_weight(gpui::FontWeight::SEMIBOLD);
+        let description = static_text("settings-description", self.page.description())
             .pb(px(2.))
             .text_size(FontSize::Medium)
-            .text_color(theme.subtle_foreground)
-            .child(description);
+            .text_color(theme.subtle_foreground);
         let page = div().flex().flex_col().child(title).child(description);
         if self.page == Page::Keybinds {
             return page.child(self.render_keybinds(theme, window, cx));
@@ -576,16 +568,11 @@ impl SettingsView {
             }
             found = true;
             let title = page.title();
-            let heading = div()
-                .id(id("settings-search-page", page.id()))
-                .role(Role::Heading)
-                .aria_level(2)
-                .aria_label(title.clone())
+            let heading = heading(id("settings-search-page", page.id()), 2, title.clone())
                 .min_w_0()
                 .truncate()
                 .text_size(FontSize::Large)
-                .font_weight(gpui::FontWeight::SEMIBOLD)
-                .child(title.clone());
+                .font_weight(gpui::FontWeight::SEMIBOLD);
             let go = rust_i18n::t!("settings.go_to_page").into_owned();
             let go = Button::new(id("settings-search-go", page.id()), go.clone())
                 .aria_label(action_for(&go, &title))
@@ -607,14 +594,10 @@ impl SettingsView {
             out = out.child(cards.finish());
         }
         if !found {
-            let text = rust_i18n::t!("settings.no_matches").into_owned();
             out = out.child(
-                div()
-                    .id("settings-search-empty")
-                    .aria_static_text(text.clone())
+                static_text("settings-search-empty", rust_i18n::t!("settings.no_matches").into_owned())
                     .pt(px(20.))
-                    .text_color(theme.muted_foreground)
-                    .child(text),
+                    .text_color(theme.muted_foreground),
             );
         }
         out
@@ -624,11 +607,8 @@ impl SettingsView {
     fn item_shown(&self, item: &Item) -> bool {
         match item {
             // 直连 APNs、FCM 的密钥只有自己编译手机 App 的开发者用得上。
-            Item::Section("push_key")
-            | Item::Row(
-                "apns-key-file" | "apns-key-id" | "apns-team-id" | "apns-bundle-id" | "fcm-service-account-file",
-                _,
-            ) => self.config.developer_mode,
+            Item::Section("push_key") => self.config.developer_mode,
+            Item::Row(key, _) if PUSH_KEYS.contains(key) => self.config.developer_mode,
             Item::Section("login") | Item::Autostart => super::autostart::any_supported(),
             Item::Firewall => self.config.remote_access && self.firewall.blocked(),
             // Linux 上的 app 自己换不了新版本，更新交给装它的包管理器，后台也不查，开关没有用。
@@ -704,7 +684,7 @@ impl SettingsView {
         })
     }
 
-    /// 逗号隔开、各层叠加的列表键（`status-bar-hidden`、`agent-notifications-exclude`）要写回的各行。
+    /// 逗号隔开、各层叠加的列表键（`agent-notifications-exclude`）要写回的各行。
     fn with_clear(&self, key: &str, values: Vec<String>) -> Vec<String> {
         crate::config::clear_first(&self.file.values(key), &self.config.values(key), values)
     }
@@ -761,26 +741,22 @@ impl SettingsView {
                     .into_any_element()
             }
             Control::Text(width) => {
-                let input = self.field(key, Commit::Value(key), Some(key_placeholder(key)), window, cx);
+                let input = self.field(key, Commit::Value(key), window, cx);
                 let field = input_box(&input, Some(width), self.errors.contains_key(key), theme);
                 // 回滚历史按字节填，一长串数字看不出多大，旁边折成 MiB。
                 let size = (key == "scrollback-limit")
                     .then(|| current.first().and_then(|value| value.trim().parse::<u64>().ok()))
                     .flatten()
                     .map(|bytes| {
-                        let size = mib(bytes);
-                        div()
-                            .id("scrollback-size")
-                            .aria_static_text(size.clone())
+                        static_text("scrollback-size", mib(bytes))
                             .text_size(FontSize::Small)
                             .text_color(theme.foreground.opacity(0.55))
-                            .child(size)
                     });
                 div().flex().items_center().gap(px(8.)).children(size).child(field).into_any_element()
             }
             Control::Color => {
                 let color = current.first().and_then(|value| runode_config::color::parse(value)).map(hsla);
-                let input = self.field(key, Commit::Value(key), Some(key_placeholder(key)), window, cx);
+                let input = self.field(key, Commit::Value(key), window, cx);
                 div()
                     .flex()
                     .items_center()
@@ -929,7 +905,7 @@ impl SettingsView {
         let cells: Vec<_> = (0..16u8)
             .map(|ix| {
                 let id = format!("palette:{ix}");
-                let input = self.field(&id, Commit::Palette(ix), None, window, cx);
+                let input = self.field(&id, Commit::Palette(ix), window, cx);
                 let color = self.config.palette.iter().rfind(|(i, _)| *i == ix).map(|(_, c)| hsla(*c));
                 let error = self.errors.get(&id).cloned();
                 div()
@@ -972,15 +948,9 @@ impl SettingsView {
                 let on = hidden.contains(&item);
                 let (icon, title) = crate::window::status_item_icon_and_title(item);
                 Chip::new(("status-hidden", ix), title, on).icon(icon).on_press(cx, move |this, _, cx| {
-                    let mut hidden = this.config.status_bar_hidden.clone();
-                    if on {
-                        hidden.retain(|other| *other != item);
-                    } else {
-                        hidden.push(item);
-                    }
-                    let names: Vec<_> = hidden.iter().map(|item| item.name()).collect();
-                    let values = if names.is_empty() { Vec::new() } else { vec![names.join(", ")] };
-                    this.write_or_report(KEY, this.with_clear(KEY, values), cx);
+                    let (written, hidden) = (this.file.values(KEY), &this.config.status_bar_hidden);
+                    let values = crate::window::status_bar_hidden_lines(&written, hidden, item);
+                    this.write_or_report(KEY, values, cx);
                 })
             })
             .collect();
@@ -1039,13 +1009,9 @@ impl SettingsView {
             })
             .collect();
         let empty = (chips.is_empty() && !query.is_empty()).then(|| {
-            let text = rust_i18n::t!("settings.no_matches").into_owned();
-            div()
-                .id("agent-exclude-empty")
-                .aria_static_text(text.clone())
+            static_text("agent-exclude-empty", rust_i18n::t!("settings.no_matches").into_owned())
                 .text_size(FontSize::Body)
                 .text_color(theme.muted_foreground)
-                .child(text)
         });
         // 没在筛选时才能展开、收起；展开着时收起按钮一直在。
         let expanded = self.agents_expanded;
@@ -1078,13 +1044,10 @@ impl SettingsView {
             .bg(theme.field)
             .text_size(FontSize::Medium);
         let count = rust_i18n::t!("settings.selected_count", count = selected).into_owned();
-        let count = div()
-            .id("agent-exclude-count")
-            .aria_static_text(count.clone())
+        let count = static_text("agent-exclude-count", count)
             .flex_none()
             .text_size(FontSize::Body)
-            .text_color(theme.subtle_foreground)
-            .child(count);
+            .text_color(theme.subtle_foreground);
         let reset = self.reset(KEY, cx);
         let error = self.errors.get(KEY).cloned();
         div()
@@ -1119,8 +1082,7 @@ impl SettingsView {
         let last = files.len();
         for ix in 0..=last {
             let id = format!("{KEY}:{ix}");
-            let placeholder = rust_i18n::t!("settings.config_file_placeholder").into_owned();
-            let input = self.field(&id, Commit::Item(KEY, ix), Some(placeholder.into()), window, cx);
+            let input = self.field(&id, Commit::Item(KEY, ix), window, cx);
             let error = self.errors.get(&id).cloned();
             let remove = files.get(ix).map(|file| {
                 let key = unique_key(&files[..ix], file);
@@ -1185,7 +1147,7 @@ pub(super) fn is_secret(key: &str) -> bool {
     matches!(key, "dictation-openai-key" | "dictation-doubao-key" | "dictation-polish-key")
 }
 
-fn key_placeholder(key: &str) -> SharedString {
+pub(super) fn key_placeholder(key: &str) -> SharedString {
     if is_secret(key) {
         return SharedString::default();
     }

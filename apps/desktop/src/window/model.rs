@@ -217,6 +217,26 @@ pub(super) struct Workspace {
 }
 
 impl Workspace {
+    /// 目录是 `dir`、还没有标签的 workspace；`name` 为空时按目录取名。
+    pub(super) fn new(id: WorkspaceId, host: HostId, name: Option<String>, dir: PathBuf) -> Self {
+        Self {
+            id,
+            name: name.unwrap_or_else(|| workspace_name(&host, &dir)).into(),
+            canonical: canonical_dir_later(&host, &dir),
+            host,
+            dir,
+            repo: RepoBadge::default(),
+            common_git_dir: None,
+            tabs: Vec::new(),
+            active: 0,
+            tab_scroll: ScrollHandle::new(),
+            project: Project::default(),
+            panel: None,
+            last_panel: SidePanel::default(),
+            pinned_workflows: Vec::new(),
+        }
+    }
+
     /// `dir` 解开符号链接后的写法，比两个目录是不是同一个用；后台还没算好时照 `dir` 原样。
     pub(super) fn real_dir(&self) -> &Path {
         self.canonical.get().unwrap_or(&self.dir)
@@ -490,22 +510,7 @@ impl WindowView {
         let host = view.read(cx).host().clone();
         let ix = workspace_slot(&self.workspace_keys(), &host, &dir, ix);
         let tab = self.single_pane_tab(view, window, cx);
-        let workspace = Workspace {
-            id: self.next_id(),
-            host: host.clone(),
-            name: name.unwrap_or_else(|| workspace_name(&host, &dir)).into(),
-            repo: RepoBadge::default(),
-            common_git_dir: None,
-            canonical: canonical_dir_later(&host, &dir),
-            dir,
-            tabs: vec![tab],
-            active: 0,
-            tab_scroll: ScrollHandle::new(),
-            project: Project::default(),
-            panel: None,
-            last_panel: SidePanel::default(),
-            pinned_workflows: Vec::new(),
-        };
+        let workspace = Workspace { tabs: vec![tab], ..Workspace::new(self.next_id(), host, name, dir) };
         self.workspaces.insert(ix, workspace);
         // 插在当前 workspace 前面时它往后挪了一位；窗口里本来没有 workspace 时调用方接着切过去。
         if self.workspaces.len() > 1 && ix <= self.active {

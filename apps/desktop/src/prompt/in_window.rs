@@ -6,12 +6,12 @@
 
 use gpui::{
     App, AppContext as _, Axis, Context, EventEmitter, FocusHandle, Focusable, FontWeight, KeyDownEvent, PromptButton,
-    PromptHandle, PromptLevel, PromptResponse, Render, RenderablePromptHandle, Role, ScrollHandle, SharedString,
-    Window, div, prelude::*, px,
+    PromptHandle, PromptLevel, PromptResponse, Render, RenderablePromptHandle, ScrollHandle, SharedString, Window, div,
+    prelude::*, px,
 };
 
 use crate::ui::{
-    a11y::{Press as _, StaticText as _},
+    a11y::{Press as _, StaticText as _, heading},
     button::{Button, ButtonVariant},
     dialog::{Dialog, backdrop, is_dismiss_key},
     font_size::FontSize,
@@ -127,15 +127,10 @@ impl Render for InWindowPrompt {
             .flex_col()
             .gap(px(12.))
             .child(
-                div()
-                    .id("prompt-message")
-                    .role(Role::Heading)
-                    .aria_level(1)
-                    .aria_label(self.message.clone())
+                heading("prompt-message", 1, self.message.clone())
                     .flex_none()
                     .text_size(FontSize::Title)
-                    .font_weight(FontWeight::BOLD)
-                    .child(self.message.clone()),
+                    .font_weight(FontWeight::BOLD),
             )
             .children(detail)
             .child(div().flex_none().flex().flex_wrap().justify_end().gap(px(8.)).children(buttons));

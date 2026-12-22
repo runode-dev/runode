@@ -11,9 +11,7 @@ mod keys;
 
 use std::path::{Path, PathBuf};
 
-use gpui::{
-    Action, App, Context, Entity, EntityId, Focusable, MouseButton, SharedString, Window, div, prelude::*, px, svg,
-};
+use gpui::{Action, App, Context, Entity, EntityId, Focusable, SharedString, Window, div, prelude::*, px, svg};
 use runode_config::TaskPlacement;
 use runode_paths::Dirs;
 use runode_protocol::{TaskSource, TaskSourceKind};
@@ -28,9 +26,8 @@ use super::{
     files::{MenuButton, MenuItem},
     project::{TOGGLE_HEIGHT, TOGGLE_WIDTH},
 };
-use crate::ui::a11y::A11yPress;
 use crate::ui::button::Toggle;
-use crate::ui::menu::MenuHost as _;
+use crate::ui::menu::{MenuHost as _, MenuTrigger as _};
 use crate::{
     config::AppConfig,
     host_client,
@@ -124,25 +121,21 @@ fn is_custom(source: &TaskSource) -> bool {
 /// 没动它），被别的东西占着、没动的位置，再一句替哪些 agent 接上了，最后提示新开的会话才用得上。家目录下的
 /// 路径写成 `~` 开头。
 fn install_skills() -> std::io::Result<String> {
-    let dirs = Dirs::from_env();
-    let env = runode_agent_skill::Env::from_dirs(&dirs, |key| std::env::var_os(key));
-    let shown = |path: &Path| {
-        dirs.home
-            .as_deref()
-            .and_then(|home| runode_paths::home_relative(path, home, std::path::MAIN_SEPARATOR))
-            .unwrap_or_else(|| path.display().to_string())
-    };
+    let env = runode_agent_skill::Env::from_dirs(&Dirs::from_env(), |key| std::env::var_os(key));
     let mut lines = Vec::new();
     let mut agents: Vec<&'static str> = Vec::new();
     for report in runode_agent_skill::install_all(&env)? {
-        let canonical = shown(&report.canonical);
+        let canonical = display_dir(&report.canonical);
         lines.push(if report.left_as_is {
             rust_i18n::t!("skill_install.left_as_is", path = canonical).into_owned()
         } else {
             rust_i18n::t!("skill_install.done_at", path = canonical).into_owned()
         });
         lines.extend(
-            report.skipped.iter().map(|path| rust_i18n::t!("skill_install.skipped", path = shown(path)).into_owned()),
+            report
+                .skipped
+                .iter()
+                .map(|path| rust_i18n::t!("skill_install.skipped", path = display_dir(path)).into_owned()),
         );
         for (agent, _) in &report.linked {
             if !agents.contains(agent) {
@@ -300,13 +293,8 @@ impl WindowView {
                 Ok(paths) => (gpui::PromptLevel::Info, rust_i18n::t!("skill_install.done_title"), paths),
                 Err(err) => (gpui::PromptLevel::Warning, rust_i18n::t!("skill_install.failed_title"), err.to_string()),
             };
-            let Ok(answer) = cx.update(|window, cx| {
-                let ok = gpui::PromptButton::cancel(rust_i18n::t!("skill_install.ok"));
-                crate::prompt::show(window, level, &title, Some(&detail), &[ok], cx)
-            }) else {
-                return;
-            };
-            answer.await.ok();
+            let ok = rust_i18n::t!("skill_install.ok");
+            cx.update(|window, cx| crate::prompt::tell(window, level, &title, &detail, ok, cx)).ok();
         })
         .detach();
     }
@@ -413,7 +401,6 @@ impl WindowView {
     /// 标题栏右上角、面板开关左边的命令按钮，菜单挂在它下面，开着时底色亮一些。跑过命令时按钮上写着
     /// 上次跑的那条，没跑过时只有图标。
     pub(super) fn render_tasks_button(&self, window: &Window, cx: &mut Context<Self>) -> Toggle {
-        let view = cx.entity().downgrade();
         let open = self.tasks_menu_open();
         let last = self.workspace().project.tasks_last.clone();
         let label = match &last {
@@ -458,22 +445,7 @@ impl WindowView {
             })
             // 菜单开着时不挂提示：按下就开，鼠标停在按钮上，提示到点会盖在菜单上面。
             .when(!open, |button| button.tooltip(tooltip(rust_i18n::t!("tooltip.tasks"), Some(&ToggleTasks))))
-            // 菜单开着时在捕获阶段就关掉、不再往下传：菜单自己的「点到外面就关」和下面再打开的都不跑。
-            .capture_any_mouse_down(cx.listener(|this, _, window, cx| {
-                if this.tasks_menu_open() {
-                    cx.stop_propagation();
-                    this.close_menu(window, cx);
-                }
-            }))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
-                    cx.stop_propagation();
-                    this.open_tasks_menu(false, cx);
-                }),
-            )
-            // 按下鼠标就开，没有 on_click，辅助工具的按下另外登记：和快捷键一样开关菜单、开时选中第一条。
-            .on_a11y_press(view, move |this, window, cx| this.toggle_tasks(&ToggleTasks, window, cx))
+            .opens_menu(cx, Self::tasks_menu_open, |this, a11y, _, cx| this.open_tasks_menu(a11y, cx))
             .when(open, |button| button.children(self.render_dropdown_menu(super::TITLEBAR_HEIGHT, window, cx)))
     }
 

@@ -160,18 +160,14 @@ impl Render for ScreenWindow {
 fn match_appearance(window: &Window, dark: bool) {
     use objc2::{class, msg_send, runtime::AnyObject};
     use objc2_foundation::NSString;
-    use raw_window_handle::RawWindowHandle;
 
-    let Ok(handle) = raw_window_handle::HasWindowHandle::window_handle(window) else { return };
-    let RawWindowHandle::AppKit(handle) = handle.as_raw() else { return };
+    let Some(ns_window) = crate::window::ns_window(window) else { return };
     let name = NSString::from_str(if dark { "NSAppearanceNameDarkAqua" } else { "NSAppearanceNameAqua" });
-    // SAFETY: GPUI 的 AppKit 句柄指着它画画的视图，窗口开着时一直有效；这里在主线程上。
+    // SAFETY: 在主线程上给窗口发消息，`setAppearance:` 的参数是刚取来的 NSAppearance。
     unsafe {
-        let view = handle.ns_view.cast::<AnyObject>().as_ref();
-        let ns_window: *mut AnyObject = msg_send![view, window];
         let appearance: *mut AnyObject = msg_send![class!(NSAppearance), appearanceNamed: &*name];
-        if let (Some(ns_window), false) = (ns_window.as_ref(), appearance.is_null()) {
-            let _: () = msg_send![ns_window, setAppearance: appearance];
+        if !appearance.is_null() {
+            let _: () = msg_send![&*ns_window, setAppearance: appearance];
         }
     }
 }

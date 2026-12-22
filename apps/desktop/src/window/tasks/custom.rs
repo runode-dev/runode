@@ -25,7 +25,7 @@ use crate::ui::segmented::Segmented;
 use crate::{
     config::AppConfig,
     ui::{
-        a11y::{Press, StaticText},
+        a11y::{Press, StaticText, heading},
         font_size::{FontSize, scaled},
         input::{Input, InputEvent, InputState},
     },
@@ -415,16 +415,7 @@ impl WindowView {
             .flex()
             .flex_col()
             .gap(px(12.))
-            .child(
-                div()
-                    .id("add-task-title")
-                    .role(Role::Heading)
-                    .aria_level(1)
-                    .aria_label(title.clone())
-                    .text_size(FontSize::Title)
-                    .font_weight(FontWeight::BOLD)
-                    .child(title),
-            )
+            .child(heading("add-task-title", 1, title).text_size(FontSize::Title).font_weight(FontWeight::BOLD))
             .when_some(dialog.binding.as_ref(), |panel, (_, command)| {
                 panel.child(
                     div()

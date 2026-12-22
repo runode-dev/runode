@@ -264,21 +264,11 @@ fn can_keep_on_top() -> bool {
 /// 让窗口浮在别的程序的窗口上面（`on_top`），或者回到普通的层次。
 #[cfg(target_os = "macos")]
 fn keep_on_top(window: &Window, on_top: bool) {
-    use objc2::{msg_send, runtime::AnyObject};
-    use raw_window_handle::RawWindowHandle;
-
     /// `NSFloatingWindowLevel`、`NSNormalWindowLevel`。
     const FLOATING: isize = 3;
     const NORMAL: isize = 0;
-    let Ok(handle) = raw_window_handle::HasWindowHandle::window_handle(window) else { return };
-    let RawWindowHandle::AppKit(handle) = handle.as_raw() else { return };
-    // SAFETY: GPUI 的 AppKit 句柄指着它画画的视图，窗口开着时一直有效；这里在主线程上。
-    unsafe {
-        let view = handle.ns_view.cast::<AnyObject>().as_ref();
-        let ns_window: *mut AnyObject = msg_send![view, window];
-        if let Some(ns_window) = ns_window.as_ref() {
-            let _: () = msg_send![ns_window, setLevel: if on_top { FLOATING } else { NORMAL }];
-        }
+    if let Some(ns_window) = crate::window::ns_window(window) {
+        ns_window.setLevel(if on_top { FLOATING } else { NORMAL });
     }
 }
 

@@ -9,19 +9,20 @@ use std::{
 };
 
 use gpui::{
-    Action, AnyElement, AnyWindowHandle, App, Context, Div, Entity, FocusHandle, Focusable as _, MouseButton, Role,
-    SharedString, Subscription, Window, div, img, prelude::*, px, svg,
+    Action, AnyElement, AnyWindowHandle, App, Context, Div, Entity, FocusHandle, Focusable as _, Role, SharedString,
+    Subscription, Window, div, img, prelude::*, px, svg,
 };
-use runode_files::ops::{self, OpError};
+use runode_files::ops;
 use runode_protocol::{ClientMsg, HostMsg};
 use runode_ssh::Destination;
 use runode_types::shell::Quoting;
 
 use crate::ui::picker::{match_rank, matches_query};
 
-use super::{Source, clone_command, paired::AddPairedMachine, plain_in_windows_quotes, repo_name};
+use super::{Source, clone_command, list_row, paired::AddPairedMachine, plain_in_windows_quotes, repo_name};
 use crate::window::{Dropdown, TITLEBAR_HEIGHT, WindowView, status_bar::host_list::dot_color};
 use crate::{
+    file_tree::op_error_text,
     host_client::{
         hosts::{self, HostId, Status},
         paired,
@@ -29,13 +30,13 @@ use crate::{
     project_host::ProjectHost,
     remote_hosts::{default_name, display_name, has_display_name, status_text},
     ui::{
-        a11y::{A11yPress as _, Press, StaticText},
+        a11y::{Press, StaticText},
         button::{Button, ButtonSize, ButtonVariant},
         file_icons::folder_icon,
         font_size::{FontSize, scaled},
         icons::{ARROW_UP_ICON, CHEVRON_DOWN_ICON, MONITOR_ICON, PLUS_ICON, SERVER_ICON},
         input::{Input, InputEvent, InputState},
-        menu::{MenuHost as _, MenuItem},
+        menu::{MenuHost as _, MenuItem, MenuTrigger as _},
         theme::ActiveTheme as _,
         tooltip::tooltip,
     },
@@ -397,26 +398,26 @@ impl WindowView {
         .detach();
     }
 
-    /// 在远端浏览到的目录里开工作区，关掉对话框。
-    pub(super) fn open_remote_workspace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(dialog) = &self.new_workspace else {
-            return;
-        };
-        let Some(browse) = dialog.browse.as_ref() else {
-            return;
-        };
-        // 框里敲了别的路径、没按回车就点「打开」：开的是敲的那个，先列一下确认它是目录。
+    /// 列着的目录。框里敲了别的路径、没按回车时要办的是敲的那个：先列它确认是目录，列到了再办 `then`。
+    fn browsed_dir(&mut self, then: AfterList, window: &Window, cx: &mut Context<Self>) -> Option<PathBuf> {
+        let browse = self.new_workspace.as_ref()?.browse.as_ref()?;
         let typed = PathBuf::from(browse.field.read(cx).query().trim());
         if !typed.as_os_str().is_empty() && browse.path.as_ref() != Some(&typed) {
-            self.list_remote(Some(typed), Some((window.window_handle(), Self::open_remote_workspace)), cx);
-            return;
+            self.list_remote(Some(typed), Some((window.window_handle(), then)), cx);
+            return None;
         }
-        let Some(path) = browse.path.clone() else {
+        browse.path.clone()
+    }
+
+    /// 在远端浏览到的目录里开工作区，关掉对话框。
+    pub(super) fn open_remote_workspace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(path) = self.browsed_dir(Self::open_remote_workspace, window, cx) else {
             return;
         };
-        let host = dialog.host.clone();
-        self.new_workspace = None;
-        self.open_remote_dir(&host, path, None, window, cx);
+        let Some(dialog) = self.new_workspace.take() else {
+            return;
+        };
+        self.open_remote_dir(&dialog.host, path, None, window, cx);
     }
 
     /// 在远端主机 `host` 的目录 `path` 上开工作区，名字按目录取；`command` 给了就在第一个终端里跑它。不跑命令、
@@ -451,22 +452,16 @@ impl WindowView {
     /// 在远端浏览到的目录下按名字框建一个目录，在它上面开工作区；克隆（`Source::Clone`）时接着在第一个终端里
     /// 把地址框里的仓库克隆进去，名字空着时用仓库名。建不出来时原因写在对话框里，对话框还在。还在列目录时不建。
     pub(super) fn create_remote_workspace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(dialog) = &self.new_workspace else {
+            return;
+        };
+        if dialog.host.is_local() || dialog.browse.as_ref().is_none_or(|browse| browse.loading) {
+            return;
+        }
+        let Some(parent) = self.browsed_dir(Self::create_remote_workspace, window, cx) else {
+            return;
+        };
         let Some(dialog) = &mut self.new_workspace else {
-            return;
-        };
-        if dialog.host.is_local() {
-            return;
-        }
-        let Some(browse) = dialog.browse.as_ref().filter(|browse| !browse.loading) else {
-            return;
-        };
-        // 框里敲了别的路径、没按回车就点了建：建在敲的那个下面，先列一下确认它是目录。
-        let typed = PathBuf::from(browse.field.read(cx).query().trim());
-        if !typed.as_os_str().is_empty() && browse.path.as_ref() != Some(&typed) {
-            self.list_remote(Some(typed), Some((window.window_handle(), Self::create_remote_workspace)), cx);
-            return;
-        }
-        let Some(parent) = browse.path.clone() else {
             return;
         };
         let clone = dialog.source == Some(Source::Clone);
@@ -509,12 +504,7 @@ impl WindowView {
                     return;
                 };
                 if let Err(err) = created {
-                    dialog.error = Some(match err {
-                        OpError::Exists => rust_i18n::t!("files.exists", name = dir_name).into_owned(),
-                        OpError::NewlineInName => rust_i18n::t!("files.newline_in_name").into_owned(),
-                        OpError::Io(err) => err.to_string(),
-                        OpError::IntoItself => rust_i18n::t!("files.into_itself", name = dir_name).into_owned(),
-                    });
+                    dialog.error = Some(op_error_text(&err, &dir_name));
                     cx.notify();
                     return;
                 }
@@ -532,7 +522,6 @@ impl WindowView {
         let fg = cx.theme().foreground;
         let open = self.host_menu_open();
         let name = display_name(&dialog.host, cx);
-        let view = cx.entity().downgrade();
         let picker = Button::new(
             "new-workspace-host",
             rust_i18n::t!("workspace.host_button", host = name.as_str()).into_owned(),
@@ -545,27 +534,7 @@ impl WindowView {
         .when(open, |button| button.bg(cx.theme().mix(0.10)))
         .child(div().min_w_0().truncate().font_weight(gpui::FontWeight::MEDIUM).child(name))
         .child(svg().flex_none().path(CHEVRON_DOWN_ICON).size(px(12.)).text_color(fg.opacity(0.6)))
-        // 菜单开着时在捕获阶段就关掉、不再往下传：菜单自己的「点到外面就关」和下面再打开的都不跑。
-        .capture_any_mouse_down(cx.listener(|this, _, window, cx| {
-            if this.host_menu_open() {
-                cx.stop_propagation();
-                this.close_menu(window, cx);
-            }
-        }))
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(|this, _, _, cx| {
-                cx.stop_propagation();
-                this.open_host_menu(false, cx);
-            }),
-        )
-        .on_a11y_press(view, |this, window, cx| {
-            if this.host_menu_open() {
-                this.close_menu(window, cx);
-            } else {
-                this.open_host_menu(true, cx);
-            }
-        })
+        .opens_menu(cx, Self::host_menu_open, |this, a11y, _, cx| this.open_host_menu(a11y, cx))
         // 菜单最高到窗口底边，按钮的下沿取对话框顶上这一行大致的位置。
         .when(open, |button| button.children(self.render_dropdown_menu_rightward(TITLEBAR_HEIGHT + 150., window, cx)));
         let status = (!dialog.host.is_local()).then(|| {
@@ -651,18 +620,7 @@ impl WindowView {
             .take(MAX_HOSTS)
             .map(|host| {
                 let name = host.clone();
-                div()
-                    .id(SharedString::from(format!("ssh-host-{host}")))
-                    .role(Role::Button)
-                    .aria_label(host.clone())
-                    .flex_none()
-                    .h(scaled(26.))
-                    .px(px(8.))
-                    .flex()
-                    .items_center()
-                    .rounded(px(4.))
-                    .cursor_pointer()
-                    .hover(move |row| row.bg(hover_bg))
+                list_row(format!("ssh-host-{host}"), host.clone(), hover_bg)
                     .child(div().flex_1().min_w_0().truncate().child(host.clone()))
                     .on_press(cx, move |this, window, cx| this.connect_ssh(name.clone(), window, cx))
                     .into_any_element()
@@ -713,30 +671,10 @@ impl WindowView {
                 div().id("ssh-waiting").aria_static_text(text.clone()).text_color(fg.opacity(0.55)).child(text),
             ));
         };
-        // 列表限了高，行不收缩，多出来的滚动。
         let row = |id: SharedString, label: String, icon: AnyElement, dim: bool| {
-            div()
-                .id(id)
-                .role(Role::Button)
-                .aria_label(label.clone())
-                .flex_none()
-                .h(scaled(26.))
-                .px(px(8.))
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .rounded(px(4.))
-                .cursor_pointer()
-                .hover(move |row| row.bg(hover_bg))
-                .child(icon)
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .when(dim, |text| text.text_color(fg.opacity(0.55)))
-                        .child(label),
-                )
+            list_row(id, label.clone(), hover_bg).child(icon).child(
+                div().flex_1().min_w_0().truncate().when(dim, |text| text.text_color(fg.opacity(0.55))).child(label),
+            )
         };
         let up = browse.path.as_deref().and_then(Path::parent).map(Path::to_path_buf);
         let up_row = up.map(|parent| {

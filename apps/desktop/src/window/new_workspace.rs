@@ -10,7 +10,7 @@ use crate::ui::theme::ActiveTheme as _;
 use std::path::PathBuf;
 
 use gpui::{
-    App, Axis, Context, Div, Entity, ExternalPaths, FocusHandle, Focusable, FontWeight, Hsla, KeyDownEvent,
+    App, Axis, Context, Div, ElementId, Entity, ExternalPaths, FocusHandle, Focusable, FontWeight, Hsla, KeyDownEvent,
     MouseButton, PathPromptOptions, Role, ScrollHandle, SharedString, Stateful, Subscription, Window, div, prelude::*,
     px, svg,
 };
@@ -21,10 +21,10 @@ use crate::ui::button::{Button, ButtonSize, ButtonVariant};
 use crate::{
     ui::icons::{CLOSE_ICON, FOLDER_OPEN_ICON, GLOBE_ICON, PLUS_ICON},
     ui::{
-        a11y::{Press, StaticText as _},
+        a11y::{Press, StaticText as _, heading},
         card::Card,
         dialog::Dialog,
-        font_size::FontSize,
+        font_size::{FontSize, scaled},
         input::{Input, InputEvent, InputState},
         scrollbar::scrollbar,
     },
@@ -97,6 +97,23 @@ impl NewWorkspaceDialog {
     pub(super) fn name_text(&self, cx: &App) -> String {
         self.name.as_ref().map(|(name, _)| name.read(cx).query().trim().to_owned()).unwrap_or_default()
     }
+}
+
+/// 列表里可点的一行，`label` 是报给辅助工具的名字，行里的内容由调用方接着放。列表限了高，行不收缩，多出来的滚动。
+fn list_row(id: impl Into<ElementId>, label: impl Into<SharedString>, hover_bg: Hsla) -> Stateful<Div> {
+    div()
+        .id(id)
+        .role(Role::Button)
+        .aria_label(label)
+        .flex_none()
+        .h(scaled(26.))
+        .px(px(8.))
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .rounded(px(4.))
+        .cursor_pointer()
+        .hover(move |row| row.bg(hover_bg))
 }
 
 /// 在 shell 里把 `url` 克隆进当前目录的命令，`quoting` 是那个 shell 加引号的写法。`--` 把地址和选项隔开：
@@ -485,14 +502,9 @@ impl WindowView {
                     .items_center()
                     .justify_between()
                     .child(
-                        div()
-                            .id("new-workspace-title")
-                            .role(Role::Heading)
-                            .aria_level(1)
-                            .aria_label(title.clone())
+                        heading("new-workspace-title", 1, title.clone())
                             .text_size(FontSize::Heading)
-                            .font_weight(FontWeight::BOLD)
-                            .child(title.clone()),
+                            .font_weight(FontWeight::BOLD),
                     )
                     .child(close),
             )
@@ -501,17 +513,7 @@ impl WindowView {
             .children(pairing)
             .children(local_error)
             .child(card().child(div().child(browse).children(browse_body)))
-            .child(
-                div()
-                    .id("new-workspace-other")
-                    .role(Role::Heading)
-                    .aria_level(2)
-                    .aria_label(other.clone())
-                    .flex_none()
-                    .pt(px(4.))
-                    .text_color(fg.opacity(0.6))
-                    .child(other),
-            )
+            .child(heading("new-workspace-other", 2, other).flex_none().pt(px(4.)).text_color(fg.opacity(0.6)))
             .child(
                 card()
                     .child(div().child(clone).children(clone_url).children(clone_body))

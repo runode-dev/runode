@@ -7,7 +7,8 @@
 //! `is_dismiss_key` 判断。
 
 use gpui::{
-    AnyElement, App, Div, ElementId, Hsla, Keystroke, MouseButton, SharedString, Stateful, Window, div, prelude::*, px,
+    AnyElement, App, Div, ElementId, FocusHandle, Hsla, Keystroke, MouseButton, SharedString, Stateful, Window, div,
+    prelude::*, px,
 };
 
 use crate::{font_size::FontSize, panel::TITLEBAR_HEIGHT, theme::ActiveTheme as _};
@@ -32,6 +33,17 @@ pub fn backdrop(id: impl Into<ElementId>) -> Stateful<Div> {
 /// 关掉对话框的键：不带修饰键的 Esc。
 pub fn is_dismiss_key(keystroke: &Keystroke) -> bool {
     keystroke.key == "escape" && !keystroke.modifiers.modified()
+}
+
+/// 焦点挪到 `fields` 里的后一个（`back` 时前一个），到头了绕回另一头；焦点不在这些里时到第一个。`fields` 不能为空。
+pub fn cycle_focus(fields: &[FocusHandle], back: bool, window: &mut Window, cx: &mut App) {
+    let next = match fields.iter().position(|field| field.is_focused(window)) {
+        Some(at) if back => (at + fields.len() - 1) % fields.len(),
+        Some(at) => (at + 1) % fields.len(),
+        None => 0,
+    };
+    cx.stop_propagation();
+    window.focus(&fields[next], cx);
 }
 
 #[derive(IntoElement)]

@@ -11,9 +11,7 @@ use std::path::{Path, PathBuf};
 
 use crate::file_tree::{FileTree, FileTreeEvent, Input};
 use futures::FutureExt as _;
-use gpui::{
-    Context, Div, Entity, Focusable, FontWeight, PromptButton, PromptLevel, Stateful, Window, div, prelude::*, px,
-};
+use gpui::{Context, Div, Entity, Focusable, FontWeight, PromptLevel, Stateful, Window, div, prelude::*, px};
 use runode_config::PreviewClick;
 use runode_types::shell::Quoting;
 
@@ -156,8 +154,12 @@ impl WindowView {
                     self.insert_tab(self.workspace().active + 1, view, window, cx);
                 }
             }
-            FileTreeEvent::Moved { from, to, host } => self.move_previews(from, to, host.as_deref(), cx),
-            FileTreeEvent::Removed { path, host } => self.close_previews_under(path, host.as_deref(), window, cx),
+            FileTreeEvent::Moved { from, to, host } => {
+                self.with_preview(cx, |panel, cx| panel.moved(from, to, host.as_deref(), cx))
+            }
+            FileTreeEvent::Removed { path, host } => {
+                self.with_preview(cx, |panel, cx| panel.close_under(path, host.as_deref(), window, cx))
+            }
             FileTreeEvent::Refresh => self.refresh_project(cx),
             FileTreeEvent::FocusTerminal => self.focus_terminal(window, cx),
             FileTreeEvent::OptionsChanged => self.save(cx),
@@ -299,16 +301,7 @@ impl WindowView {
                     let detail = format!("{err:#}");
                     let title = rust_i18n::t!("ssh.upload_failed", host = crate::remote_hosts::display_name(&id, cx))
                         .into_owned();
-                    // 只说一声，但收的那头要留到框关掉。
-                    let answer = crate::prompt::show(
-                        window,
-                        PromptLevel::Warning,
-                        &title,
-                        Some(&detail),
-                        &[PromptButton::cancel(rust_i18n::t!("ssh.ok"))],
-                        cx,
-                    );
-                    cx.foreground_executor().spawn(answer).detach();
+                    crate::prompt::tell(window, PromptLevel::Warning, &title, &detail, rust_i18n::t!("ssh.ok"), cx);
                 }
             })
             .ok();

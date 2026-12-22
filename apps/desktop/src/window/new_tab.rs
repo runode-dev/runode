@@ -8,7 +8,7 @@
 use std::time::Duration;
 
 use gpui::Task;
-use gpui::{App, Context, Focusable, MouseButton, Window, prelude::*};
+use gpui::{App, Context, Focusable, Window, prelude::*};
 use runode_agent::models::{LAUNCHERS, Launcher, listed, same_kind};
 use runode_protocol::{ShellProfile, ShellProfileKind};
 
@@ -16,10 +16,9 @@ use super::{Dropdown, NewAgentTab, NewShellTab, NewTab, TITLEBAR_HEIGHT, WindowV
 use crate::{
     host_client::hosts::{HostId, link_of},
     ui::{
-        a11y::A11yPress as _,
         button::Button,
         icons::{GIT_ICON, POWERSHELL_ICON, TERMINAL_ICON},
-        menu::{MenuHost as _, MenuItem},
+        menu::{MenuHost as _, MenuItem, MenuTrigger as _},
         theme::ActiveTheme as _,
     },
 };
@@ -100,7 +99,7 @@ impl WindowView {
         cx.spawn_in(window, async move |this, cx| {
             let agents = job.await;
             this.update_in(cx, |this, window, cx| {
-                if this.store_installed_agents(host, agents, cx) {
+                if this.store_listing(host, agents, |this| &mut this.installed_agents, cx) {
                     this.open_agent(index, window, cx);
                 }
             })
@@ -125,36 +124,28 @@ impl WindowView {
     /// 有哪些 shell 时先在后台问，问到了再开。
     pub(super) fn new_shell_tab(&mut self, action: &NewShellTab, window: &mut Window, cx: &mut Context<Self>) {
         let index = action.0;
-        if let Some(shells) = self.listed_shells() {
-            let program = shells.get(index).map(|shell| shell.program.clone());
-            self.open_shell(index, shells.is_empty(), program, window, cx);
+        if self.listed_shells().is_some() {
+            self.open_shell(index, window, cx);
             return;
         }
         let (host, job) = self.ask_shells(cx);
         cx.spawn_in(window, async move |this, cx| {
             let shells = job.await;
             this.update_in(cx, |this, window, cx| {
-                if !this.store_shells(host, shells, cx) {
-                    return;
+                if this.store_listing(host, shells, |this| &mut this.shells, cx) {
+                    this.open_shell(index, window, cx);
                 }
-                let shells = this.listed_shells().unwrap_or_default();
-                let program = shells.get(index).map(|shell| shell.program.clone());
-                this.open_shell(index, shells.is_empty(), program, window, cx);
             })
             .ok();
         })
         .detach();
     }
 
-    /// 开第 `index` 个 shell：主机没列出可挑的（`none_listed`）时第一个是默认 shell，序号超出了什么都不做。
-    fn open_shell(
-        &mut self,
-        index: usize,
-        none_listed: bool,
-        program: Option<String>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    /// 开第 `index` 个 shell：主机没列出可挑的时第一个是默认 shell，序号超出了什么都不做。
+    fn open_shell(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let shells = self.listed_shells().unwrap_or_default();
+        let none_listed = shells.is_empty();
+        let program = shells.get(index).map(|shell| shell.program.clone());
         if none_listed && index == 0 {
             self.new_tab(&NewTab, window, cx);
         } else if let Some(program) = program
@@ -173,33 +164,11 @@ impl WindowView {
 
     /// 给弹出新建标签菜单的按钮挂上菜单：按下弹出、再按收起，菜单画在按钮下面往右展开。
     pub(super) fn with_new_tab_menu(&self, button: Button, window: &Window, cx: &mut Context<Self>) -> Button {
-        let view = cx.entity().downgrade();
         let open = self.new_tab_menu_open();
         button
             .aria_expanded(open)
             .when(open, |button| button.bg(cx.theme().mix(0.10)))
-            // 菜单开着时在捕获阶段就关掉、不再往下传：菜单自己的「点到外面就关」和下面再打开的都不跑。
-            .capture_any_mouse_down(cx.listener(|this, _, window, cx| {
-                if this.new_tab_menu_open() {
-                    cx.stop_propagation();
-                    this.close_menu(window, cx);
-                }
-            }))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
-                    cx.stop_propagation();
-                    this.open_new_tab_menu(false, cx);
-                }),
-            )
-            // 按下鼠标就开，辅助工具的按下另外登记：开时选中第一项，开着时收起。
-            .on_a11y_press(view, |this, window, cx| {
-                if this.new_tab_menu_open() {
-                    this.close_menu(window, cx);
-                } else {
-                    this.open_new_tab_menu(true, cx);
-                }
-            })
+            .opens_menu(cx, Self::new_tab_menu_open, |this, a11y, _, cx| this.open_new_tab_menu(a11y, cx))
             .when(open, |button| button.children(self.render_dropdown_menu_rightward(TITLEBAR_HEIGHT, window, cx)))
     }
 
@@ -253,7 +222,7 @@ impl WindowView {
         let (host, job) = self.ask_shells(cx);
         cx.spawn(async move |this, cx| {
             let shells = job.await;
-            this.update(cx, |this, cx| this.store_shells(host, shells, cx)).ok();
+            this.update(cx, |this, cx| this.store_listing(host, shells, |this| &mut this.shells, cx)).ok();
         })
         .detach();
     }
@@ -270,15 +239,22 @@ impl WindowView {
         (host, job)
     }
 
-    /// 记下 `host` 回的 shell，菜单开着且有变化时换掉它的各项。问的时候所在的工作区已经换到别的主机上时
-    /// 不记、返回假：那边的回话可能先到，不拿这个晚到的盖掉它。
-    fn store_shells(&mut self, host: HostId, shells: Vec<ShellProfile>, cx: &mut Context<Self>) -> bool {
+    /// 把 `host` 回的 `listing`（shell 或装着的 agent）记进 `slot`，菜单开着且有变化时换掉它的各项。问的时候所在的
+    /// 工作区已经换到别的主机上时不记、返回假：那边的回话可能先到，不拿这个晚到的盖掉它。
+    fn store_listing<T: PartialEq>(
+        &mut self,
+        host: HostId,
+        listing: T,
+        slot: fn(&mut Self) -> &mut Option<(HostId, T)>,
+        cx: &mut Context<Self>,
+    ) -> bool {
         if host != self.workspace().host {
             return false;
         }
-        let found = Some((host, shells));
-        if self.shells != found {
-            self.shells = found;
+        let found = Some((host, listing));
+        let slot = slot(self);
+        if *slot != found {
+            *slot = found;
             if self.new_tab_menu_open() {
                 let items = self.new_tab_menu_items(cx);
                 self.replace_menu_items(items, cx);
@@ -300,7 +276,7 @@ impl WindowView {
         let (host, job) = self.ask_installed_agents(self.workspace().host.clone(), cx);
         cx.spawn(async move |this, cx| {
             let agents = job.await;
-            this.update(cx, |this, cx| this.store_installed_agents(host, agents, cx)).ok();
+            this.update(cx, |this, cx| this.store_listing(host, agents, |this| &mut this.installed_agents, cx)).ok();
         })
         .detach();
     }
@@ -319,23 +295,6 @@ impl WindowView {
             installed_agents(&programs, &found)
         });
         (host, job)
-    }
-
-    /// 记下 `host` 上找到的 agent，菜单开着且有变化时换掉它的各项。问的时候所在的工作区已经换到别的主机上时
-    /// 不记、返回假：那边的回话可能先到，不拿这个晚到的盖掉它。
-    fn store_installed_agents(&mut self, host: HostId, agents: Vec<Installed>, cx: &mut Context<Self>) -> bool {
-        if host != self.workspace().host {
-            return false;
-        }
-        let found = Some((host, agents));
-        if self.installed_agents != found {
-            self.installed_agents = found;
-            if self.new_tab_menu_open() {
-                let items = self.new_tab_menu_items(cx);
-                self.replace_menu_items(items, cx);
-            }
-        }
-        true
     }
 }
 

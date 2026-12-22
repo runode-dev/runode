@@ -8,34 +8,29 @@ use std::{
     io::{self, Read as _, Write as _},
     path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
-    thread,
     time::{SystemTime, UNIX_EPOCH},
 };
 
 use anyhow::{Context as _, bail};
 use runode_files::ops::{self, OpError};
 use runode_protocol::{
-    Frame, FrameKind, read_frame_limited,
+    Frame, FrameKind,
     remote_files::{
         FILES_VERSION, FailureKind, FileEntry, FileVersion, FilesClientMsg, FilesHostMsg, MAX_EDIT_BYTES,
         MAX_FILES_FRAME, MAX_LISTING, MAX_WRITE_BYTES, WriteMode,
     },
-    write_control, write_frame,
+    write_frame,
 };
 
+use super::channel::{self, control, send};
 use crate::host_client::UnixStream;
 
 /// 给远程访问的一条新连接，另一头由后台线程按 `runode_protocol::remote_files` 应答。
 pub fn connect() -> io::Result<UnixStream> {
-    let (ours, theirs) = runode_host::socket_pair()?;
-    thread::Builder::new().name("remote-files".into()).spawn(move || {
+    channel::connect("files", |stream| {
         let dirs = runode_paths::Dirs::from_env();
-        let places = Places { home: dirs.home.clone(), home_trash: dirs.trash_dir() };
-        if let Err(err) = serve_in(&ours, &places) {
-            tracing::debug!("remote files ended: {err:#}");
-        }
-    })?;
-    Ok(theirs)
+        serve_in(stream, &Places { home: dirs.home.clone(), home_trash: dirs.trash_dir() })
+    })
 }
 
 /// 这台电脑上的几个位置：没给路径时列的家目录、Linux 上家目录的回收站（`runode_files::ops::trash` 的
@@ -308,18 +303,7 @@ fn text(path: &Path) -> String {
 
 /// 读一帧；对面断开时为 `None`。
 fn read(stream: &UnixStream) -> anyhow::Result<Option<Frame>> {
-    Ok(read_frame_limited(&mut &*stream, MAX_FILES_FRAME)?)
-}
-
-fn control(frame: &Frame) -> anyhow::Result<FilesClientMsg> {
-    if frame.kind != FrameKind::Control {
-        bail!("expected a control frame, got {:?}", frame.kind);
-    }
-    Ok(frame.message()?)
-}
-
-fn send(stream: &UnixStream, message: &FilesHostMsg) -> anyhow::Result<()> {
-    Ok(write_control(&mut &*stream, message)?)
+    channel::read(stream, MAX_FILES_FRAME)
 }
 
 #[cfg(test)]

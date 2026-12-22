@@ -3,20 +3,21 @@
 
 use std::io;
 
-use gpui::{AnyElement, Context, Div, FontWeight, Role, SharedString, Stateful, div, prelude::*, px, svg};
+use gpui::{AnyElement, Context, Div, FontWeight, SharedString, Stateful, div, prelude::*, px, svg};
 use runode_agent_skill::{Env, State};
 
+use super::Onboarding;
 #[cfg(target_os = "macos")]
 use super::Step;
-use super::{Onboarding, text_label};
 #[cfg(not(target_os = "macos"))]
 use crate::ui::font_size::scaled;
 #[cfg(target_os = "macos")]
 use crate::ui::icons::MONITOR_ICON;
 use crate::ui::{
-    a11y::{Press as _, StaticText as _},
+    a11y::{Press as _, StaticText as _, heading, static_text},
     badge::{Badge, BadgeVariant},
     button::{Button, ButtonVariant},
+    card::surface_card,
     font_size::FontSize,
     icons::{CHECK_ICON, SPARKLE_ICON},
     theme::Theme,
@@ -87,13 +88,7 @@ impl Onboarding {
             let mut installed = Installed::default();
             for report in runode_agent_skill::install_all(&env)? {
                 if report.left_as_is {
-                    let home = env.home.as_deref();
-                    let path = home
-                        .and_then(|home| {
-                            runode_paths::home_relative(&report.canonical, home, std::path::MAIN_SEPARATOR)
-                        })
-                        .unwrap_or_else(|| report.canonical.display().to_string());
-                    installed.left_as_is.push(path);
+                    installed.left_as_is.push(crate::ui::display_dir(&report.canonical));
                 }
                 for (agent, _) in report.linked {
                     if !installed.agents.contains(&agent) {
@@ -119,14 +114,7 @@ impl Onboarding {
 
     /// 标题下面的内容：一张卡片，左边 skill，macOS 上右边隔一条竖线是权限。
     pub(super) fn render_setup(&self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
-        let card = div()
-            .w_full()
-            .rounded(px(12.))
-            .bg(theme.surface)
-            .border_1()
-            .border_color(theme.border)
-            .flex()
-            .child(self.render_skill(theme, cx));
+        let card = surface_card(theme).w_full().flex().child(self.render_skill(theme, cx));
         #[cfg(target_os = "macos")]
         let card =
             card.child(div().flex_none().w(px(1.)).bg(theme.border)).child(self.render_permissions_card(theme, cx));
@@ -244,18 +232,7 @@ fn header(id: &'static str, icon: &'static str, title: String, badge: Badge, the
         .items_center()
         .gap(px(10.))
         .child(svg().path(icon).flex_none().size(px(18.)).text_color(theme.foreground))
-        .child(
-            div()
-                .id(id)
-                .role(Role::Heading)
-                .aria_level(2)
-                .aria_label(title.clone())
-                .flex_1()
-                .min_w_0()
-                .text_size(FontSize::Large)
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(title),
-        )
+        .child(heading(id, 2, title).flex_1().min_w_0().text_size(FontSize::Large).font_weight(FontWeight::SEMIBOLD))
         .child(badge)
 }
 
@@ -271,7 +248,7 @@ fn body_color(theme: &Theme) -> gpui::Hsla {
 
 /// 栏里的一段字。
 fn note(id: &'static str, text: String, color: gpui::Hsla) -> Stateful<Div> {
-    text_label(id, text, color).text_size(FontSize::Body)
+    static_text(id, text).text_color(color).text_size(FontSize::Body)
 }
 
 /// 栏底的按钮，排在最下面，几栏的按钮对齐。

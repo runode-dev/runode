@@ -7,7 +7,7 @@
 
 use gpui::{App, AppContext as _, Context, Entity, Focusable as _, Subscription, Window};
 
-use super::WindowView;
+use super::{WindowView, remote::with_front_window};
 use crate::settings::{Close, SettingsView};
 
 pub(super) struct SettingsPage {
@@ -20,18 +20,7 @@ pub(super) struct SettingsPage {
 /// 按 ⌘, 或点菜单时，GPUI 正在那个窗口里派发这个动作，窗口被借走了，这时 `update` 它会失败；
 /// 等这一轮派发结束再打开。
 pub(crate) fn show_settings(cx: &mut App) {
-    cx.defer(|cx| {
-        if super::remote::windows(cx).is_empty() {
-            super::open_window(cx, None);
-        }
-        let Some(handle) = super::remote::front_window(cx) else { return };
-        if let Err(err) = handle.update(cx, |view, window, cx| {
-            window.activate_window();
-            view.open_settings(window, cx);
-        }) {
-            tracing::warn!("failed to open the settings page: {err:#}");
-        }
-    });
+    cx.defer(|cx| with_front_window("settings page", cx, |view, window, cx| view.open_settings(window, cx)));
 }
 
 impl WindowView {

@@ -12,9 +12,8 @@ mod state;
 use std::sync::Arc;
 
 use gpui::{
-    Action, AnyElement, App, Context, Div, ElementId, EventEmitter, FocusHandle, Focusable, FontWeight, Hsla, Image,
-    ImageFormat, KeyDownEvent, Render, Role, ScrollHandle, Stateful, Subscription, Window, div, img, point, prelude::*,
-    px, svg,
+    Action, AnyElement, App, Context, Div, EventEmitter, FocusHandle, Focusable, FontWeight, Image, ImageFormat,
+    KeyDownEvent, Render, Role, ScrollHandle, Stateful, Subscription, Window, div, img, point, prelude::*, px, svg,
 };
 
 #[cfg(target_os = "macos")]
@@ -39,15 +38,21 @@ use crate::{
         self,
         a11y::{Press as _, StaticText as _},
         button::{Button, ButtonSize, ButtonVariant},
+        card::surface_card,
         dialog::is_dismiss_key,
         font_size::{FontSize, scaled},
-        icons::{ARROW_LEFT_ICON, CHECK_ICON, CLOSE_ICON, PALETTE_ICON, PLUG_ICON},
+        icons::{ARROW_LEFT_ICON, CHECK_ICON, PALETTE_ICON, PLUG_ICON},
         kbd::Kbd,
         keys,
+        page::{close_button, headline, lead, primary},
         theme::{ActiveTheme as _, Theme},
     },
     window::{GotoAgent, NewSplitRight, NextAgent},
 };
+
+/// 每步的大标题和下面那段说明的元素 id，一步里各只有一个。
+const HEADLINE: &str = "onboarding-headline";
+const LEAD: &str = "onboarding-lead";
 
 /// 这一页要窗口办的事。
 pub(crate) enum OnboardingEvent {
@@ -138,19 +143,7 @@ impl Render for Onboarding {
             .font_weight(FontWeight::SEMIBOLD)
             .child(rust_i18n::t!("onboarding.title").into_owned());
         let label = rust_i18n::t!("onboarding.close").into_owned();
-        let close = Button::new("onboarding-close", label.clone())
-            .variant(ButtonVariant::Ghost)
-            .icon(CLOSE_ICON)
-            .icon_size(13.)
-            .h(scaled(28.))
-            .pl(px(9.))
-            .pr(px(6.))
-            .gap(px(7.))
-            .rounded(px(7.))
-            .text_color(theme.subtle_foreground)
-            .occlude()
-            .child(label)
-            .child(Kbd::new("esc"))
+        let close = close_button("onboarding-close", label.clone(), label, theme)
             .on_press(cx, |_, _, cx| cx.emit(OnboardingEvent::Close));
         let header = div()
             .flex_none()
@@ -251,8 +244,8 @@ impl Onboarding {
             .gap(px(18.))
             .text_center()
             .child(logo)
-            .child(headline(rust_i18n::t!("onboarding.welcome_title").into_owned(), 36.))
-            .child(lead(rust_i18n::t!("onboarding.welcome_body").into_owned(), theme).max_w(scaled(560.)))
+            .child(headline(HEADLINE, rust_i18n::t!("onboarding.welcome_title").into_owned(), 36.))
+            .child(lead(LEAD, rust_i18n::t!("onboarding.welcome_body").into_owned(), theme).max_w(scaled(560.)))
             .child(
                 div().pt(px(12.)).child(
                     primary("onboarding-continue", rust_i18n::t!("onboarding.continue").into_owned(), true)
@@ -284,8 +277,8 @@ fn render_stage(icon: &'static str, title: String, lead_text: String, body: AnyE
                 .gap(px(10.))
                 .text_center()
                 .child(badge(icon, 44., theme))
-                .child(headline(title, 24.))
-                .child(lead(lead_text, theme)),
+                .child(headline(HEADLINE, title, 24.))
+                .child(lead(LEAD, lead_text, theme)),
         )
         .child(body)
 }
@@ -313,17 +306,12 @@ fn render_done(theme: &Theme, cx: &mut Context<Onboarding>) -> Div {
         (&NextAgent, "onboarding-key-next-agent", rust_i18n::t!("onboarding.key_next_agent").into_owned()),
         (&NewSplitRight, "onboarding-key-split-right", rust_i18n::t!("onboarding.key_split_right").into_owned()),
     ];
-    let card = div()
-        .w_full()
-        .rounded(px(12.))
-        .bg(theme.surface)
-        .border_1()
-        .border_color(theme.border)
-        .overflow_hidden()
-        .children(rows.into_iter().enumerate().map(|(ix, (action, id, label))| {
+    let card = surface_card(theme).w_full().overflow_hidden().children(rows.into_iter().enumerate().map(
+        |(ix, (action, id, label))| {
             shortcut_row(id, label, keys::binding_caps(action, cx), theme)
                 .when(ix > 0, |row| row.border_t_1().border_color(theme.border))
-        }));
+        },
+    ));
     div()
         .flex()
         .flex_col()
@@ -331,8 +319,8 @@ fn render_done(theme: &Theme, cx: &mut Context<Onboarding>) -> Div {
         .gap(px(18.))
         .text_center()
         .child(badge(CHECK_ICON, 56., theme))
-        .child(headline(rust_i18n::t!("onboarding.done_title").into_owned(), 32.))
-        .child(lead(rust_i18n::t!("onboarding.done_body").into_owned(), theme))
+        .child(headline(HEADLINE, rust_i18n::t!("onboarding.done_title").into_owned(), 32.))
+        .child(lead(LEAD, rust_i18n::t!("onboarding.done_body").into_owned(), theme))
         .child(div().w_full().max_w(scaled(520.)).pt(px(8.)).child(card))
         .child(
             div().pt(px(12.)).child(
@@ -370,18 +358,6 @@ fn shortcut_row(id: &'static str, label: String, caps: Option<Vec<Vec<String>>>,
         .child(keys)
 }
 
-/// 主按钮：反色、圆角到底。`text` 是报给辅助工具的名字，`arrow` 时画出来的字后面带个箭头。
-fn primary(id: &'static str, text: String, arrow: bool) -> Button {
-    let shown = if arrow { format!("{text}  →") } else { text.clone() };
-    Button::new(id, text)
-        .variant(ButtonVariant::Default)
-        .with_size(ButtonSize::Lg)
-        .rounded_full()
-        .font_weight(FontWeight::MEDIUM)
-        .cursor_pointer()
-        .child(shown)
-}
-
 /// 一步顶上那个圆底的图标。
 fn badge(icon: &'static str, size: f32, theme: &Theme) -> Div {
     div()
@@ -393,29 +369,4 @@ fn badge(icon: &'static str, size: f32, theme: &Theme) -> Div {
         .items_center()
         .justify_center()
         .child(svg().path(icon).size(px(size * 0.46)).text_color(theme.foreground))
-}
-
-/// 每步的大标题；每页只有一个，id 写死。
-fn headline(text: String, size: f32) -> Stateful<Div> {
-    div()
-        .id("onboarding-headline")
-        .role(Role::Heading)
-        .aria_level(1)
-        .aria_label(text.clone())
-        .text_size(scaled(size))
-        .line_height(scaled(size * 1.2))
-        .font_weight(FontWeight::BOLD)
-        .child(text)
-}
-
-/// 大标题下面的一段说明；每页只有一段，id 写死。
-fn lead(text: String, theme: &Theme) -> Stateful<Div> {
-    text_label("onboarding-lead", text, theme.foreground.opacity(0.6))
-        .text_size(FontSize::Title)
-        .line_height(scaled(24.))
-}
-
-/// 一句报给辅助工具的文字：GPUI 不报子元素里的文字，要另外写。
-fn text_label(id: impl Into<ElementId>, text: String, color: Hsla) -> Stateful<Div> {
-    div().id(id).aria_static_text(text.clone()).text_color(color).child(text)
 }

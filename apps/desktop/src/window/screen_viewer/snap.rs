@@ -117,8 +117,7 @@ impl WindowView {
     /// 藏着的那台吸附着的远程桌面 `id` 归到当前 workspace（钉住的不用）。
     pub(super) fn claim_snap(&mut self, id: EntityId) {
         let workspace = self.workspace().id;
-        let Some(ix) = self.screen_viewers.position(id) else { return };
-        if let Placement::Snapped(snap) = &mut self.screen_viewers.open[ix].placement
+        if let Some(snap) = self.screen_viewers.snap_mut(id)
             && !snap.pinned
         {
             snap.workspace = workspace;
@@ -390,30 +389,15 @@ impl WindowView {
         let room = SNAP_RATIO_MAX - self.ratios(&others).sum::<f32>();
         // 别的几台缩到让不出 `SNAP_RATIO_MIN` 时以总和不超过上限为准，不然画的时候又要缩。
         let ratio = ratio.max(SNAP_RATIO_MIN).min(room);
-        if let Some(ix) = self.screen_viewers.position(id)
-            && let Placement::Snapped(snap) = &mut self.screen_viewers.open[ix].placement
-        {
+        if let Some(snap) = self.screen_viewers.snap_mut(id) {
             snap.ratio = ratio;
         }
     }
 
-    /// 辅助工具加减一下：这台吸附着的远程桌面占那一栏的比例加 `delta`。
-    fn nudge_snap_ratio(&mut self, id: EntityId, delta: f32, cx: &mut Context<Self>) {
-        if let Some(ix) = self.screen_viewers.position(id)
-            && let Placement::Snapped(snap) = &mut self.screen_viewers.open[ix].placement
-        {
-            snap.ratio = (snap.ratio + delta).clamp(SNAP_RATIO_MIN, SNAP_RATIO_MAX);
-        }
-        self.fit_snaps(cx);
-        self.save(cx);
-    }
-
-    /// 双击分隔线：远程桌面 `id` 回到默认高度。
-    fn reset_snap_ratio(&mut self, id: EntityId, cx: &mut Context<Self>) {
-        if let Some(ix) = self.screen_viewers.position(id)
-            && let Placement::Snapped(snap) = &mut self.screen_viewers.open[ix].placement
-        {
-            snap.ratio = SNAP_RATIO;
+    /// 改吸附着的远程桌面 `id` 占那一栏的比例：`ratio` 从现在的算出新的，限在 `SNAP_RATIO_MIN` 到 `SNAP_RATIO_MAX`。
+    fn set_snap_ratio(&mut self, id: EntityId, ratio: impl FnOnce(f32) -> f32, cx: &mut Context<Self>) {
+        if let Some(snap) = self.screen_viewers.snap_mut(id) {
+            snap.ratio = ratio(snap.ratio).clamp(SNAP_RATIO_MIN, SNAP_RATIO_MAX);
         }
         self.fit_snaps(cx);
         self.save(cx);
@@ -544,13 +528,13 @@ fn snap_handle(id: EntityId, cx: &mut Context<WindowView>) -> gpui::Stateful<gpu
     let label = rust_i18n::t!("divider.snapped_screen").into_owned();
     let pressed = move |this: &mut WindowView, double: bool, cx: &mut Context<WindowView>| {
         if double {
-            this.reset_snap_ratio(id, cx);
+            this.set_snap_ratio(id, |_| SNAP_RATIO, cx);
         } else {
             this.dragging_divider = Some(Divider::SnappedScreen(id));
         }
     };
     let nudge = move |this: &mut WindowView, delta: f32, _: &mut Window, cx: &mut Context<WindowView>| {
-        this.nudge_snap_ratio(id, delta * RATIO_STEP, cx);
+        this.set_snap_ratio(id, |ratio| ratio + delta * RATIO_STEP, cx);
     };
     split_handle(("screen-snap-divider", id.as_u64() as usize), true, label, cx, pressed, nudge)
         .absolute()

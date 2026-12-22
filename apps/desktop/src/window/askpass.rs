@@ -6,7 +6,7 @@ use crate::ui::dialog::{backdrop, is_dismiss_key};
 use std::collections::VecDeque;
 
 use gpui::{
-    Context, Div, Entity, FocusHandle, Focusable, FontWeight, KeyDownEvent, Role, Stateful, Subscription, Window, div,
+    Context, Div, Entity, FocusHandle, Focusable, FontWeight, KeyDownEvent, Stateful, Subscription, Window, div,
     prelude::*, px,
 };
 use runode_ssh::askpass::Kind;
@@ -15,7 +15,7 @@ use super::WindowView;
 use crate::{
     host_client::ssh::Ask,
     ui::{
-        a11y::{Press, StaticText},
+        a11y::{Press, StaticText, heading},
         button::{Button, ButtonVariant},
         dialog::Dialog,
         font_size::FontSize,
@@ -157,16 +157,7 @@ impl WindowView {
             .flex()
             .flex_col()
             .gap(px(12.))
-            .child(
-                div()
-                    .id("ssh-ask-title")
-                    .role(Role::Heading)
-                    .aria_level(1)
-                    .aria_label(title.clone())
-                    .text_size(FontSize::Title)
-                    .font_weight(FontWeight::BOLD)
-                    .child(title),
-            )
+            .child(heading("ssh-ask-title", 1, title).text_size(FontSize::Title).font_weight(FontWeight::BOLD))
             .child(prompt)
             .children(dialog.field.as_ref().map(|(field, _)| Input::new(field).bg(cx.theme().background)))
             .child(div().flex().justify_end().gap(px(8.)).children(buttons));

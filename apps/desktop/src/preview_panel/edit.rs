@@ -105,20 +105,6 @@ fn read_in_background(project: ProjectHost, path: &Path, cx: &mut Context<Previe
     cx.background_spawn(async move { read_source(&project, &path) })
 }
 
-/// 弹框报错，只有一个「好」。
-fn report(title: &str, err: &io::Error, window: &mut Window, cx: &mut Context<PreviewPanel>) {
-    // 只说一声，但收的那头要留到框关掉。
-    let answer = crate::prompt::show(
-        window,
-        PromptLevel::Critical,
-        title,
-        Some(&err.to_string()),
-        &[PromptButton::cancel(rust_i18n::t!("git.ok"))],
-        cx,
-    );
-    cx.foreground_executor().spawn(answer).detach();
-}
-
 /// `text` 里 `from` 之后下一处和 `selected` 那段一样的文字，到文末从头找；除了 `selected` 自己再没有时为空。
 /// `whole_word` 时两边紧挨着字母、数字或下划线的不算。
 fn next_occurrence(text: &str, selected: &Range<usize>, from: usize, whole_word: bool) -> Option<Range<usize>> {
@@ -505,7 +491,8 @@ impl PreviewPanel {
                         true
                     }
                     Some(Err(err)) => {
-                        report(&rust_i18n::t!("preview.save_failed"), &err, window, cx);
+                        let (title, ok) = (rust_i18n::t!("preview.save_failed"), rust_i18n::t!("git.ok"));
+                        crate::prompt::tell(window, PromptLevel::Critical, &title, &err.to_string(), ok, cx);
                         false
                     }
                     None => false,

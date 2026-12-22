@@ -44,11 +44,11 @@ fn decorates_paths_by_status() {
     let decorator = Decorator::new(Some(&git), &changes);
     let of = |path: &str, is_dir| decorator.of(Path::new(path), is_dir);
     assert_eq!(of("/repo/src/a/b.rs", false), Decoration::Status(FileStatus::Modified));
-    // 目录按里面最要紧的改动着色：有修改算修改，只有新文件的才算新增或未跟踪。
-    assert_eq!(of("/repo/src", true), Decoration::ContainsChanges(FileStatus::Modified));
-    assert_eq!(of("/repo/src/a", true), Decoration::ContainsChanges(FileStatus::Modified));
-    assert_eq!(of("/repo/docs/new", true), Decoration::ContainsChanges(FileStatus::Untracked));
-    assert_eq!(of("/repo/docs", true), Decoration::ContainsChanges(FileStatus::Modified));
+    // 含有改动文件的目录，一级级往上都有标记。
+    assert_eq!(of("/repo/src", true), Decoration::ContainsChanges);
+    assert_eq!(of("/repo/src/a", true), Decoration::ContainsChanges);
+    assert_eq!(of("/repo/docs/new", true), Decoration::ContainsChanges);
+    assert_eq!(of("/repo/docs", true), Decoration::ContainsChanges);
     assert_eq!(of("/repo/lib", true), Decoration::None);
     assert_eq!(of("/repo/new.txt", false), Decoration::Status(FileStatus::Untracked));
     assert_eq!(of("/repo/target", true), Decoration::Ignored);
@@ -78,10 +78,10 @@ fn decorates_paths_inside_sub_repositories() {
     // 子模块里的文件按子模块自己的状态，忽略也按它自己的规则。
     assert_eq!(of("/repo/libs/lib/src/x.rs", false), Decoration::Status(FileStatus::Added));
     assert_eq!(of("/repo/libs/lib/build/out", false), Decoration::Ignored);
-    // 子模块那个目录：提交号变了算修改，和里面的新增并在一起还是修改。
-    assert_eq!(of("/repo/libs/lib", true), Decoration::ContainsChanges(FileStatus::Modified));
-    assert_eq!(of("/repo/libs/lib/src", true), Decoration::ContainsChanges(FileStatus::Added));
-    assert_eq!(of("/repo/libs", true), Decoration::ContainsChanges(FileStatus::Modified));
+    // 子模块那个目录和它里外的目录都含着改动。
+    assert_eq!(of("/repo/libs/lib", true), Decoration::ContainsChanges);
+    assert_eq!(of("/repo/libs/lib/src", true), Decoration::ContainsChanges);
+    assert_eq!(of("/repo/libs", true), Decoration::ContainsChanges);
     assert_eq!(of("/repo/src/a/b.rs", false), Decoration::Status(FileStatus::Modified));
 }
 

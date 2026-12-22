@@ -22,6 +22,7 @@ pub mod input_handler;
 pub mod kbd;
 pub mod keys;
 pub mod menu;
+pub mod page;
 pub mod panel;
 pub mod path_tree;
 pub mod picker;

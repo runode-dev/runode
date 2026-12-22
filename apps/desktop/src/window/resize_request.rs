@@ -58,14 +58,7 @@ fn grow(want: u16, min: u16, have: u16, cell_px: u16, scale: f32) -> f64 {
 /// `setFrame` 当场回调 GPUI 的改尺寸，GPUI 这时正借着窗口，会 panic。
 #[cfg(target_os = "macos")]
 fn resize_by(window: &Window, cx: &App, dw: f64, dh: f64) {
-    use objc2_app_kit::NSView;
-    use raw_window_handle::RawWindowHandle;
-
-    let Ok(handle) = raw_window_handle::HasWindowHandle::window_handle(window) else { return };
-    let RawWindowHandle::AppKit(handle) = handle.as_raw() else { return };
-    // SAFETY: GPUI 的 AppKit 句柄指着窗口的内容视图，窗口开着时一直有效；这里在主线程上。
-    let view = unsafe { handle.ns_view.cast::<NSView>().as_ref() };
-    let Some(ns_window) = view.window() else { return };
+    let Some(ns_window) = super::ns_window(window) else { return };
     cx.foreground_executor()
         .spawn(async move {
             let Some(screen) = ns_window.screen() else { return };

@@ -39,14 +39,14 @@ use std::{
 };
 
 use crate::ui::{
-    a11y::{Press, PressDown as _, StaticText},
+    a11y::{Press, PressDown as _, StaticText, heading},
     base_name,
     button::{Button, ButtonSize, ButtonVariant},
     dialog::is_dismiss_key,
     font_size::{FontSize, scaled},
     icons::{CHECK_ICON, CHEVRON_RIGHT_ICON, CLOSE_ICON, FOLDER_ICON, PLUS_ICON},
     kbd::Kbd,
-    menu::{Menu, MenuHost, MenuItem},
+    menu::{Menu, MenuHost, MenuItem, MenuTrigger as _},
     segmented::Segmented,
     select::SelectTrigger,
     spinner::braille,
@@ -703,13 +703,7 @@ impl Kanban {
             .border_1()
             .border_color(border)
             .hover(move |trigger| trigger.bg(hover_bg))
-            // 菜单开着时在捕获阶段就关掉、不再往下传：不然菜单自己的「点到外面就关」先关了，按下又把它打开。
-            .capture_any_mouse_down(cx.listener(|this, _, window, cx| {
-                if this.dropdown_open() {
-                    cx.stop_propagation();
-                    this.close_menu(window, cx);
-                }
-            }))
+            .closes_menu(cx, Self::dropdown_open)
             .on_press_down(cx, |this, window, cx| this.toggle_place_menu(window, cx))
             .child(
                 canvas(move |bounds, _, _| bottom.set(f32::from(bounds.bottom())), |_, (), _, _| {})
@@ -818,16 +812,7 @@ impl Kanban {
             .flex_wrap()
             .items_center()
             .gap(px(12.))
-            .child(
-                div()
-                    .id("kanban-title")
-                    .role(Role::Heading)
-                    .aria_level(1)
-                    .aria_label(title.clone())
-                    .text_size(FontSize::Heading)
-                    .font_weight(FontWeight::BOLD)
-                    .child(title),
-            )
+            .child(heading("kanban-title", 1, title).text_size(FontSize::Heading).font_weight(FontWeight::BOLD))
             .child(views)
             .children(filter)
             .children(history_of)

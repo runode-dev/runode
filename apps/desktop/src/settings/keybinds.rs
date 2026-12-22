@@ -119,6 +119,16 @@ struct Row {
     bound: Vec<Bound>,
 }
 
+impl Row {
+    /// 动作的说明，带参数的加上参数。
+    fn label(&self) -> String {
+        match self.usage.split_once(':') {
+            Some((_, param)) => format!("{} {param}", crate::i18n::describe(self.name)),
+            None => crate::i18n::describe(self.name),
+        }
+    }
+}
+
 /// 录的键给谁用：给一行加一个，或者换掉它上面的 `replace`。
 #[derive(Clone, PartialEq)]
 struct Record {
@@ -351,10 +361,7 @@ impl SettingsView {
         rows.iter()
             .filter(|row| row.key != target.row)
             .filter(|row| row.bound.iter().any(|b| expand(&b.trigger, &row.usage).iter().any(|k| wanted.contains(k))))
-            .map(|row| match row.usage.split_once(':') {
-                Some((_, param)) => format!("{} {param}", crate::i18n::describe(row.name)),
-                None => crate::i18n::describe(row.name),
-            })
+            .map(Row::label)
             .collect()
     }
 
@@ -680,14 +687,10 @@ impl SettingsView {
                     .child(replace)
             });
         // 整行报成以动作命名的一组，读屏读到「+」和键帽时知道是哪个动作的。
-        let name = match row.usage.split_once(':') {
-            Some((_, param)) => format!("{} {param}", crate::i18n::describe(row.name)),
-            None => crate::i18n::describe(row.name),
-        };
         div()
             .id(group.clone())
             .role(gpui::Role::Group)
-            .aria_label(name)
+            .aria_label(row.label())
             .group(group)
             .py(px(8.))
             .flex()

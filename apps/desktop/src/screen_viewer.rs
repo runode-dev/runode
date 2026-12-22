@@ -41,12 +41,12 @@ use crate::{
         CLOSE_ICON, MAXIMIZE_ICON, MINIMIZE_ICON, MONITOR_ICON, PIN_ICON, POP_IN_ICON, POP_OUT_ICON, REFRESH_ICON,
     },
     ui::{
-        a11y::{A11yPress as _, Press as _, StaticText},
+        a11y::{Press as _, StaticText},
         button::{Button, ButtonSize, ButtonVariant},
         font_size::{FontSize, scaled},
         icons::CHEVRON_DOWN_ICON,
         input::{Input as TextInput, InputEvent, InputState},
-        menu::{Menu, MenuHost, MenuItem},
+        menu::{Menu, MenuHost, MenuItem, MenuTrigger as _},
         switch::Switch,
         theme::ActiveTheme as _,
         tooltip::tooltip,
@@ -999,12 +999,8 @@ impl ScreenViewer {
         self.menu_for == kind && self.dropdown_open()
     }
 
-    /// 开关下拉菜单 `kind`；辅助工具打开时选中第一项，回车就能用。
-    fn toggle_menu(&mut self, kind: Dropdown, from_a11y: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if self.menu_open(kind) {
-            self.close_menu(window, cx);
-            return;
-        }
+    /// 弹出下拉菜单 `kind`；辅助工具打开时选中第一项，回车就能用。
+    fn show_menu(&mut self, kind: Dropdown, from_a11y: bool, cx: &mut Context<Self>) {
         let items = match kind {
             Dropdown::Quality => self.quality_items(),
             Dropdown::Resolution => self.resolution_items(),
@@ -1149,7 +1145,6 @@ impl ScreenViewer {
         let fg = cx.theme().foreground;
         // 菜单挂在按钮下面，按钮下沿就是画面区域的上沿。
         let bottom = self.bounds.get().map_or(0., |(bounds, _)| f32::from(bounds.origin.y));
-        let view = cx.entity().downgrade();
         Button::new(id, label)
             .with_size(ButtonSize::Sm)
             .variant(ButtonVariant::Ghost)
@@ -1158,21 +1153,7 @@ impl ScreenViewer {
             .when(!open, |button| button.tooltip(tooltip(tip, None)))
             .child(current)
             .child(svg_icon(CHEVRON_DOWN_ICON, fg.opacity(0.6)))
-            // 菜单开着时在捕获阶段就关掉、不再往下传：菜单自己的「点到外面就关」和下面再打开的都不跑。
-            .capture_any_mouse_down(cx.listener(move |this, _, window, cx| {
-                if this.menu_open(kind) {
-                    cx.stop_propagation();
-                    this.close_menu(window, cx);
-                }
-            }))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, _, window, cx| {
-                    cx.stop_propagation();
-                    this.toggle_menu(kind, false, window, cx);
-                }),
-            )
-            .on_a11y_press(view, move |this, window, cx| this.toggle_menu(kind, true, window, cx))
+            .opens_menu(cx, move |this| this.menu_open(kind), move |this, a11y, _, cx| this.show_menu(kind, a11y, cx))
             .when(open, |button| button.children(self.render_dropdown_menu(bottom, window, cx)))
             .into_any_element()
     }

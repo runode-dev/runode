@@ -13,15 +13,14 @@ mod popout;
 use std::collections::HashMap;
 
 use gpui::{
-    AnyElement, App, Bounds, Context, CursorStyle, DispatchPhase, EntityId, MouseButton, MouseMoveEvent, MouseUpEvent,
-    Pixels, Point, ResizeEdge, SharedString, Size, Window, actions, canvas, deferred, div, point, prelude::*, px,
-    relative, size,
+    AnyElement, App, Bounds, Context, EntityId, MouseButton, MouseMoveEvent, Pixels, Point, ResizeEdge, SharedString,
+    Size, Window, actions, deferred, div, point, prelude::*, px, relative, size,
 };
 use runode_types::pane::{Node, Rect};
 
 use super::{
     WindowView, drag_out,
-    float_frame::{self, clamp_frame, resize_frame},
+    float_frame::{self, clamp_frame, inside, resize_frame},
     model::Tab,
 };
 
@@ -381,43 +380,11 @@ impl WindowView {
     }
 
     /// 拖浮着的终端时盖住整个窗口的一层，接住鼠标；没在拖时为空。它盖在正挪着的那块上面，那块里的终端不接鼠标。
-    /// 挪动和松开挂在窗口上、在捕获阶段接：鼠标出了窗口也照样收到，也不传给别处。
     pub(super) fn render_float_drag(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let drag = self.float_drag.as_ref()?;
-        let weak = cx.weak_entity();
-        let events = canvas(
-            |_, _, _| {},
-            move |_, _, window, _| {
-                let view = weak.clone();
-                window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
-                    if phase == DispatchPhase::Capture {
-                        cx.stop_propagation();
-                        view.update(cx, |this, cx| this.move_float_drag(event, window, cx)).ok();
-                    }
-                });
-                window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
-                    if phase == DispatchPhase::Capture && event.button == MouseButton::Left {
-                        cx.stop_propagation();
-                        weak.update(cx, |this, cx| this.end_float_drag(event.position, window, cx)).ok();
-                    }
-                });
-            },
-        )
-        .absolute()
-        .size_full();
-        let layer = div()
-            .absolute()
-            .size_full()
-            .occlude()
-            .cursor(drag.resize.map_or(CursorStyle::ClosedHand, float_frame::resize_cursor))
-            .child(events);
+        let resize = self.float_drag.as_ref()?.resize;
+        let layer = float_frame::drag_layer(resize, Self::move_float_drag, Self::end_float_drag, cx);
         Some(deferred(layer).with_priority(1).into_any_element())
     }
-}
-
-/// 窗口里的 `position` 在窗口的内容里。
-fn inside(window: &Window, position: Point<Pixels>) -> bool {
-    Bounds::new(Point::default(), window.viewport_size()).contains(&position)
 }
 
 /// 按终端区归一化的 `rect` 换回大小为 `area` 的终端区里的位置和大小。

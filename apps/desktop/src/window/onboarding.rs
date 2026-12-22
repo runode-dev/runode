@@ -6,7 +6,7 @@ use std::cell::Cell;
 
 use gpui::{AnyElement, App, Context, Entity, Focusable as _, Subscription, Window, prelude::*};
 
-use super::{WindowView, cached_page};
+use super::{WindowView, cached_page, remote::with_front_window};
 use crate::onboarding::{Onboarding, OnboardingEvent};
 
 thread_local! {
@@ -47,18 +47,7 @@ pub(super) struct OpenOnboarding {
 ///
 /// 点菜单时 GPUI 正在那个窗口里派发动作，窗口被借走了，这时 `update` 它会失败；等这一轮派发结束再打开。
 pub(crate) fn show_onboarding(cx: &mut App) {
-    cx.defer(|cx| {
-        if super::remote::windows(cx).is_empty() {
-            super::open_window(cx, None);
-        }
-        let Some(handle) = super::remote::front_window(cx) else { return };
-        if let Err(err) = handle.update(cx, |view, window, cx| {
-            window.activate_window();
-            view.open_onboarding(window, cx);
-        }) {
-            tracing::warn!("failed to open the onboarding page: {err:#}");
-        }
-    });
+    cx.defer(|cx| with_front_window("onboarding page", cx, |view, window, cx| view.open_onboarding(window, cx)));
 }
 
 impl WindowView {

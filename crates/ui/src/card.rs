@@ -42,6 +42,11 @@ pub(crate) fn card_style<E: Styled>(el: E, theme: &Theme) -> E {
     ])
 }
 
+/// 整页里放一组内容的平卡片：底色、圆角和一圈边，没有阴影，也不从外框上浮起来。
+pub fn surface_card(theme: &Theme) -> Div {
+    div().rounded(px(12.)).bg(theme.surface).border_1().border_color(theme.border)
+}
+
 impl Default for Card {
     fn default() -> Self {
         Self::new()

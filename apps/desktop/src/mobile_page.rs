@@ -21,8 +21,7 @@ use std::{
 
 use gpui::{
     Action, AnyElement, App, ClipboardItem, Context, Div, Entity, EventEmitter, FocusHandle, Focusable, FontWeight,
-    Hsla, KeyDownEvent, Render, Role, SharedString, Stateful, Subscription, Task, Window, canvas, div, prelude::*, px,
-    svg,
+    KeyDownEvent, Render, Role, SharedString, Stateful, Subscription, Task, Window, canvas, div, prelude::*, px, svg,
 };
 use runode_protocol::remote::{DeviceId, DeviceKind};
 use runode_remote::{host_name, local_interfaces};
@@ -30,15 +29,16 @@ use runode_remote::{host_name, local_interfaces};
 use crate::{
     config::AppConfig,
     remote_access::pairing::{Pairing, Qr, qr_code},
-    ui::icons::{CHECK_ICON, CLOSE_ICON, MONITOR_ICON, MORE_ICON, PHONE_ICON, REFRESH_ICON},
+    ui::icons::{CHECK_ICON, MONITOR_ICON, MORE_ICON, PHONE_ICON, REFRESH_ICON},
     ui::{
-        a11y::{Disable as _, Press, PressDown as _, StaticText},
+        a11y::{Disable as _, Press, PressDown as _, StaticText, heading, static_text},
         button::{Button, ButtonSize, ButtonVariant},
+        card::surface_card,
         dialog::is_dismiss_key,
         font_size::{FontSize, scaled},
         input::{Input, InputEvent, InputState},
-        kbd::Kbd,
-        menu::{Menu, MenuHost, MenuItem},
+        menu::{Menu, MenuHost, MenuItem, MenuTrigger as _},
+        page::{close_button, headline, lead, primary},
         select::SelectTrigger,
         spinner::{self, SpinnerLayer},
         status_mark::{MarkKind, status_mark},
@@ -380,13 +380,7 @@ impl MobilePage {
         if matches!(self.test_push, PushProbe::Sending { .. }) {
             return;
         }
-        let dirs = runode_paths::Dirs::from_env();
-        let settings = crate::remote_access::push_settings(&cx.global::<AppConfig>().0);
-        let content = runode_remote::TestPush {
-            title: rust_i18n::t!("settings.test_push.push_title").into_owned(),
-            lines: vec![rust_i18n::t!("settings.test_push.push_line").into_owned()],
-        };
-        let job = cx.background_spawn(async move { crate::remote_access::send_test_push(&dirs, &settings, &content) });
+        let job = crate::remote_access::send_test_push(cx);
         let task = cx.spawn(async move |this, cx| {
             let result = job.await;
             this.update(cx, |this, cx| {
@@ -429,19 +423,7 @@ impl MobilePage {
             body.px(px(48.)).py(px(40.)).child(div().my_auto().w_full().max_w(px(820.)).child(content))
         };
         let label = rust_i18n::t!("mobile.close").into_owned();
-        let close = Button::new("mobile-close", label.clone())
-            .variant(ButtonVariant::Ghost)
-            .icon(CLOSE_ICON)
-            .icon_size(13.)
-            .h(scaled(28.))
-            .pl(px(9.))
-            .pr(px(6.))
-            .gap(px(7.))
-            .rounded(px(7.))
-            .text_color(theme.subtle_foreground)
-            .occlude()
-            .child(label)
-            .child(Kbd::new("esc"))
+        let close = close_button("mobile-close", label.clone(), label, theme)
             .on_press(cx, |_, _, cx| cx.emit(MobileEvent::Close));
         let page = div()
             .id("mobile-page")
@@ -486,21 +468,12 @@ impl MobilePage {
             .flex_col()
             .gap(px(18.))
             .child(eyebrow)
-            .child(headline(rust_i18n::t!("mobile.intro_title").into_owned(), 40.))
-            .child(lead(rust_i18n::t!("mobile.intro_body").into_owned(), theme))
+            .child(headline("mobile-headline", rust_i18n::t!("mobile.intro_title").into_owned(), 40.))
+            .child(lead("mobile-lead", rust_i18n::t!("mobile.intro_body").into_owned(), theme))
             .child(
                 div().pt(px(12.)).child(
-                    {
-                        let label = format!("{}  →", rust_i18n::t!("mobile.start"));
-                        Button::new("mobile-start", spoken(&label))
-                            .variant(ButtonVariant::Default)
-                            .with_size(ButtonSize::Lg)
-                            .rounded_full()
-                            .font_weight(FontWeight::MEDIUM)
-                            .cursor_pointer()
-                            .child(label)
-                    }
-                    .on_press(cx, move |this, _, cx| this.go(first, cx)),
+                    primary("mobile-start", rust_i18n::t!("mobile.start").into_owned(), true)
+                        .on_press(cx, move |this, _, cx| this.go(first, cx)),
                 ),
             )
     }
@@ -514,8 +487,8 @@ impl MobilePage {
             .flex_col()
             .gap(px(18.))
             .child(step_line(1, theme))
-            .child(headline(rust_i18n::t!("mobile.install_title").into_owned(), 32.))
-            .child(lead(rust_i18n::t!("mobile.install_body").into_owned(), theme))
+            .child(headline("mobile-headline", rust_i18n::t!("mobile.install_title").into_owned(), 32.))
+            .child(lead("mobile-lead", rust_i18n::t!("mobile.install_body").into_owned(), theme))
             .child(
                 div()
                     .flex()
@@ -546,30 +519,13 @@ impl MobilePage {
                     .child(qr_code(qr, MODULE_SIZE))
             }),
         );
-        let footer = footer(
-            {
-                let label = format!("←  {}", rust_i18n::t!("mobile.back"));
-                Button::new("mobile-back", spoken(&label))
-                    .variant(ButtonVariant::Link)
-                    .with_size(ButtonSize::Lg)
-                    .cursor_pointer()
-                    .child(label)
-            }
-            .on_press(cx, |this, _, cx| this.go(Step::Intro, cx)),
-            Some(
-                {
-                    let label = format!("{}  →", rust_i18n::t!("mobile.next"));
-                    Button::new("mobile-next", spoken(&label))
-                        .variant(ButtonVariant::Default)
-                        .with_size(ButtonSize::Lg)
-                        .rounded_full()
-                        .font_weight(FontWeight::MEDIUM)
-                        .cursor_pointer()
-                        .child(label)
-                }
-                .on_press(cx, |this, _, cx| this.go(Step::Pair, cx)),
-            ),
-        );
+        let next = primary("mobile-next", rust_i18n::t!("mobile.next").into_owned(), true);
+        let footer = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .child(back_button().on_press(cx, |this, _, cx| this.go(Step::Intro, cx)))
+            .child(next.on_press(cx, |this, _, cx| this.go(Step::Pair, cx)));
         columns(left, right).child(footer)
     }
 
@@ -584,31 +540,14 @@ impl MobilePage {
             header = header.child(div().pb(px(8.)).child(step_line(2, theme)));
         }
         let header = header
-            .child(
-                div()
-                    .id("mobile-headline")
-                    .role(Role::Heading)
-                    .aria_level(1)
-                    .aria_label(title.clone())
-                    .text_size(FontSize::Display)
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(title),
-            )
-            .child(text_label("mobile-lead", body, theme.subtle_foreground).text_size(FontSize::Medium));
+            .child(heading("mobile-headline", 1, title).text_size(FontSize::Display).font_weight(FontWeight::SEMIBOLD))
+            .child(static_text("mobile-lead", body).text_color(theme.subtle_foreground).text_size(FontSize::Medium));
         let card = self.render_pair_card(theme, cx);
         let devices = self.render_devices(&paired, theme, window, cx);
         let remote = self.render_remote(theme, cx);
         let back = paired.is_empty().then(|| {
             let back_to = if IOS_APP_URL.is_some() { Step::Install } else { Step::Intro };
-            let label = format!("←  {}", rust_i18n::t!("mobile.back"));
-            div().child(
-                Button::new("mobile-back", spoken(&label))
-                    .variant(ButtonVariant::Link)
-                    .with_size(ButtonSize::Lg)
-                    .cursor_pointer()
-                    .child(label)
-                    .on_press(cx, move |this, _, cx| this.go(back_to, cx)),
-            )
+            div().child(back_button().on_press(cx, move |this, _, cx| this.go(back_to, cx)))
         });
         div()
             .flex()
@@ -675,24 +614,16 @@ impl MobilePage {
                         .child(div().min_w_0().pt(px(2.)).child(text))
                 });
                 let copy_hint = matches!(self.pairing, Pairing::Waiting(_)).then(|| {
-                    text_label(
-                        "mobile-copy-hint",
-                        rust_i18n::t!("mobile.copy_hint").into_owned(),
-                        theme.muted_foreground,
-                    )
-                    .text_size(FontSize::Body)
+                    static_text("mobile-copy-hint", rust_i18n::t!("mobile.copy_hint").into_owned())
+                        .text_color(theme.muted_foreground)
+                        .text_size(FontSize::Body)
                 });
                 card_column()
                     .gap(px(16.))
                     .child(
-                        div()
-                            .id("mobile-pair-title")
-                            .role(Role::Heading)
-                            .aria_level(2)
-                            .aria_label(rust_i18n::t!("mobile.pair_new").into_owned())
+                        heading("mobile-pair-title", 2, rust_i18n::t!("mobile.pair_new").into_owned())
                             .text_size(FontSize::Title)
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(rust_i18n::t!("mobile.pair_new").into_owned()),
+                            .font_weight(FontWeight::SEMIBOLD),
                     )
                     .child(
                         div()
@@ -771,20 +702,18 @@ impl MobilePage {
                         cx.notify();
                     });
                 row.child(status_mark("mobile-pair-mark", MarkKind::Working { spin: true }, 13., cx))
-                    .child(text_label(
-                        "mobile-waiting",
-                        rust_i18n::t!("mobile.waiting_scan").into_owned(),
-                        theme.subtle_foreground,
-                    ))
+                    .child(
+                        static_text("mobile-waiting", rust_i18n::t!("mobile.waiting_scan").into_owned())
+                            .text_color(theme.subtle_foreground),
+                    )
                     .child(expires_line(waiting.expires_at(), waiting.expires_unix(), theme))
                     .child(actions.child(regenerate).child(manual))
             }
             Pairing::Starting { .. } => {
-                row.child(status_mark("mobile-pair-mark", MarkKind::Working { spin: true }, 13., cx)).child(text_label(
-                    "mobile-starting",
-                    rust_i18n::t!("settings.pairing.starting").into_owned(),
-                    theme.subtle_foreground,
-                ))
+                row.child(status_mark("mobile-pair-mark", MarkKind::Working { spin: true }, 13., cx)).child(
+                    static_text("mobile-starting", rust_i18n::t!("settings.pairing.starting").into_owned())
+                        .text_color(theme.subtle_foreground),
+                )
             }
             Pairing::Idle if remote_on => row.child(
                 actions.child(
@@ -795,7 +724,8 @@ impl MobilePage {
             ),
             Pairing::Idle => row
                 .child(
-                    text_label("mobile-off", rust_i18n::t!("mobile.off").into_owned(), theme.subtle_foreground)
+                    static_text("mobile-off", rust_i18n::t!("mobile.off").into_owned())
+                        .text_color(theme.subtle_foreground)
                         .flex_1()
                         .min_w_0(),
                 )
@@ -808,7 +738,7 @@ impl MobilePage {
                 } else {
                     turn_on(cx)
                 };
-                row.child(text_label("mobile-error", err.clone(), theme.destructive).flex_1().min_w_0())
+                row.child(static_text("mobile-error", err.clone()).text_color(theme.destructive).flex_1().min_w_0())
                     .child(actions.child(next))
             }
             Pairing::Paired { .. } => row,
@@ -853,21 +783,11 @@ impl MobilePage {
         });
         card_column()
             .gap(px(12.))
+            .child(heading("mobile-pair-title", 2, title).text_size(FontSize::Title).font_weight(FontWeight::SEMIBOLD))
             .child(
-                div()
-                    .id("mobile-pair-title")
-                    .role(Role::Heading)
-                    .aria_level(2)
-                    .aria_label(title.clone())
-                    .text_size(FontSize::Title)
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(title),
+                static_text("mobile-paired-body", rust_i18n::t!("mobile.paired_body", name = name).into_owned())
+                    .text_color(theme.subtle_foreground),
             )
-            .child(text_label(
-                "mobile-paired-body",
-                rust_i18n::t!("mobile.paired_body", name = name).into_owned(),
-                theme.subtle_foreground,
-            ))
             .children(background)
             .child(div().pt(px(4.)).child(actions))
     }
@@ -876,14 +796,11 @@ impl MobilePage {
     fn render_devices(&self, paired: &[Paired], theme: &Theme, window: &Window, cx: &mut Context<Self>) -> Div {
         let title = rust_i18n::t!("mobile.devices").into_owned();
         let list = if paired.is_empty() {
-            card(theme).child(
-                text_label(
-                    "mobile-no-devices",
-                    rust_i18n::t!("mobile.no_devices").into_owned(),
-                    theme.muted_foreground,
-                )
-                .px(px(16.))
-                .py(px(14.)),
+            surface_card(theme).overflow_hidden().child(
+                static_text("mobile-no-devices", rust_i18n::t!("mobile.no_devices").into_owned())
+                    .text_color(theme.muted_foreground)
+                    .px(px(16.))
+                    .py(px(14.)),
             )
         } else {
             let rows: Vec<_> = paired
@@ -891,10 +808,13 @@ impl MobilePage {
                 .enumerate()
                 .map(|(i, device)| self.device_row(device, i > 0, theme, window, cx))
                 .collect();
-            card(theme).child(div().id("mobile-devices").role(Role::List).aria_label(title.clone()).children(rows))
+            surface_card(theme)
+                .overflow_hidden()
+                .child(div().id("mobile-devices").role(Role::List).aria_label(title.clone()).children(rows))
         };
         let note = (!paired.is_empty()).then(|| {
-            text_label("mobile-unpair-note", rust_i18n::t!("mobile.unpair_note").into_owned(), theme.muted_foreground)
+            static_text("mobile-unpair-note", rust_i18n::t!("mobile.unpair_note").into_owned())
+                .text_color(theme.muted_foreground)
                 .px(px(2.))
                 .text_size(FontSize::Body)
         });
@@ -952,13 +872,7 @@ impl MobilePage {
         .rounded(px(7.))
         .aria_expanded(open)
         .relative()
-        // 菜单开着时在捕获阶段就关掉、不再往下传：不然菜单自己的「点到外面就关」先关了，按下又把它打开。
-        .capture_any_mouse_down(cx.listener(|this, _, window, cx| {
-            if this.dropdown_open() {
-                cx.stop_propagation();
-                this.close_menu(window, cx);
-            }
-        }))
+        .closes_menu(cx, Self::dropdown_open)
         .on_press_down(cx, move |this, window, cx| this.toggle_device_menu(id, window, cx))
         .when(open, |more| {
             more.child(
@@ -1047,7 +961,7 @@ impl MobilePage {
             PushProbe::Failed(err) => Some((err.clone(), theme.destructive)),
             PushProbe::Idle | PushProbe::Sending { .. } => None,
         };
-        let result = result.map(|(text, color)| text_label("mobile-test-push-result", text, color));
+        let result = result.map(|(text, color)| static_text("mobile-test-push-result", text).text_color(color));
         rows.push(
             switch_row(
                 "mobile-push-row",
@@ -1068,10 +982,9 @@ impl MobilePage {
         let rows = rows.into_iter().enumerate().map(|(i, row)| {
             div().mx(px(16.)).py(px(12.)).when(i > 0, |div| div.border_t_1().border_color(theme.border)).child(row)
         });
-        let error = self
-            .config_error
-            .clone()
-            .map(|err| text_label("mobile-config-error", err, theme.destructive).px(px(2.)).text_size(FontSize::Body));
+        let error = self.config_error.clone().map(|err| {
+            static_text("mobile-config-error", err).text_color(theme.destructive).px(px(2.)).text_size(FontSize::Body)
+        });
         div()
             .flex_grow(1.25)
             .flex_shrink(1.)
@@ -1081,7 +994,11 @@ impl MobilePage {
             .flex_col()
             .gap(px(8.))
             .child(section_title(title.clone(), theme))
-            .child(card(theme).child(div().id("mobile-remote").role(Role::Group).aria_label(title).children(rows)))
+            .child(
+                surface_card(theme)
+                    .overflow_hidden()
+                    .child(div().id("mobile-remote").role(Role::Group).aria_label(title).children(rows)),
+            )
             .children(error)
     }
 
@@ -1264,31 +1181,15 @@ fn columns(left: Div, right: Div) -> Div {
     div().flex().flex_col().gap(px(36.)).child(div().flex().items_start().gap(px(48.)).child(left).child(right))
 }
 
-fn footer(back: Button, next: Option<Button>) -> Div {
-    div().flex().items_center().justify_between().child(back).children(next)
-}
-
-/// 引导页的大标题；每页只有一个，id 写死。
-fn headline(text: String, size: f32) -> Stateful<Div> {
-    div()
-        .id("mobile-headline")
-        .role(Role::Heading)
-        .aria_level(1)
-        .aria_label(text.clone())
-        .text_size(scaled(size))
-        .line_height(scaled(size * 1.2))
-        .font_weight(FontWeight::BOLD)
-        .child(text)
-}
-
-/// 大标题下面的一段说明；每页只有一段，id 写死。
-fn lead(text: String, theme: &Theme) -> Stateful<Div> {
-    text_label("mobile-lead", text, theme.foreground.opacity(0.6)).text_size(FontSize::Title).line_height(scaled(24.))
-}
-
-/// 一句报给辅助工具的文字：GPUI 不报子元素里的文字，要另外写。
-fn text_label(id: &'static str, text: String, color: Hsla) -> Stateful<Div> {
-    div().id(id).aria_static_text(text.clone()).text_color(color).child(text)
+/// 返回上一步的按钮；报给辅助工具的名字不带箭头。
+fn back_button() -> Button {
+    let text = rust_i18n::t!("mobile.back").into_owned();
+    let shown = format!("←  {text}");
+    Button::new("mobile-back", text)
+        .variant(ButtonVariant::Link)
+        .with_size(ButtonSize::Lg)
+        .cursor_pointer()
+        .child(shown)
 }
 
 /// 二维码的外框，作为一张图报给辅助工具，`content` 是码里的链接。
@@ -1313,11 +1214,6 @@ fn qr_placeholder(theme: &Theme) -> Div {
 /// 配对卡右边那一栏，窄到放不下时折到二维码下面。
 fn card_column() -> Div {
     div().flex_grow(1.).flex_shrink(1.).flex_basis(scaled(360.)).min_w_0().flex().flex_col()
-}
-
-/// 下面两栏各自的那张卡片。
-fn card(theme: &Theme) -> Div {
-    div().rounded(px(12.)).bg(theme.surface).border_1().border_color(theme.border).overflow_hidden()
 }
 
 /// 下面两栏卡片上的小标题；卡片自己以它为名报给辅助工具，它不另报。
@@ -1354,7 +1250,7 @@ fn switch_row(
                 .flex_col()
                 .gap(px(2.))
                 .child(div().text_size(FontSize::Large).font_weight(FontWeight::MEDIUM).child(title))
-                .child(text_label("hint", hint, theme.subtle_foreground))
+                .child(static_text("hint", hint).text_color(theme.subtle_foreground))
                 .children(note.map(|note| note.text_size(FontSize::Body))),
         )
         .children(extra)
@@ -1397,14 +1293,12 @@ fn labeled(id: &'static str, label: String, content: impl IntoElement, hint: Str
         .gap(px(6.))
         .child(div().text_size(FontSize::Large).font_weight(FontWeight::MEDIUM).child(label))
         .child(content)
-        .child(text_label("hint", hint, theme.subtle_foreground).text_size(FontSize::Body))
+        .child(static_text("hint", hint).text_color(theme.subtle_foreground).text_size(FontSize::Body))
 }
 
 /// 一块浅底的提示文字。
 fn notice(id: &'static str, text: String, theme: &Theme) -> Stateful<Div> {
-    div()
-        .id(id)
-        .aria_static_text(text.clone())
+    static_text(id, text)
         .p(px(14.))
         .rounded(px(10.))
         .bg(theme.mix(0.04))
@@ -1413,12 +1307,6 @@ fn notice(id: &'static str, text: String, theme: &Theme) -> Stateful<Div> {
         .text_size(FontSize::Medium)
         .line_height(scaled(20.))
         .text_color(theme.subtle_foreground)
-        .child(text)
-}
-
-/// 按钮报给辅助工具的名字：去掉画在文字两边的箭头。
-fn spoken(label: &str) -> SharedString {
-    label.trim_matches(|c: char| c == '←' || c == '→' || c.is_whitespace()).to_owned().into()
 }
 
 #[cfg(test)]

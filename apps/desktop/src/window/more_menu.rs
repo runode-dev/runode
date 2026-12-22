@@ -2,7 +2,7 @@
 //! 应用菜单和文件菜单里才有入口的几条命令（新窗口、设置、入门引导、配置文件、装 skill、检查更新、关于、退出），
 //! 以及侧栏收起时就没了入口的看板、定时和新建任务。
 
-use gpui::{Action, App, Context, Focusable as _, MouseButton, Window, prelude::*, px};
+use gpui::{Action, App, Context, Focusable as _, Window, prelude::*, px};
 
 use super::{
     Dropdown, InstallSkill, NewTodo, TITLEBAR_HEIGHT, ToggleKanban, ToggleSchedules, WindowView,
@@ -15,10 +15,9 @@ use crate::{
         ReloadConfiguration, ShowGetStarted,
     },
     ui::{
-        a11y::A11yPress as _,
         button::Toggle,
         icons::MORE_ICON,
-        menu::{MenuHost as _, MenuItem},
+        menu::{MenuHost as _, MenuItem, MenuTrigger as _},
         tooltip::tooltip,
     },
 };
@@ -70,7 +69,6 @@ impl WindowView {
 
     /// 标题栏右上角、命令按钮左边的「更多」按钮，菜单挂在它下面，开着时底色亮一些。
     pub(super) fn render_more_button(&self, window: &Window, cx: &mut Context<Self>) -> Toggle {
-        let view = cx.entity().downgrade();
         let open = self.more_menu_open();
         let label = tr("tooltip.more");
         Toggle::new("more", MORE_ICON, label.clone())
@@ -80,28 +78,7 @@ impl WindowView {
             .h(px(TOGGLE_HEIGHT))
             // 菜单开着时不挂提示：按下就开，鼠标停在按钮上，提示到点会盖在菜单上面。
             .when(!open, |button| button.tooltip(tooltip(label, None)))
-            // 菜单开着时在捕获阶段就关掉、不再往下传：菜单自己的「点到外面就关」和下面再打开的都不跑。
-            .capture_any_mouse_down(cx.listener(|this, _, window, cx| {
-                if this.more_menu_open() {
-                    cx.stop_propagation();
-                    this.close_menu(window, cx);
-                }
-            }))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
-                    cx.stop_propagation();
-                    this.open_more_menu(false, cx);
-                }),
-            )
-            // 按下鼠标就开，没有 on_click，辅助工具的按下另外登记：开时选中第一项，开着时收起。
-            .on_a11y_press(view, |this, window, cx| {
-                if this.more_menu_open() {
-                    this.close_menu(window, cx);
-                } else {
-                    this.open_more_menu(true, cx);
-                }
-            })
+            .opens_menu(cx, Self::more_menu_open, |this, a11y, _, cx| this.open_more_menu(a11y, cx))
             .when(open, |button| button.children(self.render_dropdown_menu(TITLEBAR_HEIGHT, window, cx)))
     }
 }

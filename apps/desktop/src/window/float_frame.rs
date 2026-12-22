@@ -1,9 +1,9 @@
 //! 浮在窗口内容上面的一块（远程桌面、浮动的终端）的几何：拖边或角改大小、限在所在的区域里，以及四边四角接住
-//! 按下的那几条把手。位置都相对所在区域的左上角。
+//! 按下的那几条把手、拖着时接住鼠标的那一层。位置都相对所在区域的左上角。
 
 use gpui::{
-    Bounds, Context, CursorStyle, Div, EntityId, MouseButton, MouseDownEvent, Pixels, Point, ResizeEdge, Size,
-    Stateful, div, point, prelude::*, px, size,
+    Bounds, Context, CursorStyle, DispatchPhase, Div, EntityId, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, Pixels, Point, ResizeEdge, Size, Stateful, Window, canvas, div, point, prelude::*, px, size,
 };
 
 use super::WindowView;
@@ -85,6 +85,43 @@ pub(super) fn resize_grips(id: EntityId, start: StartResize, cx: &mut Context<Wi
         grip("float-resize-bottom-left", ResizeEdge::BottomLeft).bottom_0().left_0().size(corner),
         grip("float-resize-bottom-right", ResizeEdge::BottomRight).bottom_0().right_0().size(corner),
     ]
+}
+
+/// 拖着那块时盖住整个窗口、接住鼠标的一层：鼠标挪了调 `on_move`，松开左键时拿松开的位置调 `on_up`。两者挂在窗口上、
+/// 在捕获阶段接：鼠标出了窗口也照样收到，也不传给别处。`resize` 是拖着的边或角，拖的是整块时为空。
+pub(super) fn drag_layer(
+    resize: Option<ResizeEdge>,
+    on_move: fn(&mut WindowView, &MouseMoveEvent, &mut Window, &mut Context<WindowView>),
+    on_up: fn(&mut WindowView, Point<Pixels>, &mut Window, &mut Context<WindowView>),
+    cx: &mut Context<WindowView>,
+) -> Div {
+    let weak = cx.weak_entity();
+    let events = canvas(
+        |_, _, _| {},
+        move |_, _, window, _| {
+            let view = weak.clone();
+            window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
+                if phase == DispatchPhase::Capture {
+                    cx.stop_propagation();
+                    view.update(cx, |this, cx| on_move(this, event, window, cx)).ok();
+                }
+            });
+            window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
+                if phase == DispatchPhase::Capture && event.button == MouseButton::Left {
+                    cx.stop_propagation();
+                    weak.update(cx, |this, cx| on_up(this, event.position, window, cx)).ok();
+                }
+            });
+        },
+    )
+    .absolute()
+    .size_full();
+    div().absolute().size_full().occlude().cursor(resize.map_or(CursorStyle::ClosedHand, resize_cursor)).child(events)
+}
+
+/// 窗口里的 `position` 在窗口的内容里。
+pub(super) fn inside(window: &Window, position: Point<Pixels>) -> bool {
+    Bounds::new(Point::default(), window.viewport_size()).contains(&position)
 }
 
 /// 要单独开的窗口 `bounds` 限在显示器的范围 `display`（`PlatformDisplay::bounds`）里。两者在同一套坐标里：macOS

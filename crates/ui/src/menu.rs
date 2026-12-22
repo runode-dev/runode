@@ -430,6 +430,48 @@ fn dropdown_anchor(anchor: Anchor, list: Div) -> impl IntoElement {
     .with_priority(1)
 }
 
+/// 按下弹出菜单的按钮，再按一下收起；`open` 说它的菜单开着没有。
+pub trait MenuTrigger: StatefulInteractiveElement + Sized {
+    /// 菜单开着时按下只收起。在捕获阶段就关、不再往下传：不然菜单自己的「点到外面就关」先关了，按钮的按下
+    /// 又把它打开。
+    fn closes_menu<V: MenuHost>(self, cx: &mut Context<V>, open: impl Fn(&V) -> bool + 'static) -> Self {
+        self.capture_any_mouse_down(cx.listener(move |this, _, window, cx| {
+            if open(this) {
+                cx.stop_propagation();
+                this.close_menu(window, cx);
+            }
+        }))
+    }
+
+    /// 按下鼠标或辅助工具按下时用 `show` 弹出菜单，菜单开着时收起；`show` 的第二个参数在辅助工具按下时为真，
+    /// 这时要选中第一项。
+    fn opens_menu<V: MenuHost>(
+        self,
+        cx: &mut Context<V>,
+        open: impl Fn(&V) -> bool + Copy + 'static,
+        show: impl Fn(&mut V, bool, &mut Window, &mut Context<V>) + Copy + 'static,
+    ) -> Self {
+        let view = cx.entity().downgrade();
+        self.closes_menu(cx, open)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, window, cx| {
+                    cx.stop_propagation();
+                    show(this, false, window, cx);
+                }),
+            )
+            .on_a11y_press(view, move |this, window, cx| {
+                if open(this) {
+                    this.close_menu(window, cx);
+                } else {
+                    show(this, true, window, cx);
+                }
+            })
+    }
+}
+
+impl<E: StatefulInteractiveElement> MenuTrigger for E {}
+
 /// 开菜单的视图：菜单的状态存在它身上（`menu_slot`），这里给它开、关、画菜单的写法。
 pub trait MenuHost: Sized + 'static {
     /// 开着的菜单存在哪。

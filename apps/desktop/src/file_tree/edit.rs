@@ -43,7 +43,7 @@ pub(crate) struct FileEdit {
 }
 
 /// 改 `name` 失败时提示里的说明。
-fn error_text(err: &OpError, name: &str) -> String {
+pub(crate) fn op_error_text(err: &OpError, name: &str) -> String {
     match err {
         OpError::Exists => rust_i18n::t!("files.exists", name = name).into_owned(),
         OpError::IntoItself => rust_i18n::t!("files.into_itself", name = name).into_owned(),
@@ -276,7 +276,7 @@ impl FileTree {
             let result = job.await;
             this.update_in(cx, |this, window, cx| {
                 if let Err(err) = result {
-                    let detail = error_text(&err, &name);
+                    let detail = op_error_text(&err, &name);
                     this.edit_failed(ws, target, name, detail, window, cx);
                     return;
                 }
@@ -314,7 +314,7 @@ impl FileTree {
             this.update_in(cx, |this, window, cx| match result {
                 Ok(()) => this.after_move(ws, &from, &to, cx),
                 Err(err) => {
-                    let detail = error_text(&err, &name);
+                    let detail = op_error_text(&err, &name);
                     this.edit_failed(ws, target, name, detail, window, cx);
                 }
             })
@@ -414,7 +414,7 @@ impl FileTree {
                 Err(OpError::Io(err)) if err.kind() == std::io::ErrorKind::Unsupported => {
                     this.show_file_error("files.failed_delete", unsupported, window, cx)
                 }
-                Err(err) => this.show_file_error("files.failed_delete", error_text(&err, &name), window, cx),
+                Err(err) => this.show_file_error("files.failed_delete", op_error_text(&err, &name), window, cx),
             })
             .ok();
         })
@@ -506,7 +506,7 @@ impl FileTree {
                 .await;
             this.update_in(cx, |this, window, cx| match result {
                 Ok(()) => cx.emit(FileTreeEvent::Refresh),
-                Err(err) => this.show_file_error("files.failed_ignore", error_text(&err, ".gitignore"), window, cx),
+                Err(err) => this.show_file_error("files.failed_ignore", op_error_text(&err, ".gitignore"), window, cx),
             })
             .ok();
         })
@@ -593,7 +593,7 @@ impl FileTree {
                     this.with_tree_of(ws, cx, |state, root, filter| state.relist(vec![dir], root, filter));
                     cx.notify();
                     let title = if cut { "files.failed_move" } else { "files.failed_copy" };
-                    this.show_file_error(title, error_text(&err, &base_name(&src)), window, cx);
+                    this.show_file_error(title, op_error_text(&err, &base_name(&src)), window, cx);
                 }
             })
             .ok();

@@ -6,7 +6,7 @@ use gpui::{
     prelude::*, px,
 };
 
-use super::{CARD_GAP, TITLEBAR_HEIGHT, WindowView, cached_page, cards, drag_window};
+use super::{CARD_GAP, TITLEBAR_HEIGHT, WindowView, cached_page, cards, drag_window, remote::with_front_window};
 use crate::{
     config::AppConfig,
     mobile_page::{MobileEvent, MobilePage, Step},
@@ -21,12 +21,7 @@ pub(super) struct OpenMobile {
 
 /// 设置里的「配对…」：在最前面的窗口里打开引导页、直接到配对这一步；一个窗口都没有时先开一个。
 pub(crate) fn show_pairing(cx: &mut App) {
-    if super::remote::windows(cx).is_empty() {
-        super::open_window(cx, None);
-    }
-    let Some(handle) = super::remote::front_window(cx) else { return };
-    let _ = handle.update(cx, |view, window, cx| {
-        window.activate_window();
+    with_front_window("pairing page", cx, |view, window, cx| {
         view.show_mobile(window, cx);
         if let Some(page) = view.mobile_page().map(|page| page.view.clone()) {
             page.update(cx, |page, cx| page.go(Step::Pair, cx));

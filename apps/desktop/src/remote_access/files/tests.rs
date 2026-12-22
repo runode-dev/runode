@@ -1,4 +1,6 @@
-use std::thread::JoinHandle;
+use std::thread::{self, JoinHandle};
+
+use runode_protocol::write_control;
 
 use super::*;
 

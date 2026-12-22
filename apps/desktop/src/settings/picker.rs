@@ -18,7 +18,7 @@ use super::SettingsView;
 use crate::ui::popover::Popover;
 use crate::ui::theme::ActiveTheme as _;
 use crate::ui::{
-    a11y::{Press as _, StaticText as _},
+    a11y::{Press as _, static_text},
     font_size::{FontSize, scaled},
     input::{Input, InputEvent, InputState},
 };
@@ -76,6 +76,8 @@ pub(super) struct Picker {
     current: Option<String>,
     target: PickTarget,
     field: Entity<InputState>,
+    /// 按输入框里的字筛过之后留下的项在 `items` 里的位置（`rank`）。
+    visible: Vec<usize>,
     /// 高亮的那一行，在筛过的列表里数。
     highlighted: usize,
     /// 挑主题时键盘挪过高亮、先换上看过效果，没选就关掉时要换回文件里的配置。
@@ -86,14 +88,11 @@ pub(super) struct Picker {
     _subscription: Subscription,
 }
 
-impl Picker {
-    /// 筛过之后留下的项在 `items` 里的位置，按 `match_rank` 排，同一档里照原来的先后。
-    fn visible(&self, cx: &gpui::App) -> Vec<usize> {
-        let query = self.field.read(cx).query();
-        let mut visible: Vec<usize> = (0..self.items.len()).filter(|&ix| self.items[ix].matches(query)).collect();
-        visible.sort_by_key(|&ix| match_rank(&self.items[ix].label, query));
-        visible
-    }
+/// `items` 里和 `query` 对得上的项的位置，按 `match_rank` 排，同一档里照原来的先后。
+fn rank(items: &[PickItem], query: &str) -> Vec<usize> {
+    let mut visible: Vec<usize> = (0..items.len()).filter(|&ix| items[ix].matches(query)).collect();
+    visible.sort_by_cached_key(|&ix| match_rank(&items[ix].label, query));
+    visible
 }
 
 impl SettingsView {
@@ -113,8 +112,9 @@ impl SettingsView {
                 .with_placeholder(rust_i18n::t!("search.placeholder"))
         });
         let subscription = cx.subscribe_in(&field, window, |this, _, event: &InputEvent, window, cx| match event {
-            InputEvent::Changed(_) => {
+            InputEvent::Changed(query) => {
                 if let Some(picker) = &mut this.picker {
+                    picker.visible = rank(&picker.items, query);
                     picker.highlighted = 0;
                     picker.scroll.scroll_to_item(0, ScrollStrategy::Top);
                 }
@@ -130,6 +130,7 @@ impl SettingsView {
         window.focus(&field.focus_handle(cx), cx);
         self.picker = Some(Picker {
             title,
+            visible: (0..items.len()).collect(),
             items,
             current,
             target,
@@ -160,8 +161,7 @@ impl SettingsView {
         let Some(picker) = &self.picker else {
             return;
         };
-        let visible = picker.visible(cx);
-        if let Some(&ix) = visible.get(picker.highlighted) {
+        if let Some(&ix) = picker.visible.get(picker.highlighted) {
             self.pick(ix, window, cx);
         }
     }
@@ -213,7 +213,7 @@ impl SettingsView {
         let Some(picker) = &mut self.picker else {
             return;
         };
-        let count = picker.visible(cx).len();
+        let count = picker.visible.len();
         if count == 0 {
             return;
         }
@@ -229,7 +229,7 @@ impl SettingsView {
         picker.highlighted = picker.highlighted.saturating_add_signed(step).min(count - 1);
         picker.scroll.scroll_to_item(picker.highlighted, ScrollStrategy::Nearest);
         if let PickTarget::Theme(slot) = picker.target
-            && let Some(&ix) = picker.visible(cx).get(picker.highlighted)
+            && let Some(&ix) = picker.visible.get(picker.highlighted)
         {
             let name = picker.items[ix].value.clone();
             // 按住方向键连着挪时只换上停下来的那个：每换一次要重读配置、通知各宿主。
@@ -253,11 +253,10 @@ impl SettingsView {
         let Some(picker) = &self.picker else {
             return Vec::new();
         };
-        let visible = picker.visible(cx);
         let row_hover = cx.theme().popover_hover;
         range
             .filter_map(|row| {
-                let ix = *visible.get(row)?;
+                let ix = *picker.visible.get(row)?;
                 let item = &picker.items[ix];
                 let current = picker.current.as_deref() == Some(item.value.as_str());
                 Some(
@@ -300,7 +299,7 @@ impl SettingsView {
 
     pub(super) fn render_picker(&mut self, theme: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
         let picker = self.picker.as_ref()?;
-        let count = picker.visible(cx).len();
+        let count = picker.visible.len();
         let list = uniform_list(
             "picker-list",
             count,
@@ -310,14 +309,10 @@ impl SettingsView {
         .h(scaled(ROW_HEIGHT * VISIBLE_ROWS.min(count.max(1) as f32) + 8.))
         .p(px(4.));
         let empty = (count == 0).then(|| {
-            let text = rust_i18n::t!("settings.no_matches").into_owned();
-            div()
-                .id("picker-empty")
-                .aria_static_text(text.clone())
+            static_text("picker-empty", rust_i18n::t!("settings.no_matches").into_owned())
                 .px(px(12.))
                 .py(px(10.))
                 .text_color(theme.foreground.opacity(0.5))
-                .child(text)
         });
         let panel = Popover::new("picker")
             .role(Role::Dialog)

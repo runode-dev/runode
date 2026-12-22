@@ -9,13 +9,13 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use gpui::{
-    Context, Div, Entity, Focusable, KeyDownEvent, MouseButton, Role, ScrollHandle, SharedString, Subscription, Window,
-    div, prelude::*, px, svg,
+    Context, Div, Entity, Focusable, KeyDownEvent, Role, ScrollHandle, SharedString, Subscription, Window, div,
+    prelude::*, px, svg,
 };
 use runode_git::{self as git, Branch};
 
 use super::super::WindowView;
-use crate::ui::a11y::{A11yPress, StaticText};
+use crate::ui::a11y::{PressDown as _, StaticText};
 use crate::ui::popover::Popover;
 use crate::{
     ui::icons::{BRANCH_ICON, CHECK_ICON, PLUS_ICON},
@@ -294,7 +294,6 @@ impl WindowView {
                         )
                     }
                 };
-                let view = cx.entity().downgrade();
                 div()
                     .id(SharedString::from(match &row {
                         PickerRow::Create(_) => "branch-create".to_owned(),
@@ -316,18 +315,7 @@ impl WindowView {
                     .map(
                         |item| if ix == selected { item.bg(selected_bg) } else { item.hover(|item| item.bg(hover_bg)) },
                     )
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _, window, cx| {
-                            cx.stop_propagation();
-                            if let Some(picker) = &mut this.branch_picker {
-                                picker.selected = ix;
-                            }
-                            this.confirm_branch_picker(window, cx);
-                        }),
-                    )
-                    // 列表滚动着，滚出去的行辅助工具也要按得到，不靠合成的鼠标点击。
-                    .on_a11y_press(view, move |this, window, cx| {
+                    .on_press_down(cx, move |this, window, cx| {
                         if let Some(picker) = &mut this.branch_picker {
                             picker.selected = ix;
                         }

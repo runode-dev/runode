@@ -3,7 +3,7 @@
 //! Linux 上没有原生的，画在窗口里（`in_window`）；macOS 交给 GPUI 弹原生的。
 
 use futures::channel::oneshot;
-use gpui::{App, PromptButton, PromptLevel, Window};
+use gpui::{App, PromptButton, PromptLevel, SharedString, Window};
 
 /// 在 `window` 上弹模态于它的确认框：图标随 `level`，`message` 是主说明，`detail` 是详细说明，按钮按
 /// `answers` 的顺序排、第一个是默认按钮，收到的是按下的按钮在 `answers` 里的序号。有
@@ -28,6 +28,20 @@ where
         }
     }
     window.prompt(level, message, detail, answers, cx)
+}
+
+/// 在 `window` 上弹只有 `ok` 一个按钮的框，只说一声。
+pub fn tell(
+    window: &mut Window,
+    level: PromptLevel,
+    message: &str,
+    detail: &str,
+    ok: impl Into<SharedString>,
+    cx: &mut App,
+) {
+    let answer = show(window, level, message, Some(detail), &[PromptButton::cancel(ok)], cx);
+    // 收的那头要留到框关掉。
+    cx.foreground_executor().spawn(answer).detach();
 }
 
 #[cfg(target_os = "linux")]

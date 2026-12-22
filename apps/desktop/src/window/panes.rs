@@ -98,6 +98,47 @@ fn driver_text(name: Option<&str>, action: DriveAction, locale: &str) -> String 
     rust_i18n::t!("driver.badge", locale = locale, who = who, action = action).into_owned()
 }
 
+/// 左右（`horizontal`）或上下并排的两块，第一块占 `ratio`，中间是分隔线，拖动用的把手 `handle` 盖在分隔线上。
+pub(super) fn split_frame(
+    horizontal: bool,
+    ratio: f32,
+    first: AnyElement,
+    second: AnyElement,
+    handle: Stateful<Div>,
+    cx: &App,
+) -> Div {
+    // 卡片样式下两张卡片之间空出 `CARD_GAP`，空隙本身就是分隔线；经典样式下是一像素的线，把手比它宽才好按住。
+    let (gap, opacity) = if cards(cx) { (CARD_GAP, 0.) } else { (1., 0.15) };
+    let grab = gap.max(DIVIDER_GRAB_WIDTH);
+    div()
+        .relative()
+        .size_full()
+        .flex()
+        .when(!horizontal, |split| split.flex_col())
+        .child(
+            div()
+                .flex_none()
+                .map(|el| if horizontal { el.w(relative(ratio)).h_full() } else { el.h(relative(ratio)).w_full() })
+                .min_w_0()
+                .min_h_0()
+                .child(first),
+        )
+        .child(
+            div()
+                .flex_none()
+                .bg(cx.theme().foreground.opacity(opacity))
+                .map(|el| if horizontal { el.w(px(gap)).h_full() } else { el.h(px(gap)).w_full() }),
+        )
+        .child(div().flex_1().min_w_0().min_h_0().child(second))
+        .child(handle.absolute().map(|handle| {
+            if horizontal {
+                handle.top_0().h_full().w(px(grab)).left(relative(ratio)).ml(px((gap - grab) / 2.))
+            } else {
+                handle.left_0().w_full().h(px(grab)).top(relative(ratio)).mt(px((gap - grab) / 2.))
+            }
+        }))
+}
+
 impl Tab {
     /// 这个分屏折叠着：用户折叠过，又不是当前分屏，也不是 `forced_open`。切到它时（比如按方向键过去）
     /// 照样展开着画，所以不浮动的分屏里总有一个是展开的。
@@ -745,36 +786,33 @@ impl WindowView {
         let horizontal = axis == Axis::Horizontal;
         let first = self.render_node(tab, &split.first, badges, window, cx);
         let second = self.render_node(tab, &split.second, badges, window, cx);
-        // 卡片样式下两张卡片之间空出 `CARD_GAP`，空隙本身就是分隔线；经典样式下是一像素的线。
-        let cards = cards(cx);
-        let line = if cards { cx.theme().foreground.opacity(0.) } else { cx.theme().foreground.opacity(0.15) };
-        let gap = if cards { CARD_GAP } else { 1. };
-        let grab = if cards { CARD_GAP } else { DIVIDER_GRAB_WIDTH };
+        let handle = split_handle(
+            ("divider", id),
+            !horizontal,
+            rust_i18n::t!("divider.split").into_owned(),
+            cx,
+            move |this, double, cx| {
+                if double {
+                    // 双击分隔线让两边一样大。
+                    if let Some(tab) = this.tab_mut() {
+                        tab.root.set_ratio(id, 0.5);
+                    }
+                    this.save(cx);
+                } else {
+                    this.dragging_divider = Some(Divider::Split(id, axis));
+                }
+            },
+            move |this, delta, _, cx| {
+                if let Some(tab) = this.tab_mut()
+                    && let Some(ratio) = tab.root.ratio(id)
+                {
+                    tab.root.set_ratio(id, ratio + delta * RATIO_STEP);
+                }
+                this.save(cx);
+            },
+        );
         let layout = self.layout.clone();
-        div()
-            .relative()
-            .size_full()
-            .flex()
-            .when(!horizontal, |split| split.flex_col())
-            .child(
-                div()
-                    .flex_none()
-                    .map(
-                        |pane| {
-                            if horizontal { pane.w(relative(ratio)).h_full() } else { pane.h(relative(ratio)).w_full() }
-                        },
-                    )
-                    .min_w_0()
-                    .min_h_0()
-                    .child(first),
-            )
-            .child(
-                div()
-                    .flex_none()
-                    .bg(line)
-                    .map(|divider| if horizontal { divider.w(px(gap)).h_full() } else { divider.h(px(gap)).w_full() }),
-            )
-            .child(div().flex_1().min_w_0().min_h_0().child(second))
+        split_frame(horizontal, ratio, first, second, handle, cx)
             .child(
                 canvas(
                     move |bounds, _, _| {
@@ -784,42 +822,6 @@ impl WindowView {
                 )
                 .absolute()
                 .size_full(),
-            )
-            // 分隔线只有一像素宽，在它两侧放一条透明的把手供拖动。
-            .child(
-                split_handle(
-                    ("divider", id),
-                    !horizontal,
-                    rust_i18n::t!("divider.split").into_owned(),
-                    cx,
-                    move |this, double, cx| {
-                        if double {
-                            // 双击分隔线让两边一样大。
-                            if let Some(tab) = this.tab_mut() {
-                                tab.root.set_ratio(id, 0.5);
-                            }
-                            this.save(cx);
-                        } else {
-                            this.dragging_divider = Some(Divider::Split(id, axis));
-                        }
-                    },
-                    move |this, delta, _, cx| {
-                        if let Some(tab) = this.tab_mut()
-                            && let Some(ratio) = tab.root.ratio(id)
-                        {
-                            tab.root.set_ratio(id, ratio + delta * RATIO_STEP);
-                        }
-                        this.save(cx);
-                    },
-                )
-                .absolute()
-                .map(|handle| {
-                    if horizontal {
-                        handle.top_0().h_full().w(px(grab)).left(relative(ratio)).ml(px((gap - grab) / 2.))
-                    } else {
-                        handle.left_0().w_full().h(px(grab)).top(relative(ratio)).mt(px((gap - grab) / 2.))
-                    }
-                }),
             )
             .into_any_element()
     }

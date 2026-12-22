@@ -17,15 +17,15 @@ mod snap;
 use std::{cell::Cell, rc::Rc};
 
 use gpui::{
-    AnyElement, App, AppContext as _, Bounds, Context, CursorStyle, DispatchPhase, Div, Entity, EntityId,
-    Focusable as _, MouseButton, MouseMoveEvent, MouseUpEvent, Pixels, Point, ResizeEdge, Size, Subscription, Task,
-    Window, canvas, div, point, prelude::*, px, size,
+    AnyElement, App, AppContext as _, Bounds, Context, Div, Entity, EntityId, Focusable as _, MouseButton,
+    MouseMoveEvent, Pixels, Point, ResizeEdge, Size, Subscription, Task, Window, div, point, prelude::*, px, size,
 };
 
 use super::{
     ToggleRemoteDesktop, WindowView, cached_page, drag_out,
-    float_frame::{self, clamp_frame, resize_frame},
+    float_frame::{self, clamp_frame, inside, resize_frame},
     project::{TOGGLE_HEIGHT, TOGGLE_WIDTH},
+    remote::with_front_window,
 };
 use crate::host_client::hosts::HostId;
 use crate::screen_viewer::{Input, SUPPORTED, ScreenViewer, ScreenViewerEvent};
@@ -128,6 +128,15 @@ impl ScreenViewers {
         self.open.iter().position(|open| open.view.entity_id() == id)
     }
 
+    /// 远程桌面 `id` 吸附着的样子；没开着或不是吸附着时为空。
+    fn snap_mut(&mut self, id: EntityId) -> Option<&mut Snap> {
+        let ix = self.position(id)?;
+        match &mut self.open[ix].placement {
+            Placement::Snapped(snap) => Some(snap),
+            _ => None,
+        }
+    }
+
     fn docked(&self) -> Option<&OpenScreenViewer> {
         self.open.iter().find(|open| open.placement == Placement::Docked)
     }
@@ -152,7 +161,7 @@ impl ScreenViewers {
 /// GPUI 正借着那个窗口派发事件，当场 `update` 它会失败。
 pub(crate) fn show_remote_desktop(host: HostId, cx: &mut App) {
     cx.defer(move |cx| {
-        with_front_window(cx, |view, window, cx| {
+        with_front_window("remote desktop", cx, |view, window, cx| {
             view.close_settings(window, cx);
             view.show_screen_viewer(host, window, cx);
         });
@@ -161,20 +170,7 @@ pub(crate) fn show_remote_desktop(host: HostId, cx: &mut App) {
 
 /// 把远程桌面页 `viewer`（从单独的窗口里搬回来的）放进最前面的窗口；一个窗口都没有时先开一个。
 fn put_back(viewer: Entity<ScreenViewer>, cx: &mut App) {
-    with_front_window(cx, |view, window, cx| view.adopt_screen_viewer(viewer, window, cx));
-}
-
-fn with_front_window(cx: &mut App, f: impl FnOnce(&mut WindowView, &mut Window, &mut Context<WindowView>)) {
-    if super::remote::windows(cx).is_empty() {
-        super::open_window(cx, None);
-    }
-    let Some(handle) = super::remote::front_window(cx) else { return };
-    if let Err(err) = handle.update(cx, |view, window, cx| {
-        window.activate_window();
-        f(view, window, cx);
-    }) {
-        tracing::warn!("failed to open the remote desktop: {err:#}");
-    }
+    with_front_window("remote desktop", cx, |view, window, cx| view.adopt_screen_viewer(viewer, window, cx));
 }
 
 impl WindowView {
@@ -554,41 +550,11 @@ impl WindowView {
     }
 
     /// 拖动浮动的远程桌面时盖住整个窗口、接住鼠标的一层；没在拖时为空。挪动时落在右侧面板上就标出松开后吸附到哪。
-    /// 挪动和松开挂在窗口上、在捕获阶段接：鼠标出了窗口也照样收到，也不传给远程桌面页。
     pub(super) fn render_screen_drag(&self, cx: &mut Context<Self>) -> Option<Div> {
         let drag = self.screen_viewers.drag.as_ref()?;
         let resize = drag.resize;
         let target = drag.target.and_then(|target| self.render_snap_target(target, cx));
-        let weak = cx.weak_entity();
-        let events = canvas(
-            |_, _, _| {},
-            move |_, _, window, _| {
-                let view = weak.clone();
-                window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
-                    if phase == DispatchPhase::Capture {
-                        cx.stop_propagation();
-                        view.update(cx, |this, cx| this.move_screen_drag(event, window, cx)).ok();
-                    }
-                });
-                window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
-                    if phase == DispatchPhase::Capture && event.button == MouseButton::Left {
-                        cx.stop_propagation();
-                        weak.update(cx, |this, cx| this.end_screen_drag(event.position, window, cx)).ok();
-                    }
-                });
-            },
-        )
-        .absolute()
-        .size_full();
-        Some(
-            div()
-                .absolute()
-                .size_full()
-                .occlude()
-                .cursor(resize.map_or(CursorStyle::ClosedHand, float_frame::resize_cursor))
-                .children(target)
-                .child(events),
-        )
+        Some(float_frame::drag_layer(resize, Self::move_screen_drag, Self::end_screen_drag, cx).children(target))
     }
 
     /// 拖着时鼠标挪了；出了窗口也收得到，位置照样相对这个窗口。
@@ -675,11 +641,6 @@ impl WindowView {
         let origin = window.bounds().origin + position - (drag.from - drag.frame.origin);
         self.pop_out_screen(drag.id, Some(origin), true, window, cx);
     }
-}
-
-/// 窗口里的 `position` 在窗口的内容里。
-fn inside(window: &Window, position: Point<Pixels>) -> bool {
-    Bounds::new(Point::default(), window.viewport_size()).contains(&position)
 }
 
 /// 换上远程桌面页的 `Input`，变了时叫它重画（它是缓存的视图）。

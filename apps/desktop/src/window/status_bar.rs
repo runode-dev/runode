@@ -32,8 +32,8 @@ use std::{
 
 use gpui::{
     AccessibleAction, Action, Anchor, AnyElement, App, Context, Div, Focusable, FontWeight, Global, Hsla, MouseButton,
-    MouseDownEvent, Pixels, Point, PromptButton, PromptLevel, Role, SharedString, Stateful, Window, WindowHandle,
-    anchored, deferred, div, point, prelude::*, px, svg,
+    MouseDownEvent, Pixels, Point, PromptLevel, Role, SharedString, Stateful, Window, WindowHandle, anchored, deferred,
+    div, point, prelude::*, px, svg,
 };
 use runode_config::{ConfigFile, PreventSleep, StatusItem};
 use runode_types::{
@@ -52,7 +52,7 @@ use super::{
 use crate::host_client::hosts::{self, HostId};
 use crate::project_host::ProjectHost;
 use crate::system_probe::{self as probe, Caffeinate, Helper, POLL_INTERVAL, Port, Procs, Usage};
-use crate::ui::a11y::{A11yPress, Press as _, StaticText};
+use crate::ui::a11y::{A11yPress, Press as _, StaticText, heading};
 use crate::ui::button::{Button, ButtonSize};
 use crate::ui::menu::MenuHost as _;
 use crate::ui::panel::sync_icon;
@@ -463,13 +463,7 @@ fn stop_remote_port(host: HostId, port: u16, cx: &mut App) {
 fn tell_forward_failed(detail: &str, cx: &mut App) {
     let Some(front) = remote::front_window(cx) else { return };
     let (title, ok) = (rust_i18n::t!("status.forward_failed"), rust_i18n::t!("ssh.ok"));
-    let Ok(answer) = front.update(cx, |_, window, cx| {
-        crate::prompt::show(window, PromptLevel::Warning, &title, Some(detail), &[PromptButton::cancel(ok)], cx)
-    }) else {
-        return;
-    };
-    // 收的那头要留到框关掉。
-    cx.foreground_executor().spawn(answer).detach();
+    front.update(cx, |_, window, cx| crate::prompt::tell(window, PromptLevel::Warning, &title, detail, ok, cx)).ok();
 }
 
 /// 改写配置文件的 `prevent-sleep`，重载的配置经 `sync_sleep` 生效。
@@ -507,7 +501,7 @@ impl WindowView {
         self.panes().map(|(_, view)| view)
     }
 
-    pub(super) fn render_status_bar(&self, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
+    pub(super) fn render_status_bar(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let fg_h = cx.theme().foreground;
         let host = &self.workspace().host;
         let (sleep, effective, total, terminals, ours) = match cx.try_global::<Status>() {
@@ -520,8 +514,8 @@ impl WindowView {
             ),
             None => (PreventSleep::Off, false, Usage::default(), 0, 0),
         };
-        let (waiting, working) =
-            agent_counts(self.window_entries(window, cx).into_iter().map(|entry| entry.mark.status));
+        let marks = self.workspaces.iter().flat_map(|workspace| workspace.agent_marks(cx));
+        let (waiting, working) = agent_counts(marks.map(|mark| mark.status));
         // 点说的是这会儿有没有在防睡眠；关着时它总是灰的，和「关闭」两个字重复，不画。
         let dot = (sleep != PreventSleep::Off).then(|| {
             div().flex_none().size(px(6.)).rounded_full().bg(if effective {
@@ -1029,18 +1023,13 @@ impl WindowView {
         let title =
             rust_i18n::t!("status.remote_ports", host = crate::remote_hosts::display_name(host, cx)).into_owned();
         let mut rows = vec![
-            div()
-                .id("remote-ports")
-                .role(Role::Heading)
-                .aria_level(3)
-                .aria_label(title.clone())
+            heading("remote-ports", 3, title)
                 .h(scaled(26.))
                 .mx(px(6.))
                 .px(px(8.))
                 .flex()
                 .items_center()
                 .text_color(fg_h.opacity(0.55))
-                .child(title)
                 .into_any_element(),
         ];
         let ports = ports.unwrap_or_default();
@@ -1050,55 +1039,23 @@ impl WindowView {
         for port in ports {
             let local = forwarded.iter().find(|(remote, _)| *remote == port.port).map(|&(_, local)| local);
             let to = local.map(|local| rust_i18n::t!("status.forwarded", port = local).into_owned());
-            let label = [Some(format!(":{}", port.port)), Some(port.command.clone()), to.clone()]
-                .into_iter()
-                .flatten()
-                .collect::<Vec<_>>()
-                .join(" · ");
-            let (open_host, a11y_host) = (host.clone(), host.clone());
+            let (number, open_host) = (port.port, host.clone());
             let stop = local.map(|_| {
                 let (host, stop_label) = (host.clone(), rust_i18n::t!("status.stop_forward").into_owned());
-                Button::new(("stop-forward", usize::from(port.port)), format!("{stop_label} :{}", port.port))
+                Button::new(("stop-forward", usize::from(number)), format!("{stop_label} :{number}"))
                     .icon(CLOSE_ICON)
                     .with_size(ButtonSize::IconXs)
                     .tooltip(tooltip(stop_label, None))
                     // 按下就办、不往外传：外面的端口行按下就转发并打开。
-                    .on_press_down(cx, move |_, _, cx| stop_remote_port(host.clone(), port.port, cx))
+                    .on_press_down(cx, move |_, _, cx| stop_remote_port(host.clone(), number, cx))
             });
             rows.push(
-                div()
-                    .id(("remote-port", usize::from(port.port)))
-                    .role(Role::Link)
-                    .aria_label(label)
-                    .aria_description(rust_i18n::t!("status.open_port"))
-                    .h(scaled(26.))
-                    .mx(px(6.))
-                    .px(px(8.))
-                    .rounded(px(6.))
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .cursor_pointer()
-                    .hover(|row| row.bg(hover_bg))
-                    .tooltip(tooltip(rust_i18n::t!("status.open_port"), None))
-                    .child(
-                        div()
-                            .flex_none()
-                            .w(scaled(52.))
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(format!(":{}", port.port)),
-                    )
-                    .child(div().flex_1().min_w_0().truncate().text_color(fg_h.opacity(0.7)).child(port.command))
-                    .children(to.map(|to| div().flex_none().text_color(fg_h.opacity(0.5)).child(to)))
-                    .children(stop)
-                    .on_mouse_down(MouseButton::Left, move |_, _, cx| {
-                        cx.stop_propagation();
-                        open_remote_port(open_host.clone(), port.port, cx);
-                    })
-                    .on_a11y_action(AccessibleAction::Click, move |_, _, cx| {
-                        open_remote_port(a11y_host.clone(), port.port, cx)
-                    })
-                    .into_any_element(),
+                port_row("remote-port", &port, to.as_deref(), fg_h, hover_bg, move |cx| {
+                    open_remote_port(open_host.clone(), number, cx)
+                })
+                .children(to.map(|to| div().flex_none().text_color(fg_h.opacity(0.5)).child(to)))
+                .children(stop)
+                .into_any_element(),
             );
         }
         rows.push(div().h(px(1.)).my(px(4.)).bg(cx.theme().border).into_any_element());
@@ -1122,51 +1079,16 @@ impl WindowView {
         let (ours, external) = status.split_ports();
         let hover_bg = cx.theme().popover_hover;
         let view = cx.entity().downgrade();
-        let port_row = |id: &'static str, port: &Port, workspace: Option<SharedString>| {
+        let local_row = |id: &'static str, port: &Port, workspace: Option<SharedString>| {
             let url = format!("http://localhost:{}", port.port);
-            let open = url.clone();
-            let label = [
-                Some(format!(":{}", port.port)),
-                Some(port.command.clone()),
-                workspace.as_ref().map(ToString::to_string),
-            ]
-            .into_iter()
-            .flatten()
-            .collect::<Vec<_>>()
-            .join(" · ");
-            div()
-                .id((id, usize::from(port.port)))
-                .role(Role::Link)
-                .aria_label(label)
-                .aria_description(rust_i18n::t!("status.open_port"))
-                .h(scaled(26.))
-                .mx(px(6.))
-                .px(px(8.))
-                .rounded(px(6.))
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .cursor_pointer()
-                .hover(|row| row.bg(hover_bg))
-                .tooltip(tooltip(rust_i18n::t!("status.open_port"), None))
-                .child(
-                    div().flex_none().w(scaled(52.)).font_weight(FontWeight::MEDIUM).child(format!(":{}", port.port)),
-                )
-                .child(div().flex_1().min_w_0().truncate().text_color(fg_h.opacity(0.7)).child(port.command.clone()))
-                .children(
-                    workspace.map(|name| {
-                        div().flex_none().max_w(px(120.)).truncate().text_color(fg_h.opacity(0.5)).child(name)
-                    }),
-                )
-                .on_mouse_down(MouseButton::Left, move |_, _, cx| {
-                    cx.stop_propagation();
-                    cx.open_url(&url);
-                })
-                .on_a11y_action(AccessibleAction::Click, move |_, _, cx| cx.open_url(&open))
+            port_row(id, port, workspace.as_deref(), fg_h, hover_bg, move |cx| cx.open_url(&url)).children(
+                workspace
+                    .map(|name| div().flex_none().max_w(px(120.)).truncate().text_color(fg_h.opacity(0.5)).child(name)),
+            )
         };
         let mut body: Vec<AnyElement> = ours
             .iter()
-            .map(|(port, owner)| port_row("port", port, names.get(owner).cloned()).into_any_element())
+            .map(|(port, owner)| local_row("port", port, names.get(owner).cloned()).into_any_element())
             .collect();
         if body.is_empty() {
             body.push(empty_note(rust_i18n::t!("status.no_ports").into_owned(), fg_h).into_any_element());
@@ -1207,7 +1129,8 @@ impl WindowView {
                 this.status_popover = Some(StatusPopover::Ports { external: !external_open });
                 cx.notify();
             });
-        let external_rows = external.iter().filter(|_| external_open).map(|port| port_row("external-port", port, None));
+        let external_rows =
+            external.iter().filter(|_| external_open).map(|port| local_row("external-port", port, None));
         div()
             .w(px(340.))
             .flex()
@@ -1270,6 +1193,43 @@ fn sleep_label(mode: PreventSleep) -> String {
     rust_i18n::t!(key).into_owned()
 }
 
+/// 端口浮层里的一行：端口号和在监听它的命令，按下时 `open`。`note` 是这一行另外要说的（在哪个 workspace、转到了
+/// 哪个端口），只报给辅助工具，画出来由调用方接在后面。
+fn port_row(
+    id: &'static str,
+    port: &Port,
+    note: Option<&str>,
+    fg: Hsla,
+    hover_bg: Hsla,
+    open: impl Fn(&mut App) + Clone + 'static,
+) -> Stateful<Div> {
+    let number = format!(":{}", port.port);
+    let label = [Some(number.as_str()), Some(port.command.as_str()), note];
+    let a11y_open = open.clone();
+    div()
+        .id((id, usize::from(port.port)))
+        .role(Role::Link)
+        .aria_label(label.into_iter().flatten().collect::<Vec<_>>().join(" · "))
+        .aria_description(rust_i18n::t!("status.open_port"))
+        .h(scaled(26.))
+        .mx(px(6.))
+        .px(px(8.))
+        .rounded(px(6.))
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .cursor_pointer()
+        .hover(|row| row.bg(hover_bg))
+        .tooltip(tooltip(rust_i18n::t!("status.open_port"), None))
+        .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+            cx.stop_propagation();
+            open(cx);
+        })
+        .on_a11y_action(AccessibleAction::Click, move |_, _, cx| a11y_open(cx))
+        .child(div().flex_none().w(scaled(52.)).font_weight(FontWeight::MEDIUM).child(number))
+        .child(div().flex_1().min_w_0().truncate().text_color(fg.opacity(0.7)).child(port.command.clone()))
+}
+
 /// 浮层里没有内容时居中的一句说明。
 fn empty_note(text: String, fg: Hsla) -> Stateful<Div> {
     div()
@@ -1303,9 +1263,9 @@ fn popover_header(icon: Option<&'static str>, title: String, detail: String, fg:
 }
 
 /// 显示或隐藏 `item` 之后 `status-bar-hidden` 要写回的各行：`written` 是 runode 配置文件里原来写的，`hidden`
-/// 是各层叠出来的。写成一行、逗号隔开，和设置页一样按 `config::clear_first` 先清掉下面一层加的，不然
-/// Ghostty 的配置里也写了的那一块取消不掉。
-fn hidden_lines(written: &[String], hidden: &[StatusItem], item: StatusItem) -> Vec<String> {
+/// 是各层叠出来的。写成一行、逗号隔开，按 `config::clear_first` 先清掉下面一层加的，不然 Ghostty 的配置里也写了的
+/// 那一块取消不掉。
+pub(crate) fn hidden_lines(written: &[String], hidden: &[StatusItem], item: StatusItem) -> Vec<String> {
     let current: Vec<String> = hidden.iter().map(|item| item.name().to_owned()).collect();
     let mut hidden = hidden.to_vec();
     match hidden.iter().position(|other| *other == item) {

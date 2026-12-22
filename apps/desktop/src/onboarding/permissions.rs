@@ -20,16 +20,18 @@ use gpui::{
     SharedString, Stateful, Window, div, img, prelude::*, px, svg,
 };
 
-use super::{Onboarding, headline, text_label};
+use super::{HEADLINE, Onboarding};
 use crate::{
     alerts::NotificationAccess,
     screen_process::Access,
     ui::{
         self,
-        a11y::{Press as _, StaticText as _},
+        a11y::{Press as _, StaticText as _, static_text},
         button::{Button, ButtonSize, ButtonVariant},
+        card::surface_card,
         font_size::{FontSize, scaled},
         icons::{ARROW_UP_RIGHT_ICON, BELL_ICON, CHECK_ICON, FOLDER_ICON, KEYBOARD_ICON, MONITOR_ICON},
+        page::headline,
         theme::Theme,
     },
 };
@@ -336,13 +338,16 @@ fn row<V: 'static>(state: &Entity<Permissions>, kind: Kind, granted: bool, theme
                 .items_center()
                 .gap(px(4.))
                 .child(
-                    text_label(id("title"), name, theme.foreground)
+                    static_text(id("title"), name)
+                        .text_color(theme.foreground)
                         .text_size(FontSize::Medium)
                         .font_weight(FontWeight::MEDIUM),
                 )
                 .child(open),
         )
-        .child(text_label(id("hint"), kind.hint(), theme.foreground.opacity(0.55)).text_size(FontSize::Small));
+        .child(
+            static_text(id("hint"), kind.hint()).text_color(theme.foreground.opacity(0.55)).text_size(FontSize::Small),
+        );
     div().flex().items_center().gap(px(12.)).px(px(16.)).py(px(10.)).child(icon).child(text).child(status)
 }
 
@@ -394,11 +399,11 @@ impl Onboarding {
                 .border_1()
                 .border_color(theme.border)
                 .child(
-                    text_label(
+                    static_text(
                         "onboarding-permissions-hint",
                         rust_i18n::t!("onboarding.permissions_drag_hint").into_owned(),
-                        theme.foreground.opacity(0.75),
                     )
+                    .text_color(theme.foreground.opacity(0.75))
                     .flex_1()
                     .min_w_0()
                     .text_size(FontSize::Body),
@@ -415,21 +420,14 @@ impl Onboarding {
                         }),
                 )
         });
-        let card = div()
-            .w_full()
-            .rounded(px(12.))
-            .bg(theme.surface)
-            .border_1()
-            .border_color(theme.border)
-            .overflow_hidden()
-            .child(rows(&self.permissions, theme, cx));
+        let card = surface_card(theme).w_full().overflow_hidden().child(rows(&self.permissions, theme, cx));
         div()
             .flex()
             .flex_col()
             .items_center()
             .gap(px(14.))
             .child(logo)
-            .child(headline(rust_i18n::t!("onboarding.permissions_manage_title").into_owned(), 24.))
+            .child(headline(HEADLINE, rust_i18n::t!("onboarding.permissions_manage_title").into_owned(), 24.))
             .child(div().w_full().max_w(scaled(600.)).flex().flex_col().gap(px(12.)).children(hint).child(card))
     }
 }

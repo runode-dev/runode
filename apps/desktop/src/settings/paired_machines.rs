@@ -3,13 +3,19 @@
 
 use crate::ui::theme::Theme;
 use gpui::{
-    AppContext as _, Context, Div, Entity, Focusable as _, PromptButton, PromptLevel, Role, SharedString, Subscription,
-    Window, div, prelude::*, px, svg,
+    AppContext as _, Context, Div, Entity, Focusable as _, PromptButton, PromptLevel, Role, Subscription, Window, div,
+    prelude::*, px, svg,
 };
 use runode_remote::client::PairedMachine;
 
-use super::{SettingsView, controls::Press as _};
-use crate::ui::a11y::StaticText;
+use super::{
+    SettingsView,
+    controls::Press as _,
+    host_rows::{
+        ConnectionButtons, blocked, connection_buttons, dim_line, host_list, host_row, row_button, status_line,
+    },
+};
+use crate::ui::a11y::heading;
 use crate::{
     host_client::{
         hosts::{self, HostId, Status},
@@ -33,37 +39,19 @@ pub(super) struct Renaming {
 
 impl SettingsView {
     pub(super) fn render_paired_machines(&mut self, theme: &Theme, cx: &mut Context<Self>) -> Div {
-        let machines = paired::machines();
-        let rows = div().flex().flex_col();
         let add = Button::new("paired-machines-add", rust_i18n::t!("paired.settings_add").into_owned())
             .variant(ButtonVariant::Secondary)
             .on_press(cx, |_, _, cx| crate::window::add_remote_host(true, cx));
-        if machines.is_empty() {
-            let text = rust_i18n::t!("paired.settings_empty").into_owned();
-            return rows.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(12.))
-                    .py(px(12.))
-                    .child(
-                        div()
-                            .id("paired-machines-empty")
-                            .aria_static_text(text.clone())
-                            .text_size(FontSize::Body)
-                            .text_color(theme.foreground.opacity(0.55))
-                            .child(text),
-                    )
-                    .child(add),
-            );
-        }
         let in_use = (self.hosts_in_use)(cx);
-        rows.children(machines.iter().map(|machine| {
-            let used = in_use.contains(&HostId::Paired(machine.id.clone()));
-            self.render_paired_machine(machine, used, theme, cx)
-        }))
-        .child(div().flex().justify_end().py(px(12.)).child(add))
+        let rows = paired::machines()
+            .iter()
+            .map(|machine| {
+                let used = in_use.contains(&HostId::Paired(machine.id.clone()));
+                self.render_paired_machine(machine, used, theme, cx).into_any_element()
+            })
+            .collect();
+        let empty = rust_i18n::t!("paired.settings_empty").into_owned();
+        host_list(rows, "paired-machines-empty", empty, add, theme)
     }
 
     fn render_paired_machine(
@@ -78,110 +66,45 @@ impl SettingsView {
         // 起了显示名的电脑，名字下面另写那台电脑报的主机名。
         let host_name = remote_hosts::has_display_name(&id, cx).then(|| machine.host_name.clone());
         let status = hosts::status_of(&id);
-        let text = status_line(&status);
+        // 连上的那台装的是另一个版本时说明文件和 Git 用不了。
+        let text = status_line(&status, "paired.build_mismatch");
         let renaming = self.renaming_machine.as_ref().filter(|renaming| renaming.id == machine.id);
-        // 各行的元素 id 挂在这一行带标识的 id 下面，拼不出别的行的 id。
-        let button = |key: &str, op: &'static str| {
-            let label = rust_i18n::t!(key).into_owned();
-            let named = rust_i18n::t!("settings.ssh_hosts.named", action = label.as_str(), host = title.as_str());
-            Button::new(op, named.into_owned()).variant(ButtonVariant::Secondary).child(label)
-        };
         let rename = renaming.is_none().then(|| {
             let machine = machine.id.clone();
-            button("paired.rename", "rename")
+            row_button(&title, "paired.rename", "rename")
                 .on_press(cx, move |this, window, cx| this.start_machine_rename(machine.clone(), window, cx))
         });
-        let reconnect = matches!(status, Status::Idle | Status::Stopped { .. } | Status::Waiting { .. }).then(|| {
-            let key =
-                if matches!(status, Status::Waiting { .. }) { "ssh.reconnect" } else { "settings.ssh_hosts.connect" };
-            let id = id.clone();
-            button(key, "connect").on_press(cx, move |_, _, _| hosts::retry_now(&id))
-        });
-        let disconnect =
-            matches!(status, Status::Connecting(_) | Status::Connected(_) | Status::Waiting { .. }).then(|| {
-                let id = id.clone();
-                button("settings.ssh_hosts.disconnect", "disconnect")
-                    .on_press(cx, move |_, _, cx| remote_hosts::disconnect(&id, cx))
-            });
-        let remote_desktop = (crate::screen_viewer::SUPPORTED
-            && matches!(status, Status::Connected(_))
-            && remote_hosts::screen_capturable(&id, cx))
-        .then(|| {
-            let id = id.clone();
-            button("ssh.remote_desktop", "remote-desktop")
-                .on_press(cx, move |_, _, cx| crate::window::show_remote_desktop(id.clone(), cx))
-        });
-        let forget = button("paired.forget", "forget");
+        let ConnectionButtons { remote_desktop, connect, disconnect } = connection_buttons(&id, &status, &title, cx);
+        let forget = row_button(&title, "paired.forget", "forget");
         let forget = if in_use {
-            let why = rust_i18n::t!("paired.in_use").into_owned();
-            // 悬停提示辅助工具读不到，按钮为什么按不了另写进说明。
-            forget.disabled(true).aria_description(why.clone()).tooltip(crate::ui::tooltip::tooltip(why, None))
+            blocked(forget, rust_i18n::t!("paired.in_use").into_owned())
         } else {
             forget.on_press(cx, move |_, window, cx| confirm_forget(id.clone(), window, cx))
         };
         let name = match renaming {
             Some(renaming) => Input::new(&renaming.field).w(px(240.)).into_any_element(),
-            None => div()
-                .id("name")
-                .role(Role::Heading)
-                .aria_level(3)
-                .aria_label(title.clone())
+            None => heading("name", 3, title)
                 .text_size(FontSize::Medium)
                 .font_weight(gpui::FontWeight::MEDIUM)
-                .child(title.clone())
                 .into_any_element(),
         };
-        div()
-            .id(SharedString::from(format!("paired-machine:{}", machine.id)))
-            .py(px(12.))
-            .flex()
-            .items_center()
-            .gap(px(16.))
-            .border_b_1()
-            .border_color(theme.control_border.opacity(0.6))
-            .child(svg().flex_none().path(MONITOR_ICON).size(px(16.)).text_color(theme.foreground.opacity(0.6)))
-            .child(
+        let icon = svg().flex_none().path(MONITOR_ICON).size(px(16.)).text_color(theme.foreground.opacity(0.6));
+        let lines =
+            div().child(name).children(host_name.map(|host_name| dim_line("host-name", host_name, theme))).child(
                 div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .gap(px(3.))
-                    .child(name)
-                    .children(host_name.map(|host_name| {
-                        div()
-                            .id("host-name")
-                            .aria_static_text(host_name.clone())
-                            .text_size(FontSize::Body)
-                            .text_color(theme.foreground.opacity(0.55))
-                            .child(host_name)
-                    }))
-                    .child(
-                        div()
-                            .id("status")
-                            .role(Role::Status)
-                            .aria_label(text.clone())
-                            .text_size(FontSize::Body)
-                            .text_color(if matches!(status, Status::Stopped { .. }) {
-                                theme.destructive
-                            } else {
-                                theme.foreground.opacity(0.55)
-                            })
-                            .child(text),
-                    ),
-            )
-            .child(
-                div()
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
-                    .children(remote_desktop)
-                    .children(rename)
-                    .children(reconnect)
-                    .children(disconnect)
-                    .child(forget),
-            )
+                    .id("status")
+                    .role(Role::Status)
+                    .aria_label(text.clone())
+                    .text_size(FontSize::Body)
+                    .text_color(if matches!(status, Status::Stopped { .. }) {
+                        theme.destructive
+                    } else {
+                        theme.foreground.opacity(0.55)
+                    })
+                    .child(text),
+            );
+        let buttons = [remote_desktop, rename, connect, disconnect, Some(forget)];
+        host_row(format!("paired-machine:{}", machine.id), Some(icon), lines, buttons, theme)
     }
 
     /// 把电脑 `id` 的名字换成输入框，现在的显示名全选；回车改名，Esc 不改。
@@ -211,16 +134,6 @@ impl SettingsView {
             window.focus(&self.focus_handle, cx);
             cx.notify();
         }
-    }
-}
-
-/// 一台电脑的连接状态；连上的那台装的是另一个版本时说明文件和 Git 用不了。
-fn status_line(status: &Status) -> String {
-    match status {
-        Status::Connected(connected) if connected.mismatch => {
-            rust_i18n::t!("paired.build_mismatch", build = connected.build.as_str()).into_owned()
-        }
-        status => remote_hosts::status_text(status),
     }
 }
 

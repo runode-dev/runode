@@ -8,13 +8,14 @@ use gpui::{AnyElement, Context, Div, FontWeight, Role, SharedString, Stateful, d
 use runode_config::{DEFAULT_LIGHT_THEME, DEFAULT_THEME};
 use runode_types::color::{Rgb, TerminalColor};
 
-use super::{Onboarding, text_label};
+use super::Onboarding;
 use crate::{
     config::AppConfig,
     settings::{Look, PLAIN_DARK, PLAIN_LIGHT, ThemeChoice, ThemeSlot, preview},
     ui::{
         self,
-        a11y::Press as _,
+        a11y::{Press as _, static_text},
+        card::surface_card,
         font_size::{FontSize, scaled},
         hsla,
         theme::Theme,
@@ -91,8 +92,8 @@ pub(super) struct Themes {
 }
 
 impl Themes {
-    /// 读卡片上的主题，连同 `others` 里不在卡片上的主题的深浅。读主题文件，不在界面线程上调。
-    fn load(others: &[String]) -> Self {
+    /// 读卡片上的主题；`other` 不在卡片上时连同它的深浅。读主题文件，不在界面线程上调。
+    fn load(other: Option<String>) -> Self {
         let look = |name: &str, plain: Look| runode_config::theme_config(name).as_ref().map_or(plain, Look::of);
         let mut themes = Self {
             default_light: ThemeCard::load(DEFAULT_LIGHT_THEME),
@@ -102,10 +103,11 @@ impl Themes {
             dark_look: look(DEFAULT_THEME, PLAIN_DARK),
             other: HashMap::new(),
         };
-        for name in others {
-            if !themes.knows(name) {
-                themes.other.insert(name.clone(), light_of(name));
-            }
+        if let Some(name) = other
+            && !themes.knows(&name)
+        {
+            let light = light_of(&name);
+            themes.other.insert(name, light);
         }
         themes
     }
@@ -131,10 +133,10 @@ fn light_of(name: &str) -> bool {
 }
 
 /// 认 `choice` 是哪一档、换档时要知道深浅的主题：只有一个主题时是它。
-fn judged(choice: &ThemeChoice) -> Vec<String> {
+fn judged(choice: &ThemeChoice) -> Option<String> {
     match choice {
-        ThemeChoice::Single(name) => vec![name.clone()],
-        ThemeChoice::Pair { .. } => Vec::new(),
+        ThemeChoice::Single(name) => Some(name.clone()),
+        ThemeChoice::Pair { .. } => None,
     }
 }
 
@@ -169,6 +171,15 @@ fn with_scheme(choice: &ThemeChoice, scheme: Scheme, mut is_light: impl FnMut(&s
     }
 }
 
+/// 「默认主题」在 `scheme` 这一档是什么：runode 自己的主题。
+fn default_choice(scheme: Scheme) -> ThemeChoice {
+    match scheme {
+        Scheme::Auto => ThemeChoice::Pair { light: DEFAULT_LIGHT_THEME.to_owned(), dark: DEFAULT_THEME.to_owned() },
+        Scheme::Light => ThemeChoice::Single(DEFAULT_LIGHT_THEME.to_owned()),
+        Scheme::Dark => ThemeChoice::Single(DEFAULT_THEME.to_owned()),
+    }
+}
+
 /// 在 `scheme` 这一档点了主题 `name`（`light` 是它的深浅）后的主题：自动时换掉深浅相同的那一边。
 fn with_theme(choice: &ThemeChoice, scheme: Scheme, name: &str, light: bool) -> ThemeChoice {
     match scheme {
@@ -193,8 +204,8 @@ fn current_choice(cx: &gpui::App) -> ThemeChoice {
 impl Onboarding {
     /// 在后台读主题，读完记进 `themes` 再重画。
     pub(super) fn load_themes(cx: &mut Context<Self>) {
-        let others = judged(&current_choice(cx));
-        let job = cx.background_spawn(async move { Themes::load(&others) });
+        let other = judged(&current_choice(cx));
+        let job = cx.background_spawn(async move { Themes::load(other) });
         cx.spawn(async move |this, cx| {
             let themes = job.await;
             this.update(cx, |this, cx| {
@@ -211,24 +222,13 @@ impl Onboarding {
     /// 配置里换上的主题还不知道深浅时，在后台补读，读完重画。
     pub(super) fn follow_theme(&mut self, cx: &mut Context<Self>) {
         let Some(themes) = &self.themes else { return };
-        let missing: Vec<String> = judged(&current_choice(cx)).into_iter().filter(|name| !themes.knows(name)).collect();
-        if missing.is_empty() {
-            return;
-        }
-        let job = cx.background_spawn(async move {
-            missing
-                .into_iter()
-                .map(|name| {
-                    let light = light_of(&name);
-                    (name, light)
-                })
-                .collect::<Vec<_>>()
-        });
+        let Some(name) = judged(&current_choice(cx)).filter(|name| !themes.knows(name)) else { return };
+        let job = cx.background_spawn(async move { (light_of(&name), name) });
         cx.spawn(async move |this, cx| {
-            let found = job.await;
+            let (light, name) = job.await;
             this.update(cx, |this, cx| {
                 if let Some(themes) = &mut this.themes {
-                    themes.other.extend(found);
+                    themes.other.insert(name, light);
                     cx.notify();
                 }
             })
@@ -255,11 +255,7 @@ impl Onboarding {
     fn pick_default(&mut self, cx: &mut Context<Self>) {
         let choice = current_choice(cx);
         let Some(themes) = &self.themes else { return };
-        let next = match scheme_of(&choice, |name| themes.is_light(name)) {
-            Scheme::Auto => ThemeChoice::Pair { light: DEFAULT_LIGHT_THEME.to_owned(), dark: DEFAULT_THEME.to_owned() },
-            Scheme::Light => ThemeChoice::Single(DEFAULT_LIGHT_THEME.to_owned()),
-            Scheme::Dark => ThemeChoice::Single(DEFAULT_THEME.to_owned()),
-        };
+        let next = default_choice(scheme_of(&choice, |name| themes.is_light(name)));
         self.write_theme(&choice, next, cx);
     }
 
@@ -284,12 +280,9 @@ impl Onboarding {
                 .flex()
                 .justify_center()
                 .child(
-                    text_label(
-                        "onboarding-themes-loading",
-                        rust_i18n::t!("onboarding.themes_loading").into_owned(),
-                        theme.foreground.opacity(0.55),
-                    )
-                    .text_size(FontSize::Body),
+                    static_text("onboarding-themes-loading", rust_i18n::t!("onboarding.themes_loading").into_owned())
+                        .text_color(theme.foreground.opacity(0.55))
+                        .text_size(FontSize::Body),
                 )
                 .into_any_element();
         };
@@ -361,13 +354,7 @@ impl Onboarding {
             Scheme::Light => DEFAULT_LIGHT_THEME.into(),
             Scheme::Dark => DEFAULT_THEME.into(),
         };
-        let default_on = match scheme {
-            Scheme::Auto => {
-                choice == ThemeChoice::Pair { light: DEFAULT_LIGHT_THEME.to_owned(), dark: DEFAULT_THEME.to_owned() }
-            }
-            Scheme::Light => chosen(&choice, DEFAULT_LIGHT_THEME, true),
-            Scheme::Dark => chosen(&choice, DEFAULT_THEME, false),
-        };
+        let default_on = choice == default_choice(scheme);
         let default_card =
             theme_card("onboarding-theme-default".into(), default_name, &defaults, default_on, &mono, theme)
                 .on_press(cx, |this, _, cx| this.pick_default(cx));
@@ -414,12 +401,8 @@ impl Onboarding {
             .child(div().flex_none().w(px(1.)).bg(theme.border))
             .child(built_in);
 
-        let card = div()
+        let card = surface_card(theme)
             .w_full()
-            .rounded(px(12.))
-            .bg(theme.surface)
-            .border_1()
-            .border_color(theme.border)
             .flex()
             .flex_col()
             .child(div().px(px(20.)).py(px(16.)).child(schemes))
@@ -431,16 +414,16 @@ impl Onboarding {
             .gap(px(10.))
             .child(card)
             .child(
-                text_label(
-                    "onboarding-themes-hint",
-                    rust_i18n::t!("onboarding.themes_hint").into_owned(),
-                    theme.foreground.opacity(0.55),
-                )
-                .px(px(4.))
-                .text_size(FontSize::Body),
+                static_text("onboarding-themes-hint", rust_i18n::t!("onboarding.themes_hint").into_owned())
+                    .text_color(theme.foreground.opacity(0.55))
+                    .px(px(4.))
+                    .text_size(FontSize::Body),
             )
             .children(self.theme_error.clone().map(|err| {
-                text_label("onboarding-theme-error", err, theme.destructive).px(px(4.)).text_size(FontSize::Body)
+                static_text("onboarding-theme-error", err)
+                    .text_color(theme.destructive)
+                    .px(px(4.))
+                    .text_size(FontSize::Body)
             }))
             .into_any_element()
     }

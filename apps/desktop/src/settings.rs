@@ -14,6 +14,7 @@ mod autostart;
 mod controls;
 mod dictation;
 mod firewall;
+mod host_rows;
 mod keybinds;
 mod pages;
 mod paired_machines;
@@ -40,14 +41,13 @@ use runode_config::{Config, ConfigFile};
 use crate::{
     config::AppConfig,
     i18n::tr,
-    ui::icons::{CLOSE_ICON, CODE_ICON, SEARCH_ICON},
+    ui::icons::{CODE_ICON, SEARCH_ICON},
     ui::{
-        a11y::{Hide, Press},
-        button::{Button, ButtonVariant},
+        a11y::{Hide, Press, heading},
         dialog::is_dismiss_key,
         font_size::{FontSize, scaled},
         input::{Input, InputEvent, InputState},
-        kbd::Kbd,
+        page::close_button,
     },
 };
 use pages::{Group, Page};
@@ -250,15 +250,8 @@ impl SettingsView {
         }
     }
 
-    /// `id` 这个输入框，没有就建一个，显示 `commit` 对应的值。
-    fn field(
-        &mut self,
-        id: &str,
-        commit: Commit,
-        placeholder: Option<SharedString>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Entity<InputState> {
+    /// `id` 这个输入框，没有就建一个，显示 `commit` 对应的值，空着时的提示也按 `commit` 取。
+    fn field(&mut self, id: &str, commit: Commit, window: &mut Window, cx: &mut Context<Self>) -> Entity<InputState> {
         if let Some(field) = self.fields.get(id) {
             return field.input.clone();
         }
@@ -266,6 +259,11 @@ impl SettingsView {
         let label = match &commit {
             Commit::Value(key) | Commit::Item(key, _) => pages::key_title(key),
             Commit::Palette(ix) => format!("{} {ix}", pages::key_title("palette")),
+        };
+        let placeholder = match &commit {
+            Commit::Value(key) => Some(pages::key_placeholder(key)),
+            Commit::Item(..) => Some(rust_i18n::t!("settings.config_file_placeholder").into_owned().into()),
+            Commit::Palette(_) => None,
         };
         let input = cx.new(|cx| {
             let input = InputState::editing(text, 0, cx).with_label(label);
@@ -465,18 +463,14 @@ impl SettingsView {
             .into_iter()
             .map(|group| {
                 let title = group.title();
-                let heading = div()
-                    .id(SharedString::from(format!("settings-group-{}", group.id())))
-                    .role(Role::Heading)
-                    .aria_level(2)
-                    .aria_label(title.clone())
+                let id = SharedString::from(format!("settings-group-{}", group.id()));
+                let heading = heading(id, 2, title.clone())
                     .pt(px(14.))
                     .pb(px(6.))
                     .pl(px(10.))
                     .text_size(FontSize::Body)
                     .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .text_color(theme.muted_foreground)
-                    .child(title.clone());
+                    .text_color(theme.muted_foreground);
                 let pages = div()
                     .id(SharedString::from(format!("settings-pages-{}", group.id())))
                     .role(Role::TabList)
@@ -586,21 +580,13 @@ impl Render for SettingsView {
         let picker = self.render_picker(theme, cx);
         // 挑选浮层挡住了后面的页面，开着时后面的不报给辅助工具。
         let modal = picker.is_some();
-        // 盖在顶上那一条的右端：挡住下面的拖动区，按下才是点按钮，不是拖窗口。
-        let close = Button::new("settings-close", rust_i18n::t!("settings.close_label").into_owned())
-            .variant(ButtonVariant::Ghost)
-            .icon(CLOSE_ICON)
-            .icon_size(13.)
-            .h(scaled(28.))
-            .pl(px(9.))
-            .pr(px(6.))
-            .gap(px(7.))
-            .rounded(px(7.))
-            .text_color(theme.subtle_foreground)
-            .occlude()
-            .child(rust_i18n::t!("settings.close").into_owned())
-            .child(Kbd::new("esc"))
-            .on_press(cx, |_, _, cx| cx.emit(Close));
+        let close = close_button(
+            "settings-close",
+            rust_i18n::t!("settings.close_label").into_owned(),
+            rust_i18n::t!("settings.close").into_owned(),
+            theme,
+        )
+        .on_press(cx, |_, _, cx| cx.emit(Close));
         let close = div()
             .id("settings-close-area")
             .aria_hidden(modal)

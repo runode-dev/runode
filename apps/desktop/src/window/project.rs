@@ -21,13 +21,11 @@ use super::{
 };
 use crate::ui::button::Toggle;
 use crate::ui::menu::MenuHost as _;
-use gpui::{
-    Action, AnyElement, App, Context, Div, Focusable, MouseButton, Role, Stateful, Task, Window, div, prelude::*, px,
-};
+use gpui::{Action, AnyElement, App, Context, Div, Focusable, Role, Stateful, Task, Window, div, prelude::*, px};
 // 面板外框在 `runode_ui::panel`，窗口里各面板从这里引。
 use crate::host_client::hosts::HostId;
 use crate::project_host::ProjectHost;
-use crate::ui::a11y::{A11yPress, PressDown as _};
+use crate::ui::a11y::PressDown as _;
 pub(super) use crate::ui::panel::panel_message;
 use crate::ui::panel::panel_shell;
 use crate::{
@@ -284,11 +282,13 @@ impl WindowView {
         // 预览的文件变了就重读；窗口在后台时等切回前台再按修改时间判断。说不准哪里变了时都当作变了、直接重读：
         // 丢了事件时按修改时间比不出同样大小、修改时间又被设回去的改写，防抖并进来的几批里明确变了的文件也在内。
         if active {
-            if everything {
-                self.preview_all_files_changed(cx);
-            } else {
-                self.preview_files_changed(&paths, cx);
-            }
+            self.with_preview(cx, |panel, cx| {
+                if everything {
+                    panel.all_files_changed(cx);
+                } else {
+                    panel.files_changed(&paths, cx);
+                }
+            });
         }
         // 分支、tag 变了时图表重读；工作区里的文件变了不重读。Git 页收着时也要标：读过的图表留着，切回来时
         // 只看这个标记决定重不重读。
@@ -401,7 +401,7 @@ impl WindowView {
                 this.git_panel.update(cx, |panel, cx| panel.set_git(id, git, cx));
                 if this.workspace().id == id {
                     this.sync_project_watch(cx);
-                    this.reload_stale_diff(cx);
+                    this.with_preview(cx, |panel, cx| panel.reload_stale_diff(cx));
                     this.list_tasks(cx);
                     this.refresh_if_due(cx);
                 }
@@ -662,7 +662,6 @@ impl WindowView {
     pub(super) fn render_panel_toggles(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let shown = self.workspace().panel.is_some();
         let text = if shown { rust_i18n::t!("tooltip.hide_panel") } else { rust_i18n::t!("tooltip.show_panel") };
-        let view = cx.entity().downgrade();
         let toggle = Toggle::new("toggle-panel", PANEL_RIGHT_ICON, text.clone().into_owned())
             .pressed(shown)
             .aria_expanded(shown)
@@ -670,16 +669,7 @@ impl WindowView {
             .w(px(TOGGLE_WIDTH))
             .h(px(TOGGLE_HEIGHT))
             .tooltip(tooltip(text, None))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, window, cx| {
-                    cx.stop_propagation();
-                    let panel = if this.workspace().panel.is_some() { None } else { Some(this.workspace().last_panel) };
-                    this.set_panel(panel, window, cx);
-                }),
-            )
-            // 按下鼠标就办，没有 on_click，辅助工具的按下另外登记。
-            .on_a11y_press(view, move |this, window, cx| {
+            .on_press_down(cx, |this, window, cx| {
                 let panel = if this.workspace().panel.is_some() { None } else { Some(this.workspace().last_panel) };
                 this.set_panel(panel, window, cx);
             });
