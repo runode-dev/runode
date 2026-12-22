@@ -66,9 +66,9 @@ public struct PushIdentity: Hashable, Sendable {
 /// 手机不用连着。有中转服务（`relay`）时交的是先为这台电脑换来的句柄，电脑拿不到 device token；换不到时
 /// 和电脑回错一样记下原因。
 ///
-/// 打开着提醒时，每台电脑连上（`ready`）都要一次通知权限，有了结果才登记；允许了才向 APNs 要 device
-/// token，token 变了再登记一次。系统不允许、或设置里关掉提醒时对电脑注销（`token` 为空的同一条消息）：
-/// 电脑记着登记，不注销它会接着把问题内容推给 APNs。
+/// 打开着提醒时，每台电脑连上（`ready`）都要一次通知权限（配对页开着时等它关掉），有了结果才登记；允许了才
+/// 向 APNs 要 device token，token 变了再登记一次。系统不允许、或设置里关掉提醒时对电脑注销（`token` 为空的
+/// 同一条消息）：电脑记着登记，不注销它会接着把问题内容推给 APNs。
 ///
 /// 电脑回 `Done` 算办好了；回带编号的 `Error` 记下原因，只在设置页里显示；`replyTimeout` 内没回话就不再等。
 @Observable
@@ -101,6 +101,18 @@ public final class PushRegistration {
         }
     }
 
+    /// 配对页开着：先不要通知权限，系统的询问框会盖住「配好了」那一页、吞掉点按。关掉时给 `held` 补上。
+    @ObservationIgnored var pairing = false {
+        didSet {
+            guard !pairing, !held.isEmpty else { return }
+            let ids = Array(held)
+            held = []
+            if enabled { authorize(registering: ids) }
+        }
+    }
+
+    /// 等配对页关掉再要权限、登记的电脑。
+    @ObservationIgnored private var held: Set<UUID> = []
     /// 等电脑回话最多等多久。
     @ObservationIgnored let replyTimeout: Duration
     @ObservationIgnored private let system: (any PushNotifications)?
@@ -237,6 +249,7 @@ public final class PushRegistration {
     /// 允不允许变了时对连着的都重来一遍（token 没变时 `tokenChanged` 不会再登记）。
     private func authorize(registering ids: [UUID]) {
         guard let system, identity != nil else { return }
+        guard !pairing else { return held.formUnion(ids) }
         Task { [weak self] in
             let allowed = await system.requestAuthorization()
             guard let self else { return }

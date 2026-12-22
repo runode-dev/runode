@@ -52,6 +52,11 @@ class RunodeApplication : Application() {
         get() = getSharedPreferences(DEFAULTS, MODE_PRIVATE).getBoolean(LANGUAGE_SYNCED, false)
         set(value) = getSharedPreferences(DEFAULTS, MODE_PRIVATE).edit { putBoolean(LANGUAGE_SYNCED, value) }
 
+    /** 弹询问框要过通知权限、系统回了话（不管允没允许）。 */
+    var notificationsAsked: Boolean
+        get() = getSharedPreferences(DEFAULTS, MODE_PRIVATE).getBoolean(NOTIFICATIONS_ASKED, false)
+        set(value) = getSharedPreferences(DEFAULTS, MODE_PRIVATE).edit { putBoolean(NOTIFICATIONS_ASKED, value) }
+
     override fun onCreate() {
         super.onCreate()
         NativeIroh.applicationContext = applicationContext
@@ -120,5 +125,6 @@ class RunodeApplication : Application() {
         const val DEFAULTS = "dev.runode.mobile.defaults"
         const val SPEECH_MODELS = "speech-models"
         const val LANGUAGE_SYNCED = "languageSynced"
+        const val NOTIFICATIONS_ASKED = "notificationsAsked"
     }
 }

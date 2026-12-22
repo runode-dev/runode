@@ -145,6 +145,7 @@ class AppModel(private val dependencies: AppDependencies) {
         set(value) {
             val old = pairingValue
             pairingValue = value
+            push.pairing = value != null
             if (old !== value) old?.cancel()
         }
 

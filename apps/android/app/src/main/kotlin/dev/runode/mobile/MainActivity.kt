@@ -1,6 +1,7 @@
 package dev.runode.mobile
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.hardware.biometrics.BiometricManager.Authenticators
@@ -21,6 +22,8 @@ import javax.crypto.Cipher
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * 唯一的 Activity：放 [RunodeApp]，接系统交来的 `runode://` 链接和点开的通知，替界面弹系统的询问框（通知、麦克风权限）
@@ -29,14 +32,18 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 class MainActivity : ComponentActivity() {
     private lateinit var app: AppModel
 
-    /** 在等系统询问框回话的那次要权限；同一时刻只问一样。 */
-    private var permissionReply: CompletableDeferred<Boolean>? = null
-    private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        permissionReply?.complete(granted)
+    private val permission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { answers ->
+        // 系统没问成时是空的，不算问过。
+        if (NOTIFICATIONS in answers) (application as RunodeApplication).notificationsAsked = true
+        permissionReply?.complete(answers.values.singleOrNull() == true)
         permissionReply = null
     }
-    private val askNotifications: suspend () -> Boolean = { ask(Manifest.permission.POST_NOTIFICATIONS) }
-    private val askMicrophone: suspend () -> Boolean = { ask(Manifest.permission.RECORD_AUDIO) }
+
+    /** 问过一次就不再问：系统不肯再弹询问框时，权限页照样看不见地到最前面待一下，吞掉点按。 */
+    private val askNotifications: suspend () -> Unit = {
+        asking.withLock { if (!(application as RunodeApplication).notificationsAsked) ask(NOTIFICATIONS) }
+    }
+    private val askMicrophone: suspend () -> Boolean = { asking.withLock { ask(Manifest.permission.RECORD_AUDIO) } }
     private val authenticate: suspend (Cipher, UiText) -> Cipher? = { cipher, reason -> authenticate(cipher, reason) }
 
     override fun attachBaseContext(newBase: Context) {
@@ -70,9 +77,11 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        // 询问框跟着这个 Activity 没了，等着的那次当作没允许，下次要时再问。
-        permissionReply?.complete(false)
-        permissionReply = null
+        // 不是重建时，询问框跟着这个 Activity 没了，等着的那次当作没允许，下次要时再问。
+        if (!isChangingConfigurations) {
+            permissionReply?.complete(false)
+            permissionReply = null
+        }
         AndroidPushNotifications.shared(this)?.let { if (it.askPermission === askNotifications) it.askPermission = null }
         if (app.dictation.requestPermission === askMicrophone) app.dictation.requestPermission = null
         (application as RunodeApplication).dependencies?.let { if (it.authenticate === authenticate) it.authenticate = null }
@@ -91,11 +100,12 @@ class MainActivity : ComponentActivity() {
         app.open(SessionLink(mapOf("machine" to machine, "session" to session)) ?: return)
     }
 
+    /** 弹系统的询问框要权限 [name]，交回允没允许；没问成、排到时这个 Activity 已经没了，都当作没允许。拿着 [asking] 调。 */
     private suspend fun ask(name: String): Boolean {
+        if (isDestroyed) return false
         val reply = CompletableDeferred<Boolean>()
-        permissionReply?.complete(false)
         permissionReply = reply
-        permission.launch(name)
+        permission.launch(arrayOf(name))
         return reply.await()
     }
 
@@ -121,5 +131,17 @@ class MainActivity : ComponentActivity() {
                 }
             },
         )
+    }
+
+    private companion object {
+        /** 只在 API 33 起要，更早的系统没有这个权限。 */
+        @SuppressLint("InlinedApi")
+        const val NOTIFICATIONS = Manifest.permission.POST_NOTIFICATIONS
+
+        /** 系统同一时刻只弹一个询问框，还开着时再要的当场落空，所以一个问完再问下一个。 */
+        val asking = Mutex()
+
+        /** 在等系统询问框回话的那次要权限。重建 Activity 时询问框还开着，回话交给新的那个，所以不跟着 Activity。 */
+        var permissionReply: CompletableDeferred<Boolean>? = null
     }
 }

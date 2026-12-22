@@ -423,6 +423,33 @@ private let secondToken = Data([0x01, 0x02])
         #expect(preferences.load()?.alertsBlockedAgents == false)
     }
 
+    /// 配对页开着时连上的电脑先不要通知权限，关掉那一页再要，中间断开重连过也只要一次。
+    @Test func thePermissionWaitsForThePairingPageToClose() async throws {
+        let app = await app()
+        system.give(token: Data([0xab]))
+        #expect(await eventually { app.push.token == "ab" })
+        app.startPairing()
+        let list = try #require(app.sessionList(for: machine.id))
+        connect(list)
+        connect(list)
+        try await Task.sleep(for: .milliseconds(20))
+        #expect(system.authorizationRequests == 0)
+        app.pairing = nil
+        #expect(await eventually { link.registrations.count == 1 })
+        #expect(system.authorizationRequests == 1)
+    }
+
+    /// 在配对页上关掉了提醒，关掉那一页也不再要权限。
+    @Test func turningAlertsOffWhilePairingAsksForNothing() async throws {
+        let app = await app()
+        app.startPairing()
+        connect(try #require(app.sessionList(for: machine.id)))
+        app.settings.preferences.alertsBlockedAgents = false
+        app.pairing = nil
+        try await Task.sleep(for: .milliseconds(20))
+        #expect(system.authorizationRequests == 0)
+    }
+
     /// 删掉连着的电脑：先请电脑解除配对（推送登记一起删），电脑回了话才断开、删掉记录，不用另外注销推送。
     @Test func deletingAConnectedMachineUnpairsFirst() async throws {
         let (app, list) = try await registeredApp()

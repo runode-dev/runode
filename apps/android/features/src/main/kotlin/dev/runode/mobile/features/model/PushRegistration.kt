@@ -73,7 +73,8 @@ data class PushIdentity(val environment: ApnsEnv, val bundle: String, val servic
  * （[relay]）时交的是先为这台电脑换来的句柄，电脑拿不到推送的 token，换不到时和电脑回错一样记下原因；没有中转时交的是
  * 推送的 token 原文，由电脑直接经 FCM 推。
  *
- * 打开着提醒时，每台电脑连上（`Ready`）都要一次通知权限，有了结果才登记；允许了才要推送的 token，token 变了再登记一次。
+ * 打开着提醒时，每台电脑连上（`Ready`）都要一次通知权限（配对页开着时等它关掉），有了结果才登记；允许了才要推送的 token，
+ * token 变了再登记一次。
  * 系统不允许、或设置里关掉提醒时对电脑注销（`token` 为空的同一条消息）：电脑记着登记，不注销它会接着推问题的内容。
  *
  * 电脑回 `Done` 算办好了；回带编号的 `Error` 记下原因，只在设置页里显示；[replyTimeout] 内没回话就不再等。在主线程上用。
@@ -119,6 +120,19 @@ class PushRegistration(
             enabledValue = value
             if (value) authorize(peers.keys.toList()) else registerAll()
         }
+
+    /** 配对页开着：先不要通知权限，系统的权限页会盖住「配好了」那一页、吞掉点按。关掉时给 [held] 补上。 */
+    internal var pairing = false
+        set(value) {
+            field = value
+            if (value || held.isEmpty()) return
+            val ids = held.toList()
+            held.clear()
+            if (enabled) authorize(ids)
+        }
+
+    /** 等配对页关掉再要权限、登记的电脑。 */
+    private val held = mutableSetOf<UUID>()
 
     /** 为连着的各台电脑换来的句柄和换时的 token；token 变了再换。 */
     private val handles = mutableMapOf<UUID, Pair<String, String>>()
@@ -232,6 +246,10 @@ class PushRegistration(
     private fun authorize(ids: List<UUID>) {
         val system = system ?: return
         if (identity == null) return
+        if (pairing) {
+            held += ids
+            return
+        }
         scope.launch {
             val allowed = system.requestAuthorization()
             val changed = systemAllowed != allowed

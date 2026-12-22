@@ -452,6 +452,33 @@ class AppPushTests {
         assertEquals(false, preferences.load()?.alertsBlockedAgents)
     }
 
+    /** 配对页开着时连上的电脑先不要通知权限，关掉那一页再要，中间断开重连过也只要一次。 */
+    @Test fun thePermissionWaitsForThePairingPageToClose() = runTest {
+        val app = app()
+        system.give("ab")
+        assertTrue(eventually { app.push.token == "ab" })
+        app.startPairing()
+        val list = assertNotNull(app.sessionList(machine.id))
+        connect(list)
+        connect(list)
+        delay(20)
+        assertEquals(0, system.authorizationRequests)
+        app.pairing = null
+        assertTrue(eventually { link.registrations.size == 1 })
+        assertEquals(1, system.authorizationRequests)
+    }
+
+    /** 在配对页上关掉了提醒，关掉那一页也不再要权限。 */
+    @Test fun turningAlertsOffWhilePairingAsksForNothing() = runTest {
+        val app = app()
+        app.startPairing()
+        connect(assertNotNull(app.sessionList(machine.id)))
+        app.settings.preferences = app.settings.preferences.copy(alertsBlockedAgents = false)
+        app.pairing = null
+        delay(20)
+        assertEquals(0, system.authorizationRequests)
+    }
+
     /** 删掉连着的电脑：先请电脑解除配对（推送登记一起删），电脑回了话才断开、删掉记录，不用另外注销推送。 */
     @Test fun deletingAConnectedMachineUnpairsFirst() = runTest {
         val (app, list) = registeredApp()

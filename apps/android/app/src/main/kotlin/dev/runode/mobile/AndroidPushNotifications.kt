@@ -1,6 +1,7 @@
 package dev.runode.mobile
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -39,17 +40,14 @@ class AndroidPushNotifications private constructor(private val context: Context)
     private val tokens = MutableSharedFlow<String>(replay = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     private val failures = MutableSharedFlow<String>(extraBufferCapacity = 4, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
-    /** 界面层装上的、弹系统的询问框要通知权限的一步，在主线程上调；没装时不问，只看现在有没有权限。 */
-    @Volatile var askPermission: (suspend () -> Boolean)? = null
+    /** 界面层装上的、弹系统的询问框要通知权限的一步，问完了返回，在主线程上调；没装时不问，只看现在有没有权限。 */
+    @Volatile var askPermission: (suspend () -> Unit)? = null
 
     /** 推来的通知出不出，由 App 入口装上，没装时都出；在主线程上调。 */
     @Volatile var shows: (SessionLink) -> Boolean = { true }
 
     override suspend fun requestAuthorization(): Boolean {
-        if (!permitted()) {
-            val ask = askPermission ?: return false
-            if (!ask()) return false
-        }
+        if (!permitted()) askPermission?.invoke()
         return manager.areNotificationsEnabled()
     }
 
@@ -160,6 +158,8 @@ class AndroidPushNotifications private constructor(private val context: Context)
         const val EXTRA_MACHINE: String = "dev.runode.mobile.extra.MACHINE"
         const val EXTRA_SESSION: String = "dev.runode.mobile.extra.SESSION"
 
+        /** 拿着的是 applicationContext，和进程一样长，不算泄漏。 */
+        @SuppressLint("StaticFieldLeak")
         @Volatile private var instance: AndroidPushNotifications? = null
 
         /** 进程里的那一份；这个构建没带 Firebase 的配置（没有 google-services.json）时为空，不登记推送。 */

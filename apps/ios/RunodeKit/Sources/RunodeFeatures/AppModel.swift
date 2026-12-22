@@ -105,7 +105,10 @@ public final class AppModel {
     }
     /// 配对页开着时的视图模型。换掉、关掉时撤掉它正在跑的配对。
     public var pairing: PairingModel? {
-        didSet { if oldValue !== pairing { oldValue?.cancel() } }
+        didSet {
+            push.pairing = pairing != nil
+            if oldValue !== pairing { oldValue?.cancel() }
+        }
     }
     /// 设置页开着。
     public var showingSettings = false
