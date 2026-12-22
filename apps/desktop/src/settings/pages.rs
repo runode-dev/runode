@@ -10,7 +10,7 @@ use crate::ui::{
     theme::{ActiveTheme as _, Theme},
 };
 use gpui::{
-    AnyElement, AppContext as _, Context, Div, ElementId, Entity, SharedString, Window, div, prelude::*, px, svg,
+    AnyElement, App, AppContext as _, Context, Div, ElementId, Entity, SharedString, Window, div, prelude::*, px, svg,
 };
 use runode_config::StatusItem;
 use runode_types::{agent::AgentKind, speech::DictationCloud};
@@ -1086,7 +1086,7 @@ impl SettingsView {
         for ix in 0..=last {
             let id = format!("{KEY}:{ix}");
             let input = self.field(&id, Commit::Item(KEY, ix), window, cx);
-            let error = self.errors.get(&id).cloned();
+            let error = self.errors.get(&id).cloned().or_else(|| missing_include(files.get(ix)?, cx));
             let remove = files.get(ix).map(|file| {
                 let key = unique_key(&files[..ix], file);
                 let label = rust_i18n::t!("settings.remove");
@@ -1142,6 +1142,13 @@ impl SettingsView {
             theme,
         )
     }
+}
+
+/// 引入的文件 `value` 不存在时的提示；写明了可以不存在的不提示。
+fn missing_include(value: &str, cx: &App) -> Option<String> {
+    let (path, optional) = runode_config::included_file(value, &runode_config::config_path()?)?;
+    (!optional && crate::config::missing(&path, cx))
+        .then(|| rust_i18n::t!("settings.config_file_missing", path = display_dir(&path)).into_owned())
 }
 
 /// 填密钥的键：输入框里遮住，录屏、共享屏幕时不露出来。

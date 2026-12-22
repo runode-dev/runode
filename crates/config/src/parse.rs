@@ -639,21 +639,13 @@ fn read_file(path: &Path, sources: &mut Vec<PathBuf>, visited: &mut HashSet<Path
     let mut includes = Vec::new();
     for entry in parse_entries(&text, &path.display().to_string()) {
         if entry.key == "config-file" {
-            // `?` 前缀表示文件可以不存在；引入的文件在本文件之后处理。
-            let (optional, file) = match entry.value.strip_prefix('?') {
-                Some(file) => (true, file),
-                None => (false, entry.value.as_str()),
-            };
-            // 值是空的（模板里那行去掉注释没填）：拼出来是所在目录，读它只会报错。
-            if file.is_empty() {
-                continue;
+            // 引入的文件在本文件之后处理。
+            if let Some((file, optional)) = included_file(&entry.value, path) {
+                if !optional && !file.exists() {
+                    tracing::warn!("{}: config-file not found: {}", entry.origin, file.display());
+                }
+                includes.push(file);
             }
-            let file = runode_paths::Dirs::from_env().expand_home(file);
-            let file = path.parent().map_or(file.clone(), |dir| dir.join(&file));
-            if !optional && !file.exists() {
-                tracing::warn!("{}: config-file not found: {}", entry.origin, file.display());
-            }
-            includes.push(file);
             continue;
         }
         entries.push(entry);
@@ -662,6 +654,20 @@ fn read_file(path: &Path, sources: &mut Vec<PathBuf>, visited: &mut HashSet<Path
         entries.extend(read_file(&include, sources, visited));
     }
     entries
+}
+
+/// 配置文件 `from` 里 `config-file` 的值 `value` 引入的文件，和它能不能不存在（值以 `?` 开头）。相对路径从 `from`
+/// 所在的目录算。值是空的（模板里那行去掉注释没填）时为 `None`。
+pub fn included_file(value: &str, from: &Path) -> Option<(PathBuf, bool)> {
+    let (optional, file) = match value.strip_prefix('?') {
+        Some(file) => (true, file),
+        None => (false, value),
+    };
+    if file.is_empty() {
+        return None;
+    }
+    let file = runode_paths::Dirs::from_env().expand_home(file);
+    Some((from.parent().map_or(file.clone(), |dir| dir.join(&file)), optional))
 }
 
 /// 逐行解析 `key = value`，跳过空行和注释。`name` 是出处，报错时带上行号。
@@ -1115,6 +1121,16 @@ unknown-key = whatever
         assert!(config.agent_notifications_exclude.is_empty());
         assert_eq!(config.agent_done_sound.as_deref(), Some("Glass"));
         assert_eq!(load(&["agent-notifications-exclude = other"]).agent_notifications_exclude, [AgentKind::Other]);
+    }
+
+    /// 引入的文件从写着它的配置文件所在的目录算起，`?` 只说明可以不存在，空值不引入。
+    #[test]
+    fn included_files_start_from_the_file_naming_them() {
+        let file = |value| included_file(value, Path::new("/etc/runode/config.conf"));
+        assert_eq!(file("colors.conf"), Some((PathBuf::from("/etc/runode/colors.conf"), false)));
+        assert_eq!(file("?/opt/colors.conf"), Some((PathBuf::from("/opt/colors.conf"), true)));
+        assert_eq!(file(""), None);
+        assert_eq!(file("?"), None);
     }
 
     /// 同一个文件经别的写法引入自己也只读一次；还不存在的引入文件记进 `sources`，建出来时要重载。

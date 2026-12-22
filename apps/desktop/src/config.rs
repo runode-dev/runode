@@ -242,6 +242,11 @@ pub fn preview(key: &str, value: &str, cx: &mut App) {
     apply(cx, config, seen);
 }
 
+/// 上次加载配置时没有 `path` 这个配置文件。
+pub fn missing(path: &Path, cx: &App) -> bool {
+    cx.try_global::<Seen>().is_some_and(|seen| seen.0.iter().any(|(seen, modified)| seen == path && modified.is_none()))
+}
+
 /// 让 `config` 生效并广播给各视图，`seen` 记作读它时各配置文件的修改时间。
 fn apply(cx: &mut App, config: Config, seen: Stamps) {
     // 先换语言再广播，观察配置的菜单和视图重画时就是新语言。
@@ -416,6 +421,19 @@ mod tests {
         assert_eq!(seen_after(&before, &config), before);
         assert_eq!(seen_after(&before[1..], &config)[1..], before[1..]);
         assert_eq!(seen_after(&[], &config), watch_stamp(&config));
+    }
+
+    /// 加载时要读却没有的文件才算没有：在的不算，不是配置文件的也不算。
+    #[test]
+    fn a_config_file_absent_when_loaded_is_missing() {
+        let cx = gpui::TestAppContext::single();
+        cx.update(|cx| {
+            assert!(!missing(Path::new("/gone.conf"), cx));
+            cx.set_global(Seen(vec![("/gone.conf".into(), None), ("/here.conf".into(), Some(SystemTime::UNIX_EPOCH))]));
+            assert!(missing(Path::new("/gone.conf"), cx));
+            assert!(!missing(Path::new("/here.conf"), cx));
+            assert!(!missing(Path::new("/other.conf"), cx));
+        });
     }
 
     #[cfg(unix)]
