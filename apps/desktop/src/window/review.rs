@@ -84,7 +84,7 @@ impl WindowView {
         let git = workspace.project.git.clone();
         let panel = self.git_panel.read(cx);
         let busy = (git.iter())
-            .flat_map(|git| std::iter::once(&git.main).chain(&git.subs))
+            .flat_map(|git| git.local())
             .filter(|repo| panel.is_busy(&repo.root))
             .map(|repo| repo.root.clone())
             .collect();

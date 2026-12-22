@@ -15,6 +15,7 @@ use std::{
 };
 
 pub mod forward;
+pub(super) mod supervisor;
 
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use runode_protocol::{ClientMsg, SessionId};
@@ -102,8 +103,8 @@ pub fn link_of(host: &HostId) -> Link {
 pub fn status_of(host: &HostId) -> Status {
     match host {
         HostId::Local => Status::Idle,
-        HostId::Ssh(name) => ssh::find(name).map_or(Status::Idle, |host| host.status()),
-        HostId::Paired(id) => paired::find(id).map_or(Status::Idle, |host| host.status()),
+        HostId::Ssh(name) => ssh::find(name).map_or(Status::Idle, |host| host.conn.status()),
+        HostId::Paired(id) => paired::find(id).map_or(Status::Idle, |host| host.conn.status()),
     }
 }
 
@@ -111,8 +112,8 @@ pub fn status_of(host: &HostId) -> Status {
 pub fn latency(host: &HostId) -> Option<Duration> {
     match host {
         HostId::Local => None,
-        HostId::Ssh(name) => ssh::find(name)?.latency(),
-        HostId::Paired(id) => paired::find(id)?.latency(),
+        HostId::Ssh(name) => ssh::find(name)?.conn.latency(),
+        HostId::Paired(id) => paired::find(id)?.conn.latency(),
     }
 }
 
@@ -122,12 +123,12 @@ pub fn retry_now(host: &HostId) {
         HostId::Local => {}
         HostId::Ssh(name) => {
             if let Some(remote) = ssh::remote(name) {
-                remote.retry_now();
+                remote.conn.retry_now();
             }
         }
         HostId::Paired(id) => {
             if let Some(remote) = paired::remote(id) {
-                remote.retry_now();
+                remote.conn.retry_now();
             }
         }
     }
@@ -141,15 +142,15 @@ pub fn ensure_connecting(host: &HostId) -> bool {
         HostId::Local => false,
         HostId::Ssh(name) => {
             let Some(remote) = ssh::remote(name) else { return false };
-            if idle(remote.status()) {
-                remote.retry_now();
+            if idle(remote.conn.status()) {
+                remote.conn.retry_now();
             }
             true
         }
         HostId::Paired(id) => {
             let Some(remote) = paired::remote(id) else { return false };
-            if idle(remote.status()) {
-                remote.retry_now();
+            if idle(remote.conn.status()) {
+                remote.conn.retry_now();
             }
             true
         }
@@ -349,25 +350,12 @@ pub enum Phase {
     Starting,
 }
 
-/// 第几次重连前等多久；走完了还连不上就停下。
-pub(super) const RETRY_DELAYS: [Duration; 6] = [
-    Duration::ZERO,
-    Duration::from_secs(1),
-    Duration::from_secs(2),
-    Duration::from_secs(5),
-    Duration::from_secs(10),
-    Duration::from_secs(30),
-];
 /// 多久看一次睡没睡过、本机地址变没变（`watch_network`）。
 const NETWORK_POLL: Duration = Duration::from_secs(5);
 /// 两次看之间多走了这么久以上，算这台电脑睡过一觉（`watch_network`）。
 const SLEPT_AFTER: Duration = Duration::from_secs(30);
 /// 连上撑过这么久算稳了，下次断开从头退避。
 pub(super) const STABLE_AFTER: Duration = Duration::from_secs(60);
-/// 连着时每隔这么久问一次宿主还在不在。
-pub(super) const HEARTBEAT: Duration = Duration::from_secs(15);
-/// 心跳最多等这么久回话，等不到按断开处理。
-pub(super) const HEARTBEAT_TIMEOUT: Duration = Duration::from_secs(10);
 /// 重连上以后列会话最多等这么久。
 pub(super) const LIST_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -393,7 +381,7 @@ pub(super) fn watch_network_once() {
 }
 
 /// 每隔 `NETWORK_POLL` 看一眼：这台电脑睡过一觉，或本机的地址变了（换了网络、连上 VPN），就叫正在重连和重连
-/// 放弃了的主机马上再试（`RemoteHost::nudge`）。
+/// 放弃了的主机马上再试（`Supervised::nudge`）。
 ///
 /// 睡没睡过按墙上时钟比 `Instant` 多走了 `SLEPT_AFTER` 以上认：macOS 和 Linux 的 `Instant` 不算睡着的时间，
 /// App Nap 推迟定时器时两边一起慢，不算睡过。Windows 的 `Instant` 算睡着的时间，那里按比 `NETWORK_POLL` 多等了

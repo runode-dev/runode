@@ -38,8 +38,25 @@ impl Wrapped {
     }
 
     /// 第 `row` 段是不是它那个条目的第一段。
-    pub fn starts_item(&self, row: usize) -> bool {
+    fn starts_item(&self, row: usize) -> bool {
         self.rows.get(row).is_some_and(|(item, _)| self.first.get(*item) == Some(&row))
+    }
+}
+
+/// 列表里 `range` 这几项各画什么：第几项、哪个条目、它显示的文字里的哪一段（不换行时为空，画整行）、是不是
+/// 这个条目的第一段。
+pub(super) fn pieces(
+    wrapped: Option<&Wrapped>,
+    range: Range<usize>,
+) -> Vec<(usize, usize, Option<Range<usize>>, bool)> {
+    match wrapped {
+        Some(wrapped) => range
+            .filter_map(|row| {
+                let (item, piece) = wrapped.rows.get(row)?;
+                Some((row, *item, Some(piece.clone()), wrapped.starts_item(row)))
+            })
+            .collect(),
+        None => range.map(|item| (item, item, None, true)).collect(),
     }
 }
 

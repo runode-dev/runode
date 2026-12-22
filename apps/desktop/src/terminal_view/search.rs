@@ -89,27 +89,24 @@ impl TerminalView {
         cx.notify();
     }
 
-    /// 搜索栏开着时切到下一个或上一个匹配；没开时按键照常交给终端里的程序。
-    pub(super) fn search_next(&mut self, _: &SearchNext, _: &mut Window, cx: &mut Context<Self>) {
+    /// 搜索栏开着时切到下一个或上一个（`previous`）匹配；没开时按键照常交给终端里的程序。
+    fn step_search(&mut self, previous: bool, cx: &mut Context<Self>) {
         if self.search_field.is_some()
             && let Some(session) = self.screen.shown_mut()
         {
-            session.search_step(false);
+            session.search_step(previous);
             cx.notify();
         } else {
             cx.propagate();
         }
     }
 
+    pub(super) fn search_next(&mut self, _: &SearchNext, _: &mut Window, cx: &mut Context<Self>) {
+        self.step_search(false, cx);
+    }
+
     pub(super) fn search_previous(&mut self, _: &SearchPrevious, _: &mut Window, cx: &mut Context<Self>) {
-        if self.search_field.is_some()
-            && let Some(session) = self.screen.shown_mut()
-        {
-            session.search_step(true);
-            cx.notify();
-        } else {
-            cx.propagate();
-        }
+        self.step_search(true, cx);
     }
 
     pub(super) fn end_search(&mut self, _: &EndSearch, window: &mut Window, cx: &mut Context<Self>) {
@@ -195,25 +192,15 @@ impl TerminalView {
                     .child(status),
             )
             .child(
-                button("search-previous", "↑", &previous).tooltip(tooltip(previous, Some(&SearchPrevious))).on_press(
-                    cx,
-                    |view, _, cx| {
-                        if let Some(session) = view.screen.shown_mut() {
-                            session.search_step(true);
-                        }
-                        cx.notify();
-                    },
-                ),
+                button("search-previous", "↑", &previous)
+                    .tooltip(tooltip(previous, Some(&SearchPrevious)))
+                    .on_press(cx, |view, _, cx| view.step_search(true, cx)),
             )
-            .child(button("search-next", "↓", &next).tooltip(tooltip(next, Some(&SearchNext))).on_press(
-                cx,
-                |view, _, cx| {
-                    if let Some(session) = view.screen.shown_mut() {
-                        session.search_step(false);
-                    }
-                    cx.notify();
-                },
-            ))
+            .child(
+                button("search-next", "↓", &next)
+                    .tooltip(tooltip(next, Some(&SearchNext)))
+                    .on_press(cx, |view, _, cx| view.step_search(false, cx)),
+            )
             .child(
                 button("search-close", "×", &close)
                     .tooltip(tooltip(close, Some(&EndSearch)))

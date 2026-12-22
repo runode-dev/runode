@@ -33,14 +33,14 @@ use std::{
 };
 
 use gpui::{
-    AccessibleAction, AnyElement, App, ClipboardItem, Context, CursorStyle, DispatchPhase, FontStyle, FontWeight,
-    HighlightStyle, Hsla, ImageSource, ListOffset, ListState, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, Pixels, Point, Role, SMOOTH_SVG_SCALE_FACTOR, SharedString, StrikethroughStyle, StyledText,
-    TextStyle, UnderlineStyle, WeakEntity, Window, canvas, div, img, list, prelude::*, px, relative, svg,
+    AccessibleAction, AnyElement, App, ClipboardItem, Context, CursorStyle, FontStyle, FontWeight, HighlightStyle,
+    Hsla, ImageSource, ListOffset, ListState, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point,
+    Role, SMOOTH_SVG_SCALE_FACTOR, SharedString, StrikethroughStyle, StyledText, TextStyle, UnderlineStyle, WeakEntity,
+    Window, div, img, list, prelude::*, px, relative, svg,
 };
 use runode_preview::{Alert, Align, Block, Image as MdImage, Inline, InlineStyle, LinkTarget, Span, link_target};
 use select::{MdPos, TextKey};
-use text::{MdText, TextBox, Texts};
+use text::{MdText, TextBox, Texts, follow_drag};
 
 use crate::ui::{
     self as ui,
@@ -53,8 +53,9 @@ use crate::ui::{
 
 use super::picture::{Picture, PictureKey};
 use super::{
-    ALERT_CAUTION_ICON, ALERT_IMPORTANT_ICON, ALERT_NOTE_ICON, ALERT_TIP_ICON, ALERT_WARNING_ICON, Loaded, MAX_COLUMNS,
-    Preview, PreviewPanel, WorkspaceId, body::highlight_style,
+    ALERT_CAUTION_ICON, ALERT_IMPORTANT_ICON, ALERT_NOTE_ICON, ALERT_TIP_ICON, ALERT_WARNING_ICON, Loaded, Preview,
+    PreviewPanel, WorkspaceId,
+    body::{highlight_style, shown_line},
 };
 
 /// 正文左右和上下留的空。
@@ -619,18 +620,14 @@ fn code_text(lines: &[String], highlights: &[Vec<Span>]) -> (String, Vec<Span>) 
         if ix > 0 {
             text.push('\n');
         }
-        let shown = runode_preview::display_line(line, highlights.get(ix).map_or(&[], Vec::as_slice), MAX_COLUMNS);
+        let (shown, shown_spans) = shown_line(line, highlights.get(ix).map_or(&[], Vec::as_slice));
         let offset = text.len();
         spans.extend(
-            shown
-                .spans
+            shown_spans
                 .into_iter()
                 .map(|span| Span { range: span.range.start + offset..span.range.end + offset, ..span }),
         );
-        text.push_str(&shown.text);
-        if shown.cut {
-            text.push('…');
-        }
+        text.push_str(&shown);
     }
     (text, spans)
 }
@@ -975,27 +972,9 @@ impl PreviewPanel {
             }),
         )
         .size_full();
-        // 拖选时鼠标出了正文也接着跟；悬停的链接跟着鼠标换。分屏时只有当前块跟：拖选和悬停改的是当前标签的。
+        // 悬停的链接也跟着鼠标换。分屏时只有当前块跟：拖选和悬停改的是当前标签的。
         let current = self.tabs().is_some_and(|tabs| tabs.active == tab);
-        let weak = cx.weak_entity();
-        let events = canvas(
-            |_, _, _| {},
-            move |_, _, window, _| {
-                let view = weak.clone();
-                window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
-                    if phase == DispatchPhase::Bubble {
-                        view.update(cx, |this, cx| this.move_markdown(event, cx)).ok();
-                    }
-                });
-                window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
-                    if phase == DispatchPhase::Bubble && event.button == MouseButton::Left {
-                        weak.update(cx, |this, cx| this.release_markdown(event, cx)).ok();
-                    }
-                });
-            },
-        )
-        .absolute()
-        .size_full();
+        let events = follow_drag(cx.weak_entity(), Self::move_markdown, Self::release_markdown);
         // 文字的颜色和留白都给到行上：`list` 不把自己的内边距套到各行，没设颜色的文字是 GPUI 默认的黑色。
         body.text_color(cx.theme().foreground)
             .cursor(if view.hover.is_some() { CursorStyle::PointingHand } else { CursorStyle::IBeam })

@@ -141,7 +141,7 @@ fn upload(
 ) -> Result<(), Upload> {
     let total = std::fs::metadata(path).map(|meta| meta.len()).unwrap_or(0);
     tracing::info!("installing {} on {} as {dir} ({total} bytes)", path.display(), host.name);
-    host.set_status(Status::Connecting(Phase::Uploading { done: 0, total }));
+    host.conn.set_status(Status::Connecting(Phase::Uploading { done: 0, total }));
     let mut command = host.exec(ssh, script, interactive, true);
     let stderr = File::create(log).map_err(|err| Failure::Retry(format!("cannot write the ssh log: {err}")))?;
     command.stdout(Stdio::null()).stderr(stderr);
@@ -169,7 +169,7 @@ fn upload(
             done += n as u64;
             // 界面只显示百分比，变了才报。
             if percent(done, total) != before {
-                host.set_status(Status::Connecting(Phase::Uploading { done, total }));
+                host.conn.set_status(Status::Connecting(Phase::Uploading { done, total }));
             }
         }
     });
@@ -250,7 +250,7 @@ fn download(host: &RemoteHost, target: Target) -> Result<Source, Failure> {
         // 界面只显示百分比，变了才报。
         let mut reported = reported.lock().unwrap_or_else(PoisonError::into_inner);
         if reported.replace(percent(done, total)) != Some(percent(done, total)) {
-            host.set_status(Status::Connecting(Phase::Downloading { done, total }));
+            host.conn.set_status(Status::Connecting(Phase::Downloading { done, total }));
         }
     };
     let fetched = if target.is_mac() {

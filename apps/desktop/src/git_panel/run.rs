@@ -58,8 +58,7 @@ impl GitPanel {
         if project.busy(root).is_some() {
             return None;
         }
-        let repo = project.git.as_ref()?.iter().find(|repo| repo.root == root)?;
-        Some(project.project.repo(repo.repo()))
+        Some(project.project.repo(project.snapshot(root)?.repo()))
     }
 
     /// 在后台对当前 workspace 里根目录是 `root` 的仓库跑 `op`，跑的时候这个仓库写着 `busy`。
@@ -117,7 +116,7 @@ impl GitPanel {
         let fetched = cx.default_global::<AutoFetched>();
         fetched.done.retain(|_, at| now.duration_since(*at) < AUTO_FETCH_INTERVAL);
         let mut repos = Vec::new();
-        for repo in std::iter::once(&git.main).chain(&git.subs) {
+        for repo in git.local() {
             let key = (state.project.name().map(str::to_owned), repo.common_git_dir().to_path_buf());
             if repo.info.has_remote
                 && state.busy(&repo.root).is_none()
@@ -152,9 +151,12 @@ impl GitPanel {
         .detach();
     }
 
-    /// 先问一下，答「确定」才调 `then`。
-    fn confirm_git(
-        &mut self,
+    /// 先弹框问一下，按了 `confirm` 那个按钮、而且显示的还是弹框时的 workspace，才调 `then`。`then` 按当前
+    /// workspace 找仓库，两台机器上的仓库路径常常一样，期间换了 workspace 再办就办到另一台机器上了。
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn confirm_git(
+        &self,
+        level: PromptLevel,
         title: String,
         detail: String,
         confirm: String,
@@ -164,24 +166,12 @@ impl GitPanel {
     ) {
         let answer = crate::prompt::show(
             window,
-            PromptLevel::Warning,
+            level,
             &title,
             Some(&detail),
             &[PromptButton::new(confirm), PromptButton::cancel(rust_i18n::t!("git.cancel"))],
             cx,
         );
-        self.when_confirmed(answer, window, cx, then);
-    }
-
-    /// 确认框 `answer` 答了第一个按钮、而且显示的还是弹框时的 workspace，才调 `then`。`then` 按当前 workspace
-    /// 找仓库，两台机器上的仓库路径常常一样，期间换了 workspace 再办就办到另一台机器上了。
-    pub(super) fn when_confirmed(
-        &self,
-        answer: futures::channel::oneshot::Receiver<usize>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-        then: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
-    ) {
         let ws = self.ws;
         cx.spawn_in(window, async move |this, cx| {
             if answer.await.ok() == Some(0) {
@@ -198,8 +188,7 @@ impl GitPanel {
 
     /// 根目录是 `root` 的仓库里、`section` 那一段里路径是 `path` 的文件。
     pub(crate) fn git_file(&self, root: &Path, section: Section, path: &PathBuf) -> Option<FileDiff> {
-        let git = self.state().git.as_ref()?.iter().find(|repo| repo.root == root)?;
-        git.files(section).iter().find(|file| &file.path == path).cloned()
+        self.state().snapshot(root)?.files(section).iter().find(|file| &file.path == path).cloned()
     }
 
     /// 文件的右键菜单和行尾按钮：打开、在访达中显示、暂存、取消暂存、丢掉改动。
@@ -232,7 +221,7 @@ impl GitPanel {
     /// 子模块那样的 gitlink 不算在里面。
     pub(super) fn git_dir_action(&mut self, action: &GitDirAction, window: &mut Window, cx: &mut Context<Self>) {
         let root = action.repo.clone();
-        let Some(git) = self.state().git.as_ref().and_then(|git| git.iter().find(|repo| repo.root == root)) else {
+        let Some(git) = self.state().snapshot(&root) else {
             return;
         };
         let source = action.section.source();
@@ -284,9 +273,10 @@ impl GitPanel {
             ),
             files => (rust_i18n::t!("git.discard_all_title", count = files.len()), rust_i18n::t!("git.irreversible")),
         };
+        let (title, detail) = (title.into_owned(), detail.into_owned());
         let confirm = rust_i18n::t!("git.discard_confirm").into_owned();
         let root = root.to_path_buf();
-        self.confirm_git(title.into_owned(), detail.into_owned(), confirm, window, cx, move |this, window, cx| {
+        self.confirm_git(PromptLevel::Warning, title, detail, confirm, window, cx, move |this, window, cx| {
             this.run_git(&root, Busy::Discard, window, cx, move |repo| repo.discard(&files), |_, (), _, _| {});
         });
     }
@@ -301,7 +291,7 @@ impl GitPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(git) = self.state().git.as_ref().and_then(|git| git.iter().find(|repo| repo.root == root)) else {
+        let Some(git) = self.state().snapshot(root) else {
             return;
         };
         let source = section.source();
@@ -330,13 +320,7 @@ impl GitPanel {
         cx: &mut Context<Self>,
     ) {
         // 记下现在显示的这个储藏：按下以后、弹框期间别处 push、pop 挪了序号时 `Repo` 认得出来，不会动错。
-        let Some(stash) = self
-            .state()
-            .git
-            .as_ref()
-            .and_then(|git| git.iter().find(|repo| repo.root == root))
-            .and_then(|repo| repo.info.stashes.get(index).cloned())
-        else {
+        let Some(stash) = self.state().snapshot(root).and_then(|repo| repo.info.stashes.get(index).cloned()) else {
             return;
         };
         match op {
@@ -351,7 +335,7 @@ impl GitPanel {
                 let detail = rust_i18n::t!("git.irreversible").into_owned();
                 let confirm = rust_i18n::t!("git.drop_stash_confirm").into_owned();
                 let root = root.to_path_buf();
-                self.confirm_git(title, detail, confirm, window, cx, move |this, window, cx| {
+                self.confirm_git(PromptLevel::Warning, title, detail, confirm, window, cx, move |this, window, cx| {
                     this.run_git(&root, Busy::Stash, window, cx, move |repo| repo.stash_drop(&stash), |_, (), _, _| {});
                 });
             }
@@ -370,7 +354,7 @@ impl GitPanel {
     fn commit(&mut self, root: PathBuf, amend: bool, after: AfterCommit, window: &mut Window, cx: &mut Context<Self>) {
         let message = self.commit_message(&root, cx);
         let project = self.state();
-        let Some(git) = project.git.as_ref().and_then(|git| git.iter().find(|repo| repo.root == root)) else {
+        let Some(git) = project.snapshot(&root) else {
             return;
         };
         if project.busy(&root).is_some() || (message.trim().is_empty() && !amend) {
@@ -392,18 +376,10 @@ impl GitPanel {
                 );
                 return;
             }
-            let answer = crate::prompt::show(
-                window,
-                PromptLevel::Info,
-                &rust_i18n::t!("git.stage_all_title"),
-                Some(&rust_i18n::t!("git.stage_all_detail")),
-                &[
-                    PromptButton::new(rust_i18n::t!("git.stage_all_confirm")),
-                    PromptButton::cancel(rust_i18n::t!("git.cancel")),
-                ],
-                cx,
-            );
-            self.when_confirmed(answer, window, cx, move |this, window, cx| {
+            let title = rust_i18n::t!("git.stage_all_title").into_owned();
+            let detail = rust_i18n::t!("git.stage_all_detail").into_owned();
+            let confirm = rust_i18n::t!("git.stage_all_confirm").into_owned();
+            self.confirm_git(PromptLevel::Info, title, detail, confirm, window, cx, move |this, window, cx| {
                 let options = CommitOptions { amend, stage_all: true };
                 this.run_commit(root, message, options, after, window, cx);
             });
@@ -422,7 +398,7 @@ impl GitPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let snapshot = self.state().git.as_ref().and_then(|git| git.iter().find(|repo| repo.root == root));
+        let snapshot = self.state().snapshot(&root);
         let before = snapshot.and_then(|repo| repo.info.head.clone());
         // 全部暂存再提交时提交的是全部改了的文件。
         let files = snapshot.map_or(0, |repo| if options.stage_all { check_counts(repo).0 } else { repo.staged.len() });
@@ -455,7 +431,7 @@ impl GitPanel {
                 // 提交以后的状态可能已经先读到了。
                 let shown = snapshot
                     .as_ref()
-                    .and_then(|git| git.iter().find(|repo| repo.root == target))
+                    .and_then(|git| git.by_root(&target))
                     .is_none_or(|repo| committed.still_shown(repo));
                 panel.committed = shown.then_some(committed);
             }
@@ -591,23 +567,18 @@ impl GitPanel {
 
     /// 暂存根目录是 `root` 的仓库里的全部改动；还有冲突的文件时先问一句。
     pub(super) fn stage_all(&mut self, root: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        let conflicts =
-            self.state().git.as_ref().and_then(|git| git.iter().find(|repo| repo.root == root)).map_or(0, |repo| {
-                repo.unstaged.iter().filter(|file| file.status == git::FileStatus::Conflicted).count()
-            });
+        let conflicts = self
+            .state()
+            .snapshot(&root)
+            .map_or(0, |repo| repo.unstaged.iter().filter(|file| file.status == git::FileStatus::Conflicted).count());
         if conflicts == 0 {
             self.run_git(&root, Busy::Stage, window, cx, ProjectRepo::stage_all, |_, (), _, _| {});
             return;
         }
-        let answer = crate::prompt::show(
-            window,
-            PromptLevel::Warning,
-            &rust_i18n::t!("git.stage_conflicts_title", count = conflicts),
-            Some(&rust_i18n::t!("git.stage_conflicts_detail")),
-            &[PromptButton::new(rust_i18n::t!("git.stage_all")), PromptButton::cancel(rust_i18n::t!("git.cancel"))],
-            cx,
-        );
-        self.when_confirmed(answer, window, cx, move |this, window, cx| {
+        let title = rust_i18n::t!("git.stage_conflicts_title", count = conflicts).into_owned();
+        let detail = rust_i18n::t!("git.stage_conflicts_detail").into_owned();
+        let confirm = rust_i18n::t!("git.stage_all").into_owned();
+        self.confirm_git(PromptLevel::Warning, title, detail, confirm, window, cx, move |this, window, cx| {
             this.run_git(&root, Busy::Stage, window, cx, ProjectRepo::stage_all, |_, (), _, _| {});
         });
     }

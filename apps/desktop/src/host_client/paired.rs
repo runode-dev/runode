@@ -2,9 +2,9 @@
 //! `Link`，接在 `client::dial` 交回的 socket 上，和那台电脑的宿主按 `ClientKind::Desktop` 说话。那台电脑上本来就
 //! 跑着 Runode，不用装；构建不同时照样连（`Connected::mismatch`）。
 //!
-//! 每台一个 `paired-host` 线程（`supervise`）管连接，和 SSH 主机一样：要用时连，断了按 `RETRY_DELAYS` 退避重连，
-//! 走完了还连不上就停下，这台电脑睡醒或网络变了时再试；那台电脑撤销了配对、证书变了这类要用户来办的不自己重试。
-//! 停下的都等 `retry_now`。连接的状态变了、连上了，经 `hosts::events` 告诉界面。断开、忘掉这台和 app 退出时，正在
+//! 每台一个 `paired-host` 线程（`supervise`）管连接（`Supervised`）：要用时连，断了退避重连，走完了还连不上就停下，
+//! 这台电脑睡醒或网络变了时再试；那台电脑撤销了配对、证书变了这类要用户来办的不自己重试。停下的都等
+//! `Supervised::retry_now`。连接的状态变了、连上了，经 `hosts::events` 告诉界面。断开、忘掉这台和 app 退出时，正在
 //! 拨的连接当场取消（`PairedHost::stop_dialing`）。
 //!
 //! 读写项目、端口转发和远程桌面各自另拨一条连接（`PairedHost::open_channel`、`PairedHost::dial`），先试终端那条
@@ -18,7 +18,7 @@ use std::{
     net::{Shutdown, SocketAddr},
     path::{Path, PathBuf},
     sync::{
-        Arc, Condvar, LazyLock, Mutex, MutexGuard, PoisonError, Weak,
+        Arc, LazyLock, Mutex, MutexGuard, PoisonError, Weak,
         atomic::{AtomicU64, Ordering},
     },
     thread,
@@ -35,8 +35,8 @@ use runode_remote::client::{self, Cancel, DialError, Dialed, PairedMachine};
 use super::{
     ConnectError, Link, Timeouts, UnixStream, build,
     hosts::{
-        self, Connected, HEARTBEAT, HEARTBEAT_TIMEOUT, HostError, HostId, LIST_TIMEOUT, Phase, RETRY_DELAYS,
-        RemoteEvent, STABLE_AFTER, Status, emit,
+        self, Connected, HostError, HostId, LIST_TIMEOUT, Phase, RemoteEvent, STABLE_AFTER, Status, emit,
+        supervisor::Supervised,
     },
 };
 
@@ -109,7 +109,7 @@ pub fn forget(id: &str) {
     let Some(host) = HOSTS.lock().unwrap_or_else(PoisonError::into_inner).remove(id) else {
         return;
     };
-    host.state().forgotten = true;
+    host.conn.state().forgotten = true;
     host.disconnect();
     emit(RemoteEvent::Forgotten(HostId::Paired(id.to_owned())));
 }
@@ -118,7 +118,7 @@ pub fn forget(id: &str) {
 /// 私钥。那边没撤销成（没连着、没回话）时这边照样忘掉，交回那边没撤销成的原因，界面据此提醒用户去那台电脑上撤销。
 /// 会阻塞。
 pub fn unpair(id: &str) -> Result<(), UnpairError> {
-    let remote = find(id).filter(|host| matches!(host.status(), Status::Connected(_)));
+    let remote = find(id).filter(|host| matches!(host.conn.status(), Status::Connected(_)));
     let told = match remote {
         Some(host) => match host.link.request(|req| ClientMsg::Unpair { req }, UNPAIR_TIMEOUT) {
             Ok(HostMsg::Done { .. }) => Ok(()),
@@ -168,7 +168,7 @@ pub fn pair(
         }
     };
     *host.handed.lock().unwrap_or_else(PoisonError::into_inner) = Some(dialed);
-    host.retry_now();
+    host.conn.retry_now();
     if new {
         host.start();
         hosts::watch_network_once();
@@ -183,10 +183,10 @@ pub fn stop_dialing() {
     }
 }
 
-/// 睡醒或网络变了：叫正在重连和重连放弃了的电脑马上再试（`PairedHost::nudge`）。
+/// 睡醒或网络变了：叫正在重连和重连放弃了的电脑马上再试（`Supervised::nudge`）。
 pub(super) fn nudge_all() {
     for host in remotes() {
-        host.nudge();
+        host.conn.nudge();
     }
 }
 
@@ -195,10 +195,7 @@ pub struct PairedHost {
     /// `PairedMachine::id`。
     pub id: String,
     pub link: Link,
-    state: Mutex<State>,
-    changed: Condvar,
-    /// 连着时最近一次心跳来回花的时间。
-    latency: Mutex<Option<Duration>>,
+    pub conn: Supervised<PairedState>,
     /// 刚配对时 `pair` 交来的连接，supervisor 第一次连时直接用它。
     handed: Mutex<Option<Dialed>>,
     /// 终端那条连接最近一次直连上的地址（`Dialed::addr`），另拨的连接先试它；经跨网络连接连上时为空。
@@ -260,18 +257,7 @@ impl std::fmt::Display for ChannelError {
     }
 }
 
-struct State {
-    status: Status,
-    /// 要连着；`disconnect` 后为假，supervisor 等到再要连。
-    wanted: bool,
-    /// 不等退避，马上再试。
-    hurry: bool,
-    /// 睡醒或网络变了，不等退避马上再试（`nudge`）。
-    nudged: bool,
-    /// 重连的退避走完了停在 `Status::Stopped`，网络变了可以再试。
-    gave_up: bool,
-    /// 被 `forget` 了，supervisor 不再等着要连，退出。
-    forgotten: bool,
+pub struct PairedState {
     /// 连着时 `Link` 用的 socket 的另一份，断开（`disconnect`）时关掉它。
     stream: Option<UnixStream>,
     /// 那台电脑是 Windows，连上认出来以后记着。
@@ -338,21 +324,12 @@ impl std::fmt::Debug for PairedHost {
 impl PairedHost {
     fn new(id: String) -> Self {
         let link = Link::with_timeouts(build(), Timeouts::REMOTE);
+        let state = PairedState { stream: None, windows: false };
+        let conn = Supervised::new(HostId::Paired(id.clone()), format!("the paired computer {id}"), state);
         Self {
             id,
             link,
-            state: Mutex::new(State {
-                status: Status::Idle,
-                wanted: !hosts::holding_new_hosts(),
-                hurry: false,
-                nudged: false,
-                gave_up: false,
-                forgotten: false,
-                stream: None,
-                windows: false,
-            }),
-            changed: Condvar::new(),
-            latency: Mutex::new(None),
+            conn,
             handed: Mutex::new(None),
             addr: Mutex::new(None),
             dialing: Mutex::default(),
@@ -365,7 +342,7 @@ impl PairedHost {
     /// 调用方用完这条连接时丢掉交回的 `Held`。会阻塞。
     pub fn dial(self: &Arc<Self>) -> Result<(UnixStream, Held), ChannelError> {
         let generation = self.channels().closed;
-        if !matches!(self.status(), Status::Connected(_)) {
+        if !matches!(self.conn.status(), Status::Connected(_)) {
             return Err(ChannelError::Broken(format!("not connected to the paired computer {}", self.id)));
         }
         let prefer = *self.addr.lock().unwrap_or_else(PoisonError::into_inner);
@@ -403,7 +380,7 @@ impl PairedHost {
     /// 看，不会登记到关过之后。
     fn hold(self: &Arc<Self>, stream: &UnixStream, generation: u64) -> Option<Held> {
         let mut channels = self.channels();
-        if channels.closed != generation || !self.state().wanted {
+        if channels.closed != generation || !self.conn.state().wanted {
             let _ = stream.shutdown(Shutdown::Both);
             return None;
         }
@@ -425,7 +402,7 @@ impl PairedHost {
     /// 的新句柄不会被拿去拨。
     fn dialing(&self) -> Option<Cancel> {
         let cancel = self.dialing.lock().unwrap_or_else(PoisonError::into_inner).clone();
-        self.state().wanted.then_some(cancel)
+        self.conn.state().wanted.then_some(cancel)
     }
 
     /// 取消正在拨的连接（终端那条和另拨的），之后的拨号用新的句柄。
@@ -442,36 +419,9 @@ impl PairedHost {
         }
     }
 
-    fn state(&self) -> MutexGuard<'_, State> {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    fn host_id(&self) -> HostId {
-        HostId::Paired(self.id.clone())
-    }
-
-    pub fn status(&self) -> Status {
-        self.state().status.clone()
-    }
-
-    /// 连着时最近一次心跳到那台电脑的宿主来回花的时间；没连着、还没测过时为空。
-    pub fn latency(&self) -> Option<Duration> {
-        *self.latency.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
     /// 那台电脑是 Windows；还没连上过时不算。
     pub fn is_windows(&self) -> bool {
-        self.state().windows
-    }
-
-    fn set_status(&self, status: Status) {
-        let mut state = self.state();
-        if state.status == status {
-            return;
-        }
-        state.status = status;
-        drop(state);
-        emit(RemoteEvent::Status(self.host_id()));
+        self.conn.state().extra.windows
     }
 
     fn start(self: &Arc<Self>) {
@@ -482,75 +432,22 @@ impl PairedHost {
         }
     }
 
-    /// 不等退避马上再连；停着的（要用户来办的）也再试一次。停着、没在连的当场改成在连，调用方紧接着读到的不是
-    /// 上回停下的状态。
-    pub fn retry_now(&self) {
-        let mut state = self.state();
-        state.wanted = true;
-        state.hurry = true;
-        let woken = !state.forgotten && matches!(state.status, Status::Stopped { .. } | Status::Idle);
-        self.wake(state, woken);
-    }
-
-    /// 睡醒或网络变了：正在等着重连的、重连放弃了的不等退避马上再试，退避从头算。要用户来办的、断开了的不动。
-    fn nudge(&self) {
-        let mut state = self.state();
-        let stopped = matches!(state.status, Status::Stopped { .. });
-        if !state.wanted || state.forgotten || !matches!(state.status, Status::Waiting { .. }) && !state.gave_up {
-            return;
-        }
-        state.nudged = true;
-        self.wake(state, stopped);
-    }
-
-    /// 叫醒 supervisor；`show` 时当场把状态改成在连。
-    fn wake(&self, mut state: MutexGuard<'_, State>, show: bool) {
-        if show {
-            state.status = Status::Connecting(Phase::Authenticating);
-        }
-        self.changed.notify_all();
-        drop(state);
-        if show {
-            emit(RemoteEvent::Status(self.host_id()));
-        }
-    }
-
-    /// 断开，不再自己重连，直到 `retry_now`。那台电脑上的会话照常跑着。
+    /// 断开，不再自己重连，直到 `Supervised::retry_now`。那台电脑上的会话照常跑着。
     pub fn disconnect(&self) {
-        let mut state = self.state();
-        state.wanted = false;
-        state.hurry = false;
-        state.nudged = false;
-        if let Some(stream) = state.stream.take() {
-            let _ = stream.shutdown(Shutdown::Both);
-        }
-        self.changed.notify_all();
-        drop(state);
+        self.conn.disconnect(|state| {
+            if let Some(stream) = state.stream.take() {
+                let _ = stream.shutdown(Shutdown::Both);
+            }
+        });
         self.stop_dialing();
         self.close_channels();
         forward::forget(&self.id);
     }
 
-    /// 管这台电脑的连接：要用时连，断了按 `RETRY_DELAYS` 退避重连，走完了或要用户来办的停下等 `retry_now`。
+    /// 管这台电脑的连接：要用时连，断了退避重连，走完了或要用户来办的停下。
     fn supervise(self: Arc<Self>) {
-        let mut attempt = 0u32;
-        loop {
-            if !self.state().wanted {
-                self.set_status(Status::Idle);
-            }
-            {
-                let mut state = self.state();
-                while !state.wanted {
-                    if state.forgotten {
-                        return;
-                    }
-                    state = self.changed.wait(state).unwrap_or_else(PoisonError::into_inner);
-                }
-                state.hurry = false;
-                if std::mem::take(&mut state.nudged) {
-                    attempt = 0;
-                }
-            }
+        let mut attempt = 0;
+        while self.conn.wait_wanted(&mut attempt).is_some() {
             let started = Instant::now();
             let failure = match self.connect_once() {
                 Ok(()) => {
@@ -562,64 +459,20 @@ impl PairedHost {
                 }
                 Err(failure) => Some(failure),
             };
-            if !self.state().wanted {
-                self.set_status(Status::Idle);
+            if !self.conn.state().wanted {
                 continue;
             }
-            let error = match failure {
-                Some(Failure::Stop(error)) => {
-                    tracing::warn!("connecting to the paired computer {} needs the user: {error:?}", self.id);
-                    self.set_status(Status::Stopped { error, auth: false });
-                    self.wait_for_retry();
-                    attempt = 0;
-                    continue;
-                }
-                Some(Failure::Retry(error)) => error,
-                None => HostError::Paired(PairedError::Lost),
-            };
-            let Some(&delay) = RETRY_DELAYS.get(attempt as usize) else {
-                tracing::warn!("gave up reconnecting to the paired computer {} after {attempt} attempts", self.id);
-                self.state().gave_up = true;
-                self.set_status(Status::Stopped { error, auth: false });
-                self.wait_for_retry();
-                self.state().gave_up = false;
-                attempt = 0;
-                continue;
-            };
-            attempt += 1;
-            tracing::info!(
-                "reconnecting to the paired computer {} in {delay:?} (attempt {attempt}): {error:?}",
-                self.id
-            );
-            self.set_status(Status::Waiting { attempt, retry_at: Instant::now() + delay, error });
-            self.sleep(delay);
-        }
-    }
-
-    /// 等用户要再试（`retry_now`）、睡醒或网络变了（`nudge`），或断开（`disconnect`）。
-    fn wait_for_retry(&self) {
-        let mut state = self.state();
-        while state.wanted && !state.hurry && !state.nudged {
-            state = self.changed.wait(state).unwrap_or_else(PoisonError::into_inner);
-        }
-    }
-
-    /// 等 `delay`，被 `retry_now`、`nudge`、`disconnect` 叫醒时提前回来。
-    fn sleep(&self, delay: Duration) {
-        let deadline = Instant::now() + delay;
-        let mut state = self.state();
-        while state.wanted && !state.hurry && !state.nudged {
-            let now = Instant::now();
-            if now >= deadline {
-                return;
+            match failure {
+                Some(Failure::Stop(error)) => self.conn.stop(&mut attempt, error, false),
+                Some(Failure::Retry(error)) => self.conn.back_off(&mut attempt, error),
+                None => self.conn.back_off(&mut attempt, HostError::Paired(PairedError::Lost)),
             }
-            state = self.changed.wait_timeout(state, deadline - now).unwrap_or_else(PoisonError::into_inner).0;
         }
     }
 
     /// 连一次：拨号过门禁，把 `Link` 接上去，问清那边的家目录和系统。
     fn connect_once(&self) -> Result<(), Failure> {
-        self.set_status(Status::Connecting(Phase::Authenticating));
+        self.conn.set_status(Status::Connecting(Phase::Authenticating));
         let handed = self.handed.lock().unwrap_or_else(PoisonError::into_inner).take();
         let dialed = match handed {
             Some(dialed) => dialed,
@@ -631,18 +484,18 @@ impl PairedHost {
         remember(&dialed.machine);
         tracing::info!("dialed the paired computer {} at {:?}", self.id, dialed.addr);
         *self.addr.lock().unwrap_or_else(PoisonError::into_inner) = dialed.addr;
-        self.set_status(Status::Connecting(Phase::Starting));
+        self.conn.set_status(Status::Connecting(Phase::Starting));
         let stream = dialed.stream;
         let theirs = stream.try_clone().map_err(|err| Failure::Retry(HostError::Plain(err.to_string())))?;
         {
-            let mut state = self.state();
+            let mut state = self.conn.state();
             // 拨号的时候用户断开或忘掉了这台：不接上，不然它连上后照样报 `RemoteEvent::Connected`。
             if !state.wanted {
                 let _ = theirs.shutdown(Shutdown::Both);
                 return Err(Failure::Retry(HostError::Plain("disconnected while connecting".into())));
             }
-            state.stream = Some(theirs);
-            self.link.set_windows_paths(state.windows);
+            state.extra.stream = Some(theirs);
+            self.link.set_windows_paths(state.extra.windows);
         }
         if let Err(err) = self.link.connect(stream) {
             self.drop_stream();
@@ -655,7 +508,7 @@ impl PairedHost {
         let build = self.link.host_build().map(|build| build.0).unwrap_or_default();
         let (home, os) = self.probe_system();
         let windows = os == "windows";
-        self.state().windows = windows;
+        self.conn.state().extra.windows = windows;
         self.link.set_windows_paths(windows);
         let mismatch = build != super::build().0;
         self.connected(Connected { build, mismatch, session_bound: false, home, os }).map_err(|err| {
@@ -688,42 +541,26 @@ impl PairedHost {
         })?;
         let alive: HashSet<_> =
             sessions.into_iter().filter(|session| !session.exited).map(|session| session.id).collect();
-        let mut state = self.state();
+        let mut state = self.conn.state();
         if !(state.wanted && self.link.connected()) {
             return Ok(());
         }
         state.status = Status::Connected(connected);
-        emit(RemoteEvent::Status(self.host_id()));
-        emit(RemoteEvent::Connected { host: self.host_id(), alive });
+        emit(RemoteEvent::Status(self.conn.id.clone()));
+        emit(RemoteEvent::Connected { host: self.conn.id.clone(), alive });
         Ok(())
     }
 
     /// 连着时一直等到断开：那边关了连接，或者心跳等不到回话。
     fn watch(&self) {
-        let mut since_beat = Instant::now();
-        loop {
-            if !self.state().wanted || !self.link.connected() {
-                break;
-            }
-            // 连上后马上测一次延迟，之后每隔 `HEARTBEAT` 一次。
-            if since_beat.elapsed() >= HEARTBEAT || self.latency().is_none() {
-                since_beat = Instant::now();
-                if !self.link.flush(HEARTBEAT_TIMEOUT) {
-                    tracing::warn!("the paired computer {} did not answer the heartbeat", self.id);
-                    break;
-                }
-                *self.latency.lock().unwrap_or_else(PoisonError::into_inner) = Some(since_beat.elapsed());
-            }
-            thread::sleep(Duration::from_millis(250));
-        }
-        *self.latency.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        self.conn.watch(&self.link, || false);
         self.drop_stream();
         self.close_channels();
     }
 
     /// 关掉 `Link` 用的 socket：`Link` 读到结尾，各会话收到 `Lost`。
     fn drop_stream(&self) {
-        if let Some(stream) = self.state().stream.take() {
+        if let Some(stream) = self.conn.state().extra.stream.take() {
             let _ = stream.shutdown(Shutdown::Both);
         }
     }

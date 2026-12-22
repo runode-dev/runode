@@ -849,16 +849,16 @@ impl TodoDialog {
 
     /// 定时什么时候跑换成定时模板的 `repeat`。
     fn set_repeat(&mut self, repeat: &templates::Repeat, cx: &mut Context<Self>) {
-        let (kind, input, text) = match repeat {
+        let (kind, text) = match repeat {
             templates::Repeat::Daily { clock, days } => {
                 self.days = *days;
-                (Kind::Daily, &self.clock, clock)
+                (Kind::Daily, clock)
             }
-            templates::Repeat::Every { minutes } => (Kind::Every, &self.minutes, minutes),
-            templates::Repeat::Cron { expr } => (Kind::Cron, &self.cron, expr),
+            templates::Repeat::Every { minutes } => (Kind::Every, minutes),
+            templates::Repeat::Cron { expr } => (Kind::Cron, expr),
         };
-        input.update(cx, |input, cx| input.set_query(text.clone(), cx));
         self.kind = Some(kind);
+        self.kind_input().update(cx, |input, cx| input.set_query(text.clone(), cx));
     }
 
     /// 现在挑着的定时方式的那一栏；读不懂的规则还没挑方式时是每天的那栏。
@@ -1702,13 +1702,7 @@ impl TodoDialog {
     /// 定时先跑的命令和它的超时、自己定的时限。
     fn text_fields(&self, cx: &App) -> Vec<FocusHandle> {
         let template_input = self.template.and_then(|index| self.templates[index].input.as_ref()).map(|_| &self.input);
-        let when = match self.kind {
-            Some(Kind::Once) if self.schedule => Some(&self.at),
-            Some(Kind::Daily) if self.schedule => Some(&self.clock),
-            Some(Kind::Every) if self.schedule => Some(&self.minutes),
-            Some(Kind::Cron) if self.schedule => Some(&self.cron),
-            _ => None,
-        };
+        let when = (self.schedule && self.kind.is_some()).then(|| self.kind_input());
         let command = self.agent.is_none().then_some(&self.command);
         let run = if self.schedule { vec![&self.run, &self.run_timeout] } else { Vec::new() };
         let inputs = template_input.into_iter().chain([&self.title]);
@@ -1940,13 +1934,7 @@ impl TodoDialog {
                 cx,
                 move |dialog, window, cx| {
                     dialog.kind = Some(kind);
-                    let input = match kind {
-                        Kind::Once => dialog.at.clone(),
-                        Kind::Daily => dialog.clock.clone(),
-                        Kind::Every => dialog.minutes.clone(),
-                        Kind::Cron => dialog.cron.clone(),
-                    };
-                    window.focus(&input.focus_handle(cx), cx);
+                    window.focus(&dialog.kind_input().focus_handle(cx), cx);
                     cx.notify();
                 },
             )

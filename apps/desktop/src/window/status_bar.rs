@@ -12,7 +12,7 @@
 //!
 //! 左边最前面是当前工作区的分支（点了打开 Git 面板），不在仓库里时不画；接着是 GitHub Actions 页里固定到状态栏上的
 //! 工作流（`render_pinned_workflows`）；当前工作区在 SSH 主机上时后面跟着那台主机的连接状态，连着时写出心跳测的
-//! 延迟（`RemoteHost::latency`）。分支和两个计数常显，不进 `status-bar-hidden`。
+//! 延迟（`hosts::latency`）。分支和两个计数常显，不进 `status-bar-hidden`。
 //!
 //! 用户点了「检查更新…」以后，查和下载期间最左边还有一块转着圈的「正在检查更新…」。
 //!

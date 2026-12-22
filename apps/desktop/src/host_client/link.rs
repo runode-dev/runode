@@ -283,7 +283,7 @@ struct State {
     /// 等 `SessionList` 的调用方，按发请求的先后。
     lists: VecDeque<mpsc::Sender<Vec<SessionInfo>>>,
     /// 等读屏回话（`ScreenText`，或者带这个会话、不带 `req` 的 `Error`）的调用方，按会话、按发请求的先后；
-    /// 有登记的会话的这两种消息交给它们，不交给看这个会话的视图。只在 `screen_req` 为假时用。
+    /// 有登记的会话的这两种消息交给它们，不交给看这个会话的视图。只在 `Welcome::screen_req` 为假时用。
     screen_reads: HashMap<SessionId, VecDeque<mpsc::Sender<Result<String, String>>>>,
     /// 最近一次换的主题和选项（`SetOptions` 的两项），重连后补发。
     theme: Option<TermSettings>,
@@ -292,23 +292,8 @@ struct State {
     layout: Option<Vec<WindowLayout>>,
     /// 现在这条连接上的宿主编的快照这边解得了；为假时要快照改要 VT 重放。
     snapshots: bool,
-    /// 现在这条连接上的宿主的构建。
-    host_build: Option<BuildId>,
-    /// 现在这条连接上的宿主的进程号。
-    host_pid: Option<u32>,
-    /// 连上时宿主上另外连着几个桌面。
-    other_desktops: u32,
-    /// 现在这条连接上的宿主认得看板的消息。
-    todos: bool,
-    /// 这条连接上的宿主认得的看板级别，`HostMsg::Welcome::board`。
-    board: u32,
-    /// 现在这条连接上的宿主认得 `ListShells`、`FindCommands`，不认得时这两条不发。
-    shells: bool,
-    /// 现在这条连接上的宿主回读屏时带 `req`（`HostMsg::Welcome::screen_req`）。
-    screen_req: bool,
-    /// 现在这条连接上的宿主在 `Welcome` 里报的系统和家目录，没报时为空。
-    os: String,
-    home: Option<PathBuf>,
+    /// 最近一次连上的宿主报的，断开后留着；还没连上过时为空。
+    welcome: Option<Welcome>,
 }
 
 /// 一个连着（或正连着）的会话。
@@ -590,15 +575,7 @@ impl Link {
             state.generation += 1;
             state.connected = true;
             state.snapshots = snapshots;
-            state.host_build = Some(welcome.build);
-            state.host_pid = Some(host_pid);
-            state.other_desktops = welcome.desktops;
-            state.todos = welcome.todos;
-            state.board = welcome.board;
-            state.shells = welcome.shells;
-            state.screen_req = welcome.screen_req;
-            state.os = welcome.os;
-            state.home = welcome.home;
+            state.welcome = Some(welcome);
             *self.inner.writer() =
                 Some(Writer { generation: state.generation, stream: BufWriter::with_capacity(WRITE_BUFFER, stream) });
             state.generation
@@ -645,26 +622,26 @@ impl Link {
 
     /// 最近一次连上的宿主在 `Welcome` 里报的构建；还没连上过时为 `None`。
     pub fn host_build(&self) -> Option<BuildId> {
-        self.inner.state().host_build.clone()
+        self.inner.state().welcome.as_ref().map(|welcome| welcome.build.clone())
     }
 
     /// 现在连着的宿主认得看板的消息（`ClientMsg::ListTodos` 等）。不认得的宿主
     /// 回的 `Error` 不带请求编号，会让请求超时、连接被断开，所以不认得时一条都不发。
     pub fn host_knows_todos(&self) -> bool {
         let state = self.inner.state();
-        state.connected && state.todos
+        state.connected && state.welcome.as_ref().is_some_and(|welcome| welcome.todos)
     }
 
     /// 现在连着的宿主认得的看板级别（`HostMsg::Welcome::board`）；没连着时为空。
     pub fn host_board(&self) -> Option<u32> {
         let state = self.inner.state();
-        state.connected.then_some(state.board)
+        state.welcome.as_ref().filter(|_| state.connected).map(|welcome| welcome.board)
     }
 
     /// 现在连着的宿主认得 `ClientMsg::ListShells` 和 `ClientMsg::FindCommands`；不认得时报错。
     fn host_knows_shells(&self) -> Result<()> {
         let state = self.inner.state();
-        if state.connected && !state.shells {
+        if state.connected && !state.welcome.as_ref().is_some_and(|welcome| welcome.shells) {
             return Err(anyhow!("the host is too old to look for shells and commands"));
         }
         Ok(())
@@ -678,22 +655,22 @@ impl Link {
 
     /// 最近一次连上的宿主在 `Welcome` 里报的 `os`；没报时为空。
     pub fn host_os(&self) -> String {
-        self.inner.state().os.clone()
+        self.inner.state().welcome.as_ref().map(|welcome| welcome.os.clone()).unwrap_or_default()
     }
 
     /// 最近一次连上的宿主在 `Welcome` 里报的家目录（宿主所在的用户的）；没报时为 `None`。
     pub fn host_home(&self) -> Option<PathBuf> {
-        self.inner.state().home.clone()
+        self.inner.state().welcome.as_ref().and_then(|welcome| welcome.home.clone())
     }
 
     /// 最近一次连上时宿主在 `Welcome` 里报的、这个 app 之外连着的桌面数；宿主没报时为 0。
     pub fn other_desktops_at_connect(&self) -> u32 {
-        self.inner.state().other_desktops
+        self.inner.state().welcome.as_ref().map_or(0, |welcome| welcome.desktops)
     }
 
     /// 最近一次连上的宿主在 `Welcome` 里报的进程号；宿主跑在 app 里时就是 app 自己。
     pub fn host_pid(&self) -> Option<u32> {
-        self.inner.state().host_pid
+        self.inner.state().welcome.as_ref().map(|welcome| welcome.host_pid)
     }
 
     /// 发一条控制消息，不等回话；没连着或写不出去时记一笔日志。`SetTheme`、`SetOptions`、`LayoutChanged` 记下来，
@@ -950,11 +927,11 @@ impl Link {
     }
 
     /// 会话 `id` 屏幕上从最后一个有字的行往上 `lines` 行的文字（`ClientMsg::ReadScreen`），最多等 `timeout`。
-    /// 宿主另起线程等会话回话，超时连接照用。宿主回读屏时带 `req`（`State::screen_req`）的，回话按 `req` 认，
+    /// 宿主另起线程等会话回话，超时连接照用。宿主回读屏时带 `req`（`Welcome::screen_req`）的，回话按 `req` 认，
     /// 超时的这次撤掉登记，晚到的回话丢掉；不带的按会话认，超时的这次登记留着，晚到的回话交给排在后面的读屏，
     /// 没人等了就丢掉。
     pub fn read_screen(&self, id: SessionId, lines: u32, timeout: Duration) -> Result<String> {
-        if self.inner.state().screen_req {
+        if self.inner.state().welcome.as_ref().is_some_and(|welcome| welcome.screen_req) {
             let read = |req| ClientMsg::ReadScreen { req: Some(req), id, lines: Some(lines), command: None };
             return match self.request_on(read, timeout, OnTimeout::Wait)? {
                 HostMsg::ScreenText { text, .. } => Ok(text),
@@ -1085,11 +1062,17 @@ struct Welcome {
     snapshot_format: u16,
     standalone: bool,
     build: BuildId,
+    /// 认得看板的消息。
     todos: bool,
+    /// 认得的看板级别。
     board: u32,
+    /// 认得 `ListShells`、`FindCommands`，不认得时这两条不发。
     shells: bool,
+    /// 回读屏时带 `req`。
     screen_req: bool,
+    /// 连上时另外连着几个桌面。
     desktops: u32,
+    /// 系统和家目录，没报时为空。
     os: String,
     home: Option<PathBuf>,
 }

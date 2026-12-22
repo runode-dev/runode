@@ -1,11 +1,9 @@
 //! 记录页：完成了的任务一页一页向宿主要来，完成得晚的在前，可以只看一个定时开出的；只看一个带检查命令的定时时
 //! 另有一段列它的检查记录（`runs`）。
 
-use crate::i18n::action_for;
 use crate::ui::{
     a11y::Press,
     button::{Button, ButtonSize, ButtonVariant},
-    icons::{DISCARD_ICON, TERMINAL_ICON, TRASH_ICON},
     scrollbar::scrollbar,
     segmented::Segmented,
     theme::ActiveTheme as _,
@@ -18,7 +16,7 @@ use runode_protocol::{
 use std::collections::HashSet;
 
 use super::{
-    Kanban, Page, agent_badge, agent_text, detail_row, detail_text, dialog, icon_button, label_row, named,
+    Kanban, Page, agent_badge, agent_text, detail_row, detail_text, dialog, label_row, named,
     store::{self, TodoData},
 };
 
@@ -169,8 +167,7 @@ impl Kanban {
         cx.spawn(async move |this, cx| {
             let answer = match answer.await {
                 Ok(HostMsg::DoneTodos { todos, more, .. }) => Ok((todos, more)),
-                Ok(other) => Err(format!("unexpected answer from the host: {other:?}")),
-                Err(err) => Err(format!("{err:#}")),
+                answer => Err(store::why_not(answer)),
             };
             this.update(cx, |this, cx| {
                 this.history.todos.finish(serial, more, answer);
@@ -293,36 +290,12 @@ impl Kanban {
                 .chain(after.into_iter().filter_map(part)),
             color,
         );
-        // 辅助工具读到的按钮名带上任务的标题，各条记录上的同一种按钮才分得清。
-        let title = todo.spec.title.as_str();
         let mut buttons: Vec<Button> = Vec::new();
         if todo.session.is_some() {
-            let todo = todo.clone();
-            let label = rust_i18n::t!("kanban.open").into_owned();
-            buttons.push(
-                icon_button("todo-open", TERMINAL_ICON, label.clone())
-                    .aria_label(action_for(&label, title))
-                    .on_press(cx, move |this, _, cx| this.open_todo(&todo, cx)),
-            );
+            buttons.push(Self::todo_open_button(todo, cx));
         }
-        {
-            let id = todo.id.clone();
-            let label = rust_i18n::t!("kanban.reopen").into_owned();
-            buttons.push(
-                icon_button("todo-reopen", DISCARD_ICON, label.clone())
-                    .aria_label(action_for(&label, title))
-                    .on_press(cx, move |this, _, cx| this.finish_todo(id.clone(), false, cx)),
-            );
-        }
-        {
-            let id = todo.id.clone();
-            let label = rust_i18n::t!("kanban.remove_todo").into_owned();
-            buttons.push(
-                icon_button("todo-remove", TRASH_ICON, label.clone())
-                    .aria_label(action_for(&label, title))
-                    .on_press(cx, move |this, window, cx| this.remove_todo(id.clone(), window, cx)),
-            );
-        }
+        buttons.push(Self::todo_done_button(todo, cx));
+        buttons.push(Self::todo_remove_button(todo, cx));
         div()
             .id(named("todo-history-row", &todo.id))
             .role(Role::ListItem)

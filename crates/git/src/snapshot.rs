@@ -611,16 +611,15 @@ pub(crate) fn worktree_bytes(full: &Path, max_bytes: u64) -> Option<Vec<u8>> {
         return None;
     }
     let mut bytes = Vec::new();
-    open_regular(full).ok()?.take(max_bytes.saturating_add(1)).read_to_end(&mut bytes).ok()?;
+    open_regular_nofollow(full).ok()?.take(max_bytes.saturating_add(1)).read_to_end(&mut bytes).ok()?;
     Some(bytes)
 }
 
-/// 打开 `path`，打开的不是普通文件时报错。调用方先看过路径是普通文件，可看过以后路径还可能被换成
-/// 别的（命名管道、指向设备的符号链接），所以打开以后对着打开的这个再看一次，读的才一定是普通文件。
-/// 不阻塞地打开：换成了没有写端的命名管道时阻塞式的打开一直等，走不到这次检查；对普通文件这个标志
-/// 不起作用。也不跟着符号链接打开，换成了符号链接时报错。
+/// 打开普通文件 `path`；不跟符号链接，`path` 是符号链接、管道、设备这些时报错。打开前看路径是不是普通文件不算数，
+/// 看过以后它还可能被换掉，所以对着打开的这个看，读的才一定是普通文件。
+/// 不阻塞地打开：没有写端的命名管道阻塞式地打开会一直等，走不到这次检查；对普通文件这个标志不起作用。
 /// Windows 上没有命名管道这种文件，打开符号链接本身（`FILE_FLAG_OPEN_REPARSE_POINT`）不跟过去。
-fn open_regular(path: &Path) -> std::io::Result<fs::File> {
+pub fn open_regular_nofollow(path: &Path) -> std::io::Result<fs::File> {
     let mut options = fs::OpenOptions::new();
     options.read(true);
     #[cfg(unix)]
@@ -659,7 +658,7 @@ mod tests {
     /// 看过是普通文件以后路径被换成没有写端的命名管道或符号链接：打开不阻塞、不跟过去，报错。
     #[cfg(unix)]
     #[test]
-    fn open_regular_rejects_a_fifo_or_symlink_swapped_in() {
+    fn open_regular_nofollow_rejects_a_fifo_or_symlink_swapped_in() {
         use std::{process::Command, sync::mpsc, thread, time::Duration};
 
         let dir = std::env::temp_dir().join(format!("runode-git-fifo-{}", std::process::id()));
@@ -669,7 +668,7 @@ mod tests {
         assert!(Command::new("mkfifo").arg(&fifo).status().unwrap().success());
         let (tx, rx) = mpsc::channel();
         let path = fifo.clone();
-        thread::spawn(move || tx.send(open_regular(&path).map(drop)).ok());
+        thread::spawn(move || tx.send(open_regular_nofollow(&path).map(drop)).ok());
         let opened = rx.recv_timeout(Duration::from_secs(5)).expect("打开命名管道阻塞了");
         assert!(opened.is_err());
         // 指向命名管道的符号链接同样不阻塞；认得 `O_NOFOLLOW` 的平台上指向普通文件的也不跟过去。
@@ -677,15 +676,15 @@ mod tests {
         std::os::unix::fs::symlink(&fifo, &link).unwrap();
         let (tx, rx) = mpsc::channel();
         let path = link.clone();
-        thread::spawn(move || tx.send(open_regular(&path).map(drop)).ok());
+        thread::spawn(move || tx.send(open_regular_nofollow(&path).map(drop)).ok());
         let opened = rx.recv_timeout(Duration::from_secs(5)).expect("打开指向命名管道的符号链接阻塞了");
         assert!(opened.is_err());
         let file = dir.join("b.txt");
         fs::write(&file, b"b").unwrap();
         fs::remove_file(&link).unwrap();
         std::os::unix::fs::symlink(&file, &link).unwrap();
-        assert!(open_regular(&file).is_ok());
-        assert!(open_regular(&link).is_err());
+        assert!(open_regular_nofollow(&file).is_ok());
+        assert!(open_regular_nofollow(&link).is_err());
         fs::remove_dir_all(&dir).ok();
     }
 

@@ -407,9 +407,17 @@ impl Default for PanelState {
 /// 多时不至于满屏空的提交说明框。
 fn repo_open_by_default(repo: &git::Snapshot) -> bool {
     let info = &repo.info;
-    let unsynced = info.upstream.is_some() && (info.ahead > 0 || info.behind > 0);
-    let publishable = info.upstream.is_none() && info.has_remote && info.branch.is_some() && info.head.is_some();
-    repo.kind == RepoKind::Main || !repo.is_clean() || info.operation.is_some() || unsynced || publishable
+    repo.kind == RepoKind::Main || !repo.is_clean() || info.operation.is_some() || unsynced(info) || publishable(info)
+}
+
+/// 有上游，和它差着提交。
+pub(super) fn unsynced(info: &git::RepoInfo) -> bool {
+    info.upstream.is_some() && (info.ahead > 0 || info.behind > 0)
+}
+
+/// 能发布分支：没有上游、配了远端、在有提交的分支上。
+pub(super) fn publishable(info: &git::RepoInfo) -> bool {
+    info.upstream.is_none() && info.has_remote && info.branch.is_some() && info.head.is_some()
 }
 
 impl PanelState {
@@ -446,6 +454,11 @@ impl PanelState {
         marked
     }
 
+    /// 根目录是 `root` 的仓库读到的状态。
+    pub fn snapshot(&self, root: &Path) -> Option<&git::Snapshot> {
+        self.git.as_ref()?.by_root(root)
+    }
+
     /// 根目录是 `root` 的仓库正在跑的操作。
     pub fn busy(&self, root: &Path) -> Option<Busy> {
         self.repos.get(root).and_then(|repo| repo.busy)
@@ -470,21 +483,21 @@ impl PanelState {
 
     /// 点了块头：`was_expanded` 是点之前画出来的样子。不能在这里再用 `repo_expanded` 算，点下去
     /// 的那一刻 `active` 已经换成这块，干净的子仓库会被算成展开着，点一下反而收起。
-    pub fn toggle_repo(&mut self, root: &Path, was_expanded: bool, git: Option<&git::Repos>) {
+    pub fn toggle_repo(&mut self, root: &Path, was_expanded: bool) {
         self.repo_open.insert(root.to_path_buf(), !was_expanded);
-        self.rebuild(git);
+        self.relayout();
     }
 
-    pub fn toggle_section(&mut self, root: &Path, section: GitSection, git: Option<&git::Repos>) {
+    pub fn toggle_section(&mut self, root: &Path, section: GitSection) {
         let key = (root.to_path_buf(), section);
         if !self.collapsed.remove(&key) {
             self.collapsed.insert(key);
         }
-        self.rebuild(git);
+        self.relayout();
     }
 
     /// 展开或收起图表里的提交；收起时它改了什么不再留着。返回展开后还没读它改了什么，要去读。
-    pub fn toggle_commit(&mut self, root: &Path, id: &str, git: Option<&git::Repos>) -> bool {
+    pub fn toggle_commit(&mut self, root: &Path, id: &str) -> bool {
         let graph = &mut self.repo_mut(root).graph;
         let load = if graph.expanded.remove(id) {
             graph.changes.remove(id);
@@ -496,7 +509,7 @@ impl PanelState {
         if load {
             graph.changes.insert(id.to_owned(), CommitChanges::Loading);
         }
-        self.rebuild(git);
+        self.relayout();
         load
     }
 
@@ -561,7 +574,7 @@ impl PanelState {
     }
 
     /// 按 `git` 重新排行。
-    pub fn rebuild(&mut self, git: Option<&git::Repos>) {
+    fn rebuild(&mut self, git: Option<&git::Repos>) {
         let mut out = Out::default();
         let Some(git) = git else {
             (self.rows, self.depth, self.dirs) = (out.rows, out.depth, out.dirs);
@@ -641,7 +654,7 @@ impl PanelState {
     }
 
     /// 以树形式查看时展开或收起第 `di` 个目录行。
-    pub fn toggle_dir(&mut self, di: usize, git: Option<&git::Repos>) {
+    pub fn toggle_dir(&mut self, di: usize) {
         let Some(dir) = self.dirs.get(di).cloned() else {
             return;
         };
@@ -663,7 +676,7 @@ impl PanelState {
                 }
             }
         }
-        self.rebuild(git);
+        self.relayout();
     }
 
     /// 告诉多个仓库时的列表哪些行变了：只换掉前后相同部分中间的那一段，滚动位置留着。块头
@@ -886,8 +899,9 @@ mod tests {
         assert_eq!(panel.list.item_count(), panel.rows.len());
 
         // 收起主仓库、展开干净的子仓库，按仓库记着。
-        panel.toggle_repo(Path::new("/repo"), true, Some(&repos));
-        panel.toggle_repo(Path::new("/repo/libs/clean"), false, Some(&repos));
+        panel.git = Some(Arc::new(repos.clone()));
+        panel.toggle_repo(Path::new("/repo"), true);
+        panel.toggle_repo(Path::new("/repo/libs/clean"), false);
         let expected = [
             GitRow::Repo(0),
             GitRow::Repo(1),
@@ -910,9 +924,9 @@ mod tests {
         assert!(!panel.repo_expanded(&repos.subs[0]));
         // 点块头时捕获阶段先把它记成 active，再按点之前的样子切换：一下就展开。
         panel.active = Some(sub.to_path_buf());
-        panel.toggle_repo(sub, false, Some(&repos));
+        panel.toggle_repo(sub, false);
         assert!(panel.repo_expanded(&repos.subs[0]));
-        panel.toggle_repo(sub, true, Some(&repos));
+        panel.toggle_repo(sub, true);
         assert!(!panel.repo_expanded(&repos.subs[0]));
     }
 
@@ -964,7 +978,8 @@ mod tests {
         assert_eq!(panel.dirs[1].owner, DirOwner::Section(GitSection::Unstaged));
 
         // 收起 src：下面的都不排，按仓库根、段和目录记着，重排以后还是收着。
-        panel.toggle_dir(0, Some(&repos));
+        panel.git = Some(Arc::new(repos.clone()));
+        panel.toggle_dir(0);
         assert_eq!(
             panel.rows[unstaged..unstaged + 3],
             [GitRow::Section(0, GitSection::Unstaged), GitRow::Dir(0, 0), file(0)]
@@ -1035,7 +1050,8 @@ mod tests {
         );
 
         // 展开提交时先是「在读」，读到了列它改的文件；收起后改动不再留着。
-        assert!(panel.toggle_commit(root, "b", Some(&repos)));
+        panel.git = Some(Arc::new(repos.clone()));
+        assert!(panel.toggle_commit(root, "b"));
         assert_eq!(panel.graph_rows[1], GitRow::CommitNote(0, 0, CommitNote::Loading));
         let mut file = repo("", RepoKind::Main, &["x.txt"]).unstaged.remove(0);
         file.hunks.push(git::Hunk {
@@ -1045,7 +1061,7 @@ mod tests {
         panel.repo_mut(root).graph.changes.insert("b".into(), CommitChanges::Ready(vec![file]));
         panel.rebuild(Some(&repos));
         assert_eq!(panel.graph_rows[0..3], [GitRow::Commit(0, 0), GitRow::CommitFile(0, 0, 0), GitRow::Commit(0, 1)]);
-        assert!(!panel.toggle_commit(root, "b", Some(&repos)));
+        assert!(!panel.toggle_commit(root, "b"));
         assert!(panel.repo_mut(root).graph.changes.is_empty());
         assert_eq!(panel.graph_rows.len(), 3);
     }

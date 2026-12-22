@@ -35,11 +35,16 @@ pub(super) fn block(cp: u32, m: Metrics, out: &mut Vec<Shape>) {
 }
 
 /// 八分块 U+1CD00–U+1CDE5 按码点顺序恰好是 0–255 中去掉下面这些组合后的升序排列
-/// （它们已有别的码点，如空格、`█`、象限块和半块）。
+/// （它们已有别的码点，如空格、`█`、象限块和半块）。`octant_mask` 靠它按升序排着。
 const OCTANT_SKIPPED: [u8; 26] = [
     0x00, 0x01, 0x02, 0x03, 0x05, 0x0a, 0x0f, 0x14, 0x28, 0x3f, 0x40, 0x50, 0x55, 0x5a, 0x5f, 0x80, 0xa0, 0xa5, 0xaa,
     0xaf, 0xc0, 0xf0, 0xf5, 0xfa, 0xfc, 0xff,
 ];
+
+/// 第 `index` 个八分块的组合：每有一个去掉的组合排在它前面，就往后挪一个。
+fn octant_mask(index: u8) -> u8 {
+    OCTANT_SKIPPED.iter().fold(index, |mask, &skipped| mask + u8::from(skipped <= mask))
+}
 
 /// 六分块、八分块，以及几个四分之一块（U+1CEA0 等）和居中的半块（U+1FBE6/7）。
 pub(super) fn mosaic(cp: u32, m: Metrics, out: &mut Vec<Shape>) {
@@ -49,10 +54,7 @@ pub(super) fn mosaic(cp: u32, m: Metrics, out: &mut Vec<Shape>) {
             let i = cp - 0x1fb00;
             grid(m, 3, i + i / 0x14 + 1, out);
         }
-        0x1cd00..=0x1cde5 => {
-            let mask = (0..=255u8).filter(|b| !OCTANT_SKIPPED.contains(b)).nth((cp - 0x1cd00) as usize).unwrap_or(0);
-            grid(m, 4, mask.into(), out);
-        }
+        0x1cd00..=0x1cde5 => grid(m, 4, octant_mask((cp - 0x1cd00) as u8).into(), out),
         0x1cea0 => fill_frac(m, [0.5, 1.], [0.75, 1.], out),
         0x1cea3 => fill_frac(m, [0., 0.5], [0.75, 1.], out),
         0x1cea8 => fill_frac(m, [0., 0.5], [0., 0.25], out),
@@ -218,6 +220,9 @@ mod tests {
         assert_eq!(art('\u{1fb00}', m), ["##..", "##..", "....", "....", "....", "...."].join("\n"));
         let m = metrics(4, 8, 1);
         assert_eq!(art('\u{1cd00}', m), ["....", "....", "##..", "##..", "....", "....", "....", "...."].join("\n"));
+        let octants: Vec<u8> = (0..=0xe5).map(super::octant_mask).collect();
+        let kept: Vec<u8> = (0..=255).filter(|mask| !super::OCTANT_SKIPPED.contains(mask)).collect();
+        assert_eq!(octants, kept);
         assert_eq!(art('\u{1cea0}', m), ["....", "....", "....", "....", "....", "....", "..##", "..##"].join("\n"));
         assert_eq!(art('\u{1fbe7}', m), ["....", "....", "..##", "..##", "..##", "..##", "....", "...."].join("\n"));
     }

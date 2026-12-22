@@ -14,8 +14,7 @@ use crate::ui::{
     font_size::{self, FontSize, scaled},
     hsla,
     icons::{
-        BRANCH_ICON, CHECK_ICON, CLOCK_ICON, DISCARD_ICON, FOLDER_ICON, GIT_ICON, PENCIL_ICON, PLAY_ICON, PLUS_ICON,
-        TERMINAL_ICON, TRASH_ICON,
+        BRANCH_ICON, CHECK_ICON, CLOCK_ICON, FOLDER_ICON, GIT_ICON, PENCIL_ICON, PLAY_ICON, PLUS_ICON, TERMINAL_ICON,
         github_actions::{FAILURE_ICON, PENDING_ICON, SUCCESS_ICON},
     },
     scrollbar::scrollbar,
@@ -256,7 +255,7 @@ impl Kanban {
             let width = (moving.from.map_or(to.size.width, |from| from.size.width), to.size.width);
             let text = self.card_text(todo, data, now, cx);
             let face = self
-                .card_face(todo, &text, data, now, named("todo-flight-agent", id), None, Vec::new(), cx)
+                .card_face(todo, &text, data, named("todo-flight-agent", id), None, Vec::new(), cx)
                 .absolute()
                 .shadow(card_shadow(None, true));
             let ease = ease_out_quint();
@@ -495,9 +494,21 @@ impl Kanban {
             .filter(|_| column == Column::InProgress)
             .and_then(|id| self.excerpts.get(id))
             .map(<[String]>::to_vec);
+        let started =
+            todo.started.map(|at| rust_i18n::t!("kanban.started_at", time = short_time(at, now)).into_owned());
+        let from =
+            todo.schedule.as_ref().and_then(|id| data.schedules.iter().find(|schedule| &schedule.id == id)).map(
+                |schedule| rust_i18n::t!("kanban.from_schedule", name = schedule.spec.title.as_str()).into_owned(),
+            );
+        let in_review = column == Column::NeedsYou
+            && !session.and_then(|info| info.meta.agent).is_some_and(Agent::is_blocked)
+            && self.pulls.get(&todo.id).is_some_and(|pr| pr.state == "OPEN" && !pr.is_draft);
         CardText {
             place: self.place_name(&todo.spec.dir),
             when,
+            started,
+            from,
+            in_review,
             footer,
             footer_rest,
             limit: limit.filter(|_| column == Column::Todo).map(limit_text),
@@ -545,7 +556,6 @@ impl Kanban {
         todo: &Todo,
         text: &CardText,
         data: &TodoData,
-        now: u64,
         agent_id: ElementId,
         corner: Option<Div>,
         actions: Vec<Button>,
@@ -559,15 +569,8 @@ impl Kanban {
         let mono = crate::ui::font::mono(cx);
         let session = todo.session.and_then(|id| data.sessions.get(&id));
         let agent = session.and_then(|info| info.meta.agent);
-        let schedule = todo.schedule.as_ref().and_then(|id| data.schedules.iter().find(|s| &s.id == id));
         // 开始的时间和来自哪个定时不占卡片上的地方，悬停在最后一行上时说。
-        let footer_tip: Vec<String> = [
-            todo.started.map(|at| rust_i18n::t!("kanban.started_at", time = short_time(at, now)).into_owned()),
-            schedule.map(|s| rust_i18n::t!("kanban.from_schedule", name = s.spec.title.as_str()).into_owned()),
-        ]
-        .into_iter()
-        .flatten()
-        .collect();
+        let footer_tip: Vec<&str> = text.started.iter().chain(&text.from).map(String::as_str).collect();
         // agent 报的结果（或者宿主读下的屏幕）只露第一行，悬停看全文；没做成的标时钟、红字，做完的标对勾。
         let result = todo.result.as_deref().and_then(|result| {
             let first = result.lines().find(|line| !line.trim().is_empty())?.trim().to_owned();
@@ -599,7 +602,7 @@ impl Kanban {
             // 名字至少留这么宽：悬停时右上角多出几个按钮，`~` 这样的短名字照样整个露出来，长的露个开头。
             .child(div().min_w(scaled(20.)).truncate().child(text.place.clone()))
             .child(div().flex_1())
-            .when(self.in_review(todo, data, now), |row| {
+            .when(text.in_review, |row| {
                 row.child(Badge::new(rust_i18n::t!("kanban.in_review").into_owned()).variant(BadgeVariant::Secondary))
             })
             .when_some(text.when.clone(), |row, (when, waiting)| {
@@ -782,14 +785,6 @@ impl Kanban {
             .children(corner)
     }
 
-    /// 待评审：在「需要你」那一列、分支上的 PR 开着、agent 也没在等回答，要用户去看的是 PR。
-    fn in_review(&self, todo: &Todo, data: &TodoData, now: u64) -> bool {
-        let session = todo.session.and_then(|id| data.sessions.get(&id));
-        column(todo, session, now) == Column::NeedsYou
-            && !session.and_then(|info| info.meta.agent).is_some_and(Agent::is_blocked)
-            && self.pulls.get(&todo.id).is_some_and(|pr| pr.state == "OPEN" && !pr.is_draft)
-    }
-
     #[allow(clippy::too_many_arguments)]
     fn render_card(
         &self,
@@ -804,11 +799,7 @@ impl Kanban {
         let session = todo.session.and_then(|id| data.sessions.get(&id));
         let agent = session.and_then(|info| info.meta.agent);
         let text = self.card_text(todo, data, now, cx);
-        let schedule = todo.schedule.as_ref().and_then(|id| data.schedules.iter().find(|s| &s.id == id));
-        let started =
-            todo.started.map(|at| rust_i18n::t!("kanban.started_at", time = short_time(at, now)).into_owned());
-        let from = schedule.map(|s| rust_i18n::t!("kanban.from_schedule", name = s.spec.title.as_str()).into_owned());
-        let review = self.in_review(todo, data, now).then(|| rust_i18n::t!("kanban.in_review").into_owned());
+        let review = text.in_review.then(|| rust_i18n::t!("kanban.in_review").into_owned());
         let number = (todo.number > 0).then(|| format!("#{}", todo.number));
         let limit = text.limit.as_ref().map(|limit| rust_i18n::t!("kanban.limit", time = limit).into_owned());
         let progress = text.progress.as_ref().map(|progress| format!("{}。{}", progress.ran, progress.limit));
@@ -828,8 +819,8 @@ impl Kanban {
             limit,
             progress,
             text.queued.clone(),
-            started,
-            from,
+            text.started.clone(),
+            text.from.clone(),
             Some(rust_i18n::t!("kanban.reorder_hint").into_owned()),
         ]
         .into_iter()
@@ -916,13 +907,7 @@ impl Kanban {
         let mut buttons: Vec<Button> = Vec::new();
         if shown {
             if todo.session.is_some() && !opens {
-                let todo = todo.clone();
-                let label = rust_i18n::t!("kanban.open").into_owned();
-                buttons.push(
-                    icon_button("todo-open", TERMINAL_ICON, label.clone())
-                        .aria_label(action_for(&label, title))
-                        .on_press(cx, move |this, _, cx| this.open_todo(&todo, cx)),
-                );
+                buttons.push(Self::todo_open_button(todo, cx));
             }
             if todo.worktree_dir.is_some() && todo.branch.is_some() && !self.pulls.contains_key(&todo.id) {
                 let creating = self.creating_pulls.contains(&todo.id);
@@ -936,20 +921,7 @@ impl Kanban {
                 );
             }
             if !finishes {
-                let done = todo.done_at.is_none();
-                // 完成了的再按是重新打开，换成撤回的箭头，和「标为完成」的勾分开。
-                let (button_id, icon, label) = if done {
-                    ("todo-done", CHECK_ICON, rust_i18n::t!("kanban.finish"))
-                } else {
-                    ("todo-reopen", DISCARD_ICON, rust_i18n::t!("kanban.reopen"))
-                };
-                let label = label.into_owned();
-                let id = id.clone();
-                buttons.push(
-                    icon_button(button_id, icon, label.clone())
-                        .aria_label(action_for(&label, title))
-                        .on_press(cx, move |this, _, cx| this.finish_todo(id.clone(), done, cx)),
-                );
+                buttons.push(Self::todo_done_button(todo, cx));
             }
             {
                 let todo = todo.clone();
@@ -962,18 +934,10 @@ impl Kanban {
                         }),
                 );
             }
-            {
-                let id = id.clone();
-                let label = rust_i18n::t!("kanban.remove_todo").into_owned();
-                buttons.push(
-                    icon_button("todo-remove", TRASH_ICON, label.clone())
-                        .aria_label(action_for(&label, title))
-                        .on_press(cx, move |this, window, cx| this.remove_todo(id.clone(), window, cx)),
-                );
-            }
+            buttons.push(Self::todo_remove_button(todo, cx));
         }
         let corner = (!buttons.is_empty()).then(|| div().flex().gap(px(2.)).children(buttons));
-        let face = self.card_face(todo, &text, data, now, named("todo-agent", &todo.id), corner, actions, cx);
+        let face = self.card_face(todo, &text, data, named("todo-agent", &todo.id), corner, actions, cx);
         let geometry = self.geometry.clone();
         let (up_id, down_id, hover_id, bounds_id) = (id.clone(), id.clone(), id.clone(), id);
         let card = face
@@ -1051,6 +1015,12 @@ struct CardText {
     place: String,
     /// 编号前面的时间，和它要不要用琥珀色：需要你的写等了多久，完成的写完成在多久以前。
     when: Option<(String, bool)>,
+    /// 什么时候开始的；没开始时为空。
+    started: Option<String>,
+    /// 来自哪个定时；不是定时开出的、定时删掉了时为空。
+    from: Option<String>,
+    /// 待评审：在「需要你」那一列、分支上的 PR 开着、agent 也没在等回答，要用户去看的是 PR。
+    in_review: bool,
     /// 最后一行：agent，和它这一次干得怎么样；报给辅助工具。
     footer: String,
     /// 最后一行里 agent 后面的话，接在 `agent_badge` 后面画；只写 agent 时为空。

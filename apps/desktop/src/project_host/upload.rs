@@ -5,7 +5,6 @@
 //! 放久了的旧上传（`prune`）。
 
 use std::{
-    collections::HashSet,
     fs,
     io::{self, Read, Seek as _, SeekFrom, Write as _},
     path::{Component, Path, PathBuf},
@@ -20,7 +19,7 @@ use super::{
     client::Client,
     wire::{Call, Reply},
 };
-use crate::host_client::ssh::upload::{Upload, private_dir, upload_id};
+use crate::host_client::ssh::upload::{Upload, batches, file_name, private_dir, upload_id};
 
 /// 上传的每个请求（每块）发完后最多等这么久回话。
 const UPLOAD_TIMEOUT: Duration = Duration::from_secs(60);
@@ -199,20 +198,6 @@ fn send_all(client: &Client, upload: Upload, dirs: &mut Vec<PathBuf>) -> Result<
     }
 }
 
-/// 把 `paths` 按名字分批：一批里没有同名的，按先后。交回各批里的下标。
-fn batches(paths: &[PathBuf]) -> Vec<Vec<usize>> {
-    let mut left: Vec<usize> = (0..paths.len()).collect();
-    let mut batches = Vec::new();
-    while !left.is_empty() {
-        let mut names = HashSet::new();
-        let (batch, rest): (Vec<usize>, Vec<usize>) =
-            left.into_iter().partition(|&ix| names.insert(file_name(&paths[ix])));
-        batches.push(batch);
-        left = rest;
-    }
-    batches
-}
-
 fn call(client: &Client, op: UploadOp, content: &[u8]) -> Result<Option<PathBuf>> {
     match client.call_with(Call::Upload(op), content, UPLOAD_TIMEOUT, None).map_err(|err| anyhow!(err))? {
         (Reply::Upload(path), _) => Ok(path),
@@ -275,10 +260,6 @@ pub(crate) fn child(dir: &Path, name: &str) -> PathBuf {
 
 pub(crate) fn text(path: &Path) -> String {
     path.to_string_lossy().into_owned()
-}
-
-fn file_name(path: &Path) -> String {
-    path.file_name().map_or_else(|| "upload".into(), |name| name.to_string_lossy().into_owned())
 }
 
 #[cfg(test)]

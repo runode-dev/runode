@@ -40,7 +40,7 @@ impl WindowView {
         cx: &mut Context<Self>,
     ) {
         let project = &self.workspace().project;
-        let Some(repo) = project.git.as_ref().and_then(|git| git.iter().find(|repo| repo.root == root)) else {
+        let Some(repo) = project.git.as_ref().and_then(|git| git.by_root(root)) else {
             return;
         };
         if repo.is_clean() {

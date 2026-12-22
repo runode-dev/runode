@@ -28,8 +28,8 @@ use crate::ui::{
 use gpui::SharedString;
 use gpui::{
     AccessibleAction, Action, AnyElement, BorderStyle, Bounds, ClipboardItem, ContentMask, Context, Div, Hsla,
-    MouseButton, MouseDownEvent, PathBuilder, Pixels, PromptButton, PromptLevel, Role, Window, canvas, div, fill, img,
-    point, prelude::*, px, quad, svg, uniform_list,
+    MouseButton, MouseDownEvent, PathBuilder, Pixels, PromptLevel, Role, Window, canvas, div, fill, img, point,
+    prelude::*, px, quad, svg, uniform_list,
 };
 use runode_git::{self as git, Commit, DiffSide, GraphRow, Half, LaneColor, RefKind};
 use runode_types::color::Rgb;
@@ -135,7 +135,7 @@ fn lane_geometry(lanes: usize) -> (f32, f32) {
 impl GitPanel {
     /// 图表展开着、显示的仓库还没读过或者变了时，在后台读一遍。
     pub(crate) fn sync_graphs(&mut self, cx: &mut Context<Self>) {
-        if self.graph_collapsed {
+        if self.options.graph_collapsed {
             return;
         }
         let panel = self.state();
@@ -155,7 +155,7 @@ impl GitPanel {
     /// 拖动，双击分隔线恢复默认高度。`room` 是面板标题以下的高度。
     pub(crate) fn render_graph_pane(&self, git: &git::Repos, room: f32, cx: &mut Context<Self>) -> Div {
         let panel = self.state();
-        let open = !self.graph_collapsed;
+        let open = !self.options.graph_collapsed;
         let fg_hsla = cx.theme().foreground;
         let repo = git.get(panel.graph_repo(git));
         let name = repo.filter(|_| panel.multi(git)).map(repo_name);
@@ -205,7 +205,7 @@ impl GitPanel {
                 ))
             })
             .on_press_down(cx, |this, _, cx| {
-                this.graph_collapsed = !this.graph_collapsed;
+                this.options.graph_collapsed = !this.options.graph_collapsed;
                 cx.emit(GitPanelEvent::OptionsChanged);
                 cx.notify();
             });
@@ -223,17 +223,17 @@ impl GitPanel {
             .flex_1(),
         );
         let content = graph_content(&panel.graph_rows, font_size::scale(cx));
-        let height = graph_height(self.graph_height, room, content);
+        let height = graph_height(self.options.graph_height, room, content);
         let pressed = |this: &mut Self, double: bool, cx: &mut Context<Self>| {
             if double {
-                this.graph_height = None;
+                this.options.graph_height = None;
                 cx.emit(GitPanelEvent::OptionsChanged);
             } else {
                 cx.emit(GitPanelEvent::StartGraphResize);
             }
         };
         let nudge = move |this: &mut Self, delta: f32, _: &mut Window, cx: &mut Context<Self>| {
-            this.graph_height = Some(graph_height(Some(height + delta * GRAPH_STEP), room, f32::INFINITY));
+            this.options.graph_height = Some(graph_height(Some(height + delta * GRAPH_STEP), room, f32::INFINITY));
             cx.emit(GitPanelEvent::OptionsChanged);
         };
         let label = rust_i18n::t!("git.graph.resize").into_owned();
@@ -249,7 +249,7 @@ impl GitPanel {
     /// 拖动图表上沿的分隔线，上沿跟到窗口里的纵坐标 `y`；`viewport` 是面板底边在窗口里的纵坐标，面板从窗口
     /// 顶上一直到它。app 跟着鼠标调，调完让页重画。
     pub fn resize_graph(&mut self, y: f32, viewport: f32) {
-        self.graph_height = Some(graph_height(Some(viewport - y), viewport - TITLEBAR_HEIGHT, f32::INFINITY));
+        self.options.graph_height = Some(graph_height(Some(viewport - y), viewport - TITLEBAR_HEIGHT, f32::INFINITY));
     }
 
     /// 图表的列表里看得见的那些行。
@@ -329,14 +329,11 @@ impl GitPanel {
         let Some(commit) = panel.repos.get(root).and_then(|repo| repo.graph.commit(ci)).cloned() else {
             return;
         };
-        let git = panel.git.clone();
-        let Some(repo) =
-            git.as_ref().and_then(|git| git.iter().find(|repo| repo.root == root)).map(git::Snapshot::repo)
-        else {
+        let Some(repo) = panel.snapshot(root).map(git::Snapshot::repo) else {
             return;
         };
         let repo = panel.project.repo(repo);
-        let load = panel.toggle_commit(root, &commit.id, git.as_deref());
+        let load = panel.toggle_commit(root, &commit.id);
         cx.notify();
         if !load {
             return;
@@ -378,18 +375,10 @@ impl GitPanel {
             CommitOp::CopyId => cx.write_to_clipboard(ClipboardItem::new_string(id)),
             CommitOp::Checkout => {
                 let short: String = id.chars().take(7).collect();
-                let answer = crate::prompt::show(
-                    window,
-                    PromptLevel::Info,
-                    &rust_i18n::t!("git.graph.checkout_title", id = short),
-                    Some(&rust_i18n::t!("git.graph.checkout_detail")),
-                    &[
-                        PromptButton::new(rust_i18n::t!("git.graph.checkout_confirm")),
-                        PromptButton::cancel(rust_i18n::t!("git.cancel")),
-                    ],
-                    cx,
-                );
-                self.when_confirmed(answer, window, cx, move |this, window, cx| {
+                let title = rust_i18n::t!("git.graph.checkout_title", id = short).into_owned();
+                let detail = rust_i18n::t!("git.graph.checkout_detail").into_owned();
+                let confirm = rust_i18n::t!("git.graph.checkout_confirm").into_owned();
+                self.confirm_git(PromptLevel::Info, title, detail, confirm, window, cx, move |this, window, cx| {
                     this.run_git(
                         &root,
                         Busy::Checkout,
@@ -406,18 +395,10 @@ impl GitPanel {
             CommitOp::UndoCommit => self.undo_last_commit(&root, Some(id), window, cx),
             CommitOp::UndoPush { upstream } => {
                 let short: String = id.chars().take(7).collect();
-                let answer = crate::prompt::show(
-                    window,
-                    PromptLevel::Warning,
-                    &rust_i18n::t!("git.graph.undo_push_title", id = short),
-                    Some(&rust_i18n::t!("git.graph.undo_push_detail", upstream = upstream)),
-                    &[
-                        PromptButton::new(rust_i18n::t!("git.graph.undo_push_confirm")),
-                        PromptButton::cancel(rust_i18n::t!("git.cancel")),
-                    ],
-                    cx,
-                );
-                self.when_confirmed(answer, window, cx, move |this, window, cx| {
+                let title = rust_i18n::t!("git.graph.undo_push_title", id = short).into_owned();
+                let detail = rust_i18n::t!("git.graph.undo_push_detail", upstream = upstream).into_owned();
+                let confirm = rust_i18n::t!("git.graph.undo_push_confirm").into_owned();
+                self.confirm_git(PromptLevel::Warning, title, detail, confirm, window, cx, move |this, window, cx| {
                     this.run_git(&root, Busy::Push, window, cx, move |repo| repo.undo_push(&id), |_, (), _, _| {});
                 });
             }
@@ -638,9 +619,7 @@ impl GitPanel {
             .child(img(folder_icon(&last, dir.expanded)).flex_none().size(px(14.)))
             .child(div().flex_1().min_w_0().truncate().child(dir.name.clone()))
             .on_press_down(cx, move |this, _, cx| {
-                let panel = this.state_mut();
-                let git = panel.git.clone();
-                panel.toggle_dir(di, git.as_deref());
+                this.state_mut().toggle_dir(di);
                 cx.notify();
             })
             .into_any_element()

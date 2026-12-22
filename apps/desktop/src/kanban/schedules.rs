@@ -213,26 +213,9 @@ impl Kanban {
     fn remove_schedule(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
         let data = store::data(cx);
         let Some(schedule) = data.schedules.iter().find(|schedule| schedule.id == id) else { return };
-        let answer = crate::prompt::show(
-            window,
-            gpui::PromptLevel::Warning,
-            &rust_i18n::t!("kanban.remove_title", title = schedule.spec.title.as_str()),
-            Some(&rust_i18n::t!("kanban.remove_schedule_detail")),
-            &[
-                gpui::PromptButton::new(rust_i18n::t!("kanban.remove")),
-                gpui::PromptButton::cancel(rust_i18n::t!("kanban.cancel")),
-            ],
-            cx,
-        );
-        cx.spawn(async move |this, cx| {
-            if answer.await.ok() == Some(0) {
-                this.update(cx, |_, cx| {
-                    Self::send_todos(vec![Box::new(move |req| ClientMsg::RemoveSchedule { req, id })], cx)
-                })
-                .ok();
-            }
-        })
-        .detach();
+        let title = schedule.spec.title.clone();
+        let detail = rust_i18n::t!("kanban.remove_schedule_detail");
+        Self::confirm_remove(&title, &detail, Box::new(move |req| ClientMsg::RemoveSchedule { req, id }), window, cx);
     }
 
     /// 请宿主立即触发一次定时 `id`，不改它下次到点的时刻；`program` 是它先跑的程序名，没有时为空。
@@ -241,8 +224,7 @@ impl Kanban {
         let sent = store::send(cx, vec![Box::new(move |req| ClientMsg::FireSchedule { req, id })]);
         cx.spawn(async move |this, cx| {
             if let Err(reason) = sent.await {
-                let text = rust_i18n::t!("kanban.toast.request_failed", reason = reason).into_owned();
-                this.update(cx, |this, cx| this.show_toast(ToastState::Failed(text), cx)).ok();
+                this.update(cx, |this, cx| this.request_failed(&reason, cx)).ok();
                 return;
             }
             let text = match program {

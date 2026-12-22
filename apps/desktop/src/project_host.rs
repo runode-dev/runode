@@ -39,7 +39,7 @@ const QUERY_TIMEOUT: Duration = Duration::from_secs(5);
 pub(crate) struct RepoSummary {
     /// 当前分支（`runode_git::current_branch`）。
     pub branch: Option<String>,
-    /// `origin` 远端的地址。
+    /// `origin` 远端的地址，没去问时也为空。
     pub origin: Option<String>,
     /// 各个工作树共用的 git 目录（`runode_git::RepoLocation::common_dir`），解开了符号链接，路径按项目所在的
     /// 机器算：同一个仓库的各个工作树交回同一个目录。
@@ -157,10 +157,11 @@ impl ProjectHost {
         }
     }
 
-    /// `dir` 所在仓库的 `RepoSummary`；远端问不到时为 `Err`。会阻塞。
-    pub(crate) fn repo_badge(&self, dir: &Path) -> Result<RepoSummary, String> {
+    /// `dir` 所在仓库的 `RepoSummary`；`with_origin` 为假时本机的不问 `origin`、留空，远端的总是带着。远端问不到
+    /// 时为 `Err`。会阻塞。
+    pub(crate) fn repo_badge(&self, dir: &Path, with_origin: bool) -> Result<RepoSummary, String> {
         let client = match self {
-            Self::Local => return Ok(serve::repo_badge(dir)),
+            Self::Local => return Ok(serve::repo_badge(dir, with_origin)),
             Self::Remote(client) => client,
         };
         match client.call(Call::RepoBadge { dir: dir.to_path_buf() }, QUERY_TIMEOUT)? {

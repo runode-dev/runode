@@ -249,11 +249,7 @@ pub struct GitPanel {
     /// 最后点过或右键点过的改动文件的绝对路径。
     clicked: Option<PathBuf>,
     /// 显示设置和图表，整个窗口一份。
-    tree: bool,
-    show_subs: bool,
-    show_worktrees: bool,
-    graph_collapsed: bool,
-    graph_height: Option<f32>,
+    options: Options,
     /// 弹菜单的几个按钮画在哪。
     anchors: MenuAnchors,
 }
@@ -278,7 +274,6 @@ impl MenuHost for GitPanel {
 
 impl GitPanel {
     pub fn new(cx: &mut Context<Self>) -> Self {
-        let options = Options::default();
         Self {
             workspaces: HashMap::new(),
             ws: 0,
@@ -287,11 +282,7 @@ impl GitPanel {
             focus: cx.focus_handle(),
             menu: None,
             clicked: None,
-            tree: options.tree,
-            show_subs: options.show_subs,
-            show_worktrees: options.show_worktrees,
-            graph_collapsed: options.graph_collapsed,
-            graph_height: options.graph_height,
+            options: Options::default(),
             anchors: MenuAnchors::default(),
         }
     }
@@ -315,7 +306,7 @@ impl GitPanel {
     /// workspace `ws` 最近读到的 git 状态，不在仓库里时为空。和上次交来的是同一份时什么也不做；变了时重排
     /// 行，是当前 workspace 时重画。不能在画的时候调。
     pub fn set_git(&mut self, ws: WorkspaceId, git: Option<Arc<git::Repos>>, cx: &mut Context<Self>) {
-        let view = (self.tree, self.show_subs, self.show_worktrees);
+        let view = (self.options.tree, self.options.show_subs, self.options.show_worktrees);
         let state = self.workspaces.entry(ws).or_default();
         // 本机的 git 跑不起来时每读一次状态再查一回：装好以后面板自己认出仓库，不用重开 Runode。
         if git.is_none() && matches!(state.project, ProjectHost::Local) && crate::git_view::git_missing(cx) {
@@ -359,22 +350,12 @@ impl GitPanel {
 
     /// 整个窗口一份的设置，app 存档用。
     pub fn options(&self) -> Options {
-        Options {
-            tree: self.tree,
-            show_subs: self.show_subs,
-            show_worktrees: self.show_worktrees,
-            graph_collapsed: self.graph_collapsed,
-            graph_height: self.graph_height,
-        }
+        self.options
     }
 
     /// 恢复窗口时换上存档里的设置；各 workspace 的行下次画的时候按它重排。
     pub fn set_options(&mut self, options: Options) {
-        self.tree = options.tree;
-        self.show_subs = options.show_subs;
-        self.show_worktrees = options.show_worktrees;
-        self.graph_collapsed = options.graph_collapsed;
-        self.graph_height = options.graph_height;
+        self.options = options;
     }
 
     /// 界面字号变了：多个仓库时的列表记着量过的行高，要重新量。
@@ -615,9 +596,7 @@ impl GitPanel {
                 }
                 // 辅助工具按下时不经过 `render_git_item` 的鼠标捕获，这里补记是哪一块。
                 this.set_git_active(&root);
-                let panel = this.state_mut();
-                let git = panel.git.clone();
-                panel.toggle_repo(&root, expanded, git.as_deref());
+                this.state_mut().toggle_repo(&root, expanded);
                 cx.notify();
             })
             .when(worktree, |title| {
@@ -716,7 +695,7 @@ impl GitPanel {
             let text = rust_i18n::t!("git.sync_tooltip", upstream = info.upstream.clone().unwrap_or_default());
             let name = rust_i18n::t!("git.sync_changes", behind = info.behind, ahead = info.ahead).into_owned();
             Some((counts, name, text, PrimaryAction::Sync))
-        } else if info.has_remote && info.branch.is_some() && info.head.is_some() {
+        } else if rows::publishable(info) {
             let label = rust_i18n::t!("git.publish").into_owned();
             Some((label.clone(), label, rust_i18n::t!("git.publish_tooltip"), PrimaryAction::Publish))
         } else {
@@ -937,9 +916,9 @@ impl GitPanel {
         let drafted = drafted.is_some_and(|drafted| has_message && drafted == text);
         let primary = if dirty {
             PrimaryAction::Commit
-        } else if info.upstream.is_some() && (info.ahead > 0 || info.behind > 0) {
+        } else if rows::unsynced(info) {
             PrimaryAction::Sync
-        } else if info.upstream.is_none() && info.has_remote && info.branch.is_some() && info.head.is_some() {
+        } else if rows::publishable(info) {
             PrimaryAction::Publish
         } else {
             PrimaryAction::Commit
@@ -1119,7 +1098,7 @@ impl GitPanel {
             }
             items.extend([
                 Some(MenuItem::new(
-                    rust_i18n::t!(if self.tree { "git.view_as_list" } else { "git.view_as_tree" }),
+                    rust_i18n::t!(if self.options.tree { "git.view_as_list" } else { "git.view_as_tree" }),
                     Box::new(GitToggleTreeView),
                     true,
                     cx,
@@ -1127,13 +1106,13 @@ impl GitPanel {
                 Some(MenuItem::checkbox(
                     rust_i18n::t!("git.show_submodules").into_owned(),
                     None,
-                    self.show_subs,
+                    self.options.show_subs,
                     Box::new(GitToggleSubmodules),
                 )),
                 Some(MenuItem::checkbox(
                     rust_i18n::t!("git.show_worktrees").into_owned(),
                     None,
-                    self.show_worktrees,
+                    self.options.show_worktrees,
                     Box::new(GitToggleWorktrees),
                 )),
             ]);
@@ -1147,7 +1126,7 @@ impl GitPanel {
         self.set_git_active(root);
         let enabled = self.state().busy(root).is_none();
         // 按仓库此刻的样子把办不了的项变灰：没有远端、没有改动、没有储藏、还没有提交。还没读到仓库时都能点。
-        let repo = self.state().git.as_ref().and_then(|git| git.iter().find(|repo| repo.root == root));
+        let repo = self.state().snapshot(root);
         let can = |check: fn(&git::Snapshot) -> bool| enabled && repo.is_none_or(check);
         let item_if = |key: &str, action: Box<dyn Action>, enabled: bool| {
             Some(MenuItem::new(rust_i18n::t!(key), action, enabled, cx))
@@ -1190,21 +1169,21 @@ impl GitPanel {
 
     /// 改动的文件在树形式和列表形式之间切换，所有 workspace 一起，存进窗口存档。
     fn git_toggle_tree_view(&mut self, _: &GitToggleTreeView, _: &mut Window, cx: &mut Context<Self>) {
-        self.tree = !self.tree;
+        self.options.tree = !self.options.tree;
         cx.emit(GitPanelEvent::OptionsChanged);
         cx.notify();
     }
 
     /// 显示或藏起子模块和嵌套仓库，所有 workspace 一起，存进窗口存档。
     fn git_toggle_submodules(&mut self, _: &GitToggleSubmodules, _: &mut Window, cx: &mut Context<Self>) {
-        self.show_subs = !self.show_subs;
+        self.options.show_subs = !self.options.show_subs;
         cx.emit(GitPanelEvent::OptionsChanged);
         cx.notify();
     }
 
     /// 显示或藏起其他工作树。藏起来时 app 不再读其他工作树，重新显示时要读一遍。
     fn git_toggle_worktrees(&mut self, _: &GitToggleWorktrees, _: &mut Window, cx: &mut Context<Self>) {
-        self.show_worktrees = !self.show_worktrees;
+        self.options.show_worktrees = !self.options.show_worktrees;
         cx.emit(GitPanelEvent::OptionsChanged);
         cx.emit(GitPanelEvent::Refresh(self.ws));
         cx.notify();
@@ -1253,7 +1232,7 @@ impl Render for GitPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.focus_menu(window, cx);
         // 先跟上窗口的设置，下面按它算显示哪些仓库。
-        let view = (self.tree, self.show_subs, self.show_worktrees);
+        let view = (self.options.tree, self.options.show_subs, self.options.show_worktrees);
         let width = self.input.width;
         let panel = self.state_mut();
         if (panel.tree, panel.show_subs, panel.show_worktrees) != view {
@@ -1326,7 +1305,7 @@ impl Render for GitPanel {
                     .children(busy.map(Busy::label)),
             )
             .when_some(main_root, |header, root| {
-                let (icon, text) = if self.tree {
+                let (icon, text) = if self.options.tree {
                     (VIEW_LIST_ICON, rust_i18n::t!("git.view_as_list"))
                 } else {
                     (VIEW_TREE_ICON, rust_i18n::t!("git.view_as_tree"))

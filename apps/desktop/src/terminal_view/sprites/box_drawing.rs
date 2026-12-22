@@ -41,18 +41,18 @@ pub(super) fn box_drawing(cp: u32, m: Metrics, out: &mut Vec<Shape>) {
     let heavy = light * 2;
     match cp {
         // 虚线：(段数, 线宽, 期望间隙)；间隙至少 4 像素，太窄时虚线看着像实线。
-        0x2504 => dash_h(m, 3, light, light.max(4), out),
-        0x2505 => dash_h(m, 3, heavy, light.max(4), out),
-        0x2506 => dash_v(m, 3, light, light.max(4), out),
-        0x2507 => dash_v(m, 3, heavy, light.max(4), out),
-        0x2508 => dash_h(m, 4, light, light.max(4), out),
-        0x2509 => dash_h(m, 4, heavy, light.max(4), out),
-        0x250a => dash_v(m, 4, light, light.max(4), out),
-        0x250b => dash_v(m, 4, heavy, light.max(4), out),
-        0x254c => dash_h(m, 2, light, light, out),
-        0x254d => dash_h(m, 2, heavy, heavy, out),
-        0x254e => dash_v(m, 2, light, heavy, out),
-        0x254f => dash_v(m, 2, heavy, heavy, out),
+        0x2504 => dash(m, false, 3, light, light.max(4), out),
+        0x2505 => dash(m, false, 3, heavy, light.max(4), out),
+        0x2506 => dash(m, true, 3, light, light.max(4), out),
+        0x2507 => dash(m, true, 3, heavy, light.max(4), out),
+        0x2508 => dash(m, false, 4, light, light.max(4), out),
+        0x2509 => dash(m, false, 4, heavy, light.max(4), out),
+        0x250a => dash(m, true, 4, light, light.max(4), out),
+        0x250b => dash(m, true, 4, heavy, light.max(4), out),
+        0x254c => dash(m, false, 2, light, light, out),
+        0x254d => dash(m, false, 2, heavy, heavy, out),
+        0x254e => dash(m, true, 2, light, heavy, out),
+        0x254f => dash(m, true, 2, heavy, heavy, out),
         // ╭╮╯╰：参数是圆弧朝哪个横向、纵向伸出去。
         0x256d => arc(m, 1., 1., out),
         0x256e => arc(m, -1., 1., out),
@@ -175,52 +175,29 @@ fn lines(m: Metrics, [up, right, down, left]: [u8; 4], out: &mut Vec<Shape>) {
     }
 }
 
-/// 横向虚线：左右各留半个间隙，横向平铺时间隔均匀；
-/// 除不尽的像素逐个分给各段，而不是加到间隙里。
-fn dash_h(m: Metrics, count: i32, thick: i32, desired_gap: i32, out: &mut Vec<Shape>) {
+/// 虚线，除不尽的像素逐个分给各段，而不是加到间隙里；单元格小得分不出各段时画成一条细实线。横向的左右各留半个
+/// 间隙，横向平铺时间隔均匀；纵向的从顶部开始，整个间隙留在底部，和上下的实线字符相接时不出现半截间隙。
+fn dash(m: Metrics, vertical: bool, count: i32, thick: i32, desired_gap: i32, out: &mut Vec<Shape>) {
     let (w, h) = (m.width as i32, m.height as i32);
-    if w < count * 2 {
-        let light = m.thickness as i32;
-        let y = (h - light).max(0) / 2;
-        return rect(out, 0, y, w, y + light, 0xff);
-    }
-    let gap = desired_gap.min(w / (2 * count));
-    let total_dash = w - count * gap;
-    let (dash, mut extra) = (total_dash / count, total_dash % count);
-    let y = (h - thick).max(0) / 2;
-    let mut x = gap / 2;
-    for _ in 0..count {
-        let mut x1 = x + dash;
-        if extra > 0 {
-            extra -= 1;
-            x1 += 1;
+    let (along, across) = if vertical { (h, w) } else { (w, h) };
+    let mut segment = |start: i32, end: i32, thick: i32| {
+        let side = (across - thick).max(0) / 2;
+        if vertical {
+            rect(out, side, start, side + thick, end, 0xff);
+        } else {
+            rect(out, start, side, end, side + thick, 0xff);
         }
-        rect(out, x, y, x1, y + thick, 0xff);
-        x = x1 + gap;
+    };
+    if along < count * 2 {
+        return segment(0, along, m.thickness as i32);
     }
-}
-
-/// 纵向虚线：从顶部开始，整个间隙留在底部，和上下的实线字符相接时不出现半截间隙。
-fn dash_v(m: Metrics, count: i32, thick: i32, desired_gap: i32, out: &mut Vec<Shape>) {
-    let (w, h) = (m.width as i32, m.height as i32);
-    if h < count * 2 {
-        let light = m.thickness as i32;
-        let x = (w - light).max(0) / 2;
-        return rect(out, x, 0, x + light, h, 0xff);
-    }
-    let gap = desired_gap.min(h / (2 * count));
-    let total_dash = h - count * gap;
-    let (dash, mut extra) = (total_dash / count, total_dash % count);
-    let x = (w - thick).max(0) / 2;
-    let mut y = 0;
-    for _ in 0..count {
-        let mut y1 = y + dash;
-        if extra > 0 {
-            extra -= 1;
-            y1 += 1;
-        }
-        rect(out, x, y, x + thick, y1, 0xff);
-        y = y1 + gap;
+    let gap = desired_gap.min(along / (2 * count));
+    let total_dash = along - count * gap;
+    let mut at = if vertical { 0 } else { gap / 2 };
+    for i in 0..count {
+        let end = at + total_dash / count + i32::from(i < total_dash % count);
+        segment(at, end, thick);
+        at = end + gap;
     }
 }
 
@@ -302,5 +279,8 @@ mod tests {
         assert_eq!(art('┄', m).lines().nth(3), Some(".##..##..##."));
         let col: String = raster('┆', metrics(8, 12, 1)).iter().map(|r| if r[3] == 0 { '.' } else { '#' }).collect();
         assert_eq!(col, "##..##..##..");
+        // 小得分不出三段时两个方向都画成一条细实线。
+        assert_eq!(art('┄', metrics(5, 3, 1)), [".....", "#####", "....."].join("\n"));
+        assert_eq!(art('┆', metrics(3, 5, 1)), [".#."; 5].join("\n"));
     }
 }

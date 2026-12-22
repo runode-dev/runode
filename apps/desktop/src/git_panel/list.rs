@@ -246,9 +246,7 @@ impl GitPanel {
             .children(self.row_buttons(ix, &root, buttons, cx))
             .child(Badge::new(count.to_string()).variant(BadgeVariant::Secondary))
             .on_press_down(cx, move |this, _, cx| {
-                let panel = this.state_mut();
-                let git = panel.git.clone();
-                panel.toggle_section(&root, section, git.as_deref());
+                this.state_mut().toggle_section(&root, section);
                 cx.notify();
             })
             .into_any_element()
@@ -387,8 +385,7 @@ impl GitPanel {
         };
         // 勾上的是暂存区的目录；下面有暂存了一部分的文件时是半勾。冲突的勾上是标成已解决。
         let source = section.source();
-        let snapshot = panel.git.as_ref().and_then(|git| git.iter().find(|repo| repo.root == root));
-        let partly = snapshot.is_some_and(|repo| {
+        let partly = panel.snapshot(&root).is_some_and(|repo| {
             section != GitSection::Merge
                 && repo.files(source).iter().any(|file| {
                     file.path.starts_with(&path) && file_checked(repo, source, &file.path) == Toggled::Mixed
@@ -419,9 +416,7 @@ impl GitPanel {
             .child(div().flex_1().min_w_0().truncate().child(dir.name.clone()))
             .children(self.row_buttons(ix, &root, buttons, cx))
             .on_press_down(cx, move |this, _, cx| {
-                let panel = this.state_mut();
-                let git = panel.git.clone();
-                panel.toggle_dir(di, git.as_deref());
+                this.state_mut().toggle_dir(di);
                 cx.notify();
             })
             .on_mouse_down(

@@ -178,7 +178,7 @@ impl Client {
     /// 到配对的电脑 `id` 另开一条读写项目的专用连接。那边的构建和这边不同时不拨号，直接交回给人看的原因。
     fn open_paired(&self, id: &str) -> Result<Arc<Conn>, String> {
         let host = paired::find(id).ok_or_else(|| format!("no such host: {}", self.label()))?;
-        match host.status() {
+        match host.conn.status() {
             Status::Connected(connected) if connected.mismatch => {
                 return Err(ChannelError::Refused(ChannelRefusal::BuildMismatch { build: connected.build }).to_string());
             }
@@ -195,7 +195,7 @@ impl Client {
     /// 经 SSH 主机 `name` 的主连接起 `runode --ssh-project`。
     fn open_ssh(&self, name: &str) -> Result<Arc<Conn>, String> {
         let host = ssh::find(name).ok_or_else(|| format!("no such host: {}", self.label()))?;
-        if !matches!(host.status(), Status::Connected(_)) {
+        if !matches!(host.conn.status(), Status::Connected(_)) {
             return Err(rust_i18n::t!("project_host.not_connected", host = self.label()).into_owned());
         }
         let script = host.family().run_command(&deploy::install_dir(), runode_ssh::bootstrap::Entry::Project);

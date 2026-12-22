@@ -38,13 +38,16 @@ use std::{
     time::{Duration, Instant},
 };
 
+use crate::i18n::action_for;
 use crate::ui::{
     a11y::{Press, PressDown as _, StaticText, heading},
     base_name,
     button::{Button, ButtonSize, ButtonVariant},
     dialog::is_dismiss_key,
     font_size::{FontSize, scaled},
-    icons::{CHECK_ICON, CHEVRON_RIGHT_ICON, CLOSE_ICON, FOLDER_ICON, PLUS_ICON},
+    icons::{
+        CHECK_ICON, CHEVRON_RIGHT_ICON, CLOSE_ICON, DISCARD_ICON, FOLDER_ICON, PLUS_ICON, TERMINAL_ICON, TRASH_ICON,
+    },
     kbd::Kbd,
     menu::{Menu, MenuHost, MenuItem, MenuTrigger as _},
     segmented::Segmented,
@@ -377,8 +380,7 @@ impl Kanban {
                 DialogEvent::Dismissed | DialogEvent::Discarded => {}
                 DialogEvent::Saved { start, failed } => {
                     if let Some(reason) = failed {
-                        let text = rust_i18n::t!("kanban.toast.request_failed", reason = reason).into_owned();
-                        this.show_toast(ToastState::Failed(text), cx);
+                        this.request_failed(reason, cx);
                     }
                     if let Some(id) = start {
                         this.start_todo(id.clone(), cx);
@@ -411,13 +413,18 @@ impl Kanban {
                 Ok(()) => this.reload_history(cx),
                 Err(reason) => {
                     failed(this);
-                    let text = rust_i18n::t!("kanban.toast.request_failed", reason = reason).into_owned();
-                    this.show_toast(ToastState::Failed(text), cx);
+                    this.request_failed(&reason, cx);
                 }
             })
             .ok();
         })
         .detach();
+    }
+
+    /// 弹出提示条，说请求没办成和原因 `reason`。
+    fn request_failed(&mut self, reason: &str, cx: &mut Context<Self>) {
+        let text = rust_i18n::t!("kanban.toast.request_failed", reason = reason).into_owned();
+        self.show_toast(ToastState::Failed(text), cx);
     }
 
     /// 发开始任务的几条请求，顶上弹出提示条，等宿主回话后说开始了没有；开始了的过一会儿收起。
@@ -501,11 +508,17 @@ impl Kanban {
         } else {
             rust_i18n::t!("kanban.remove_unfinished_detail")
         };
+        let title = todo.spec.title.clone();
+        Self::confirm_remove(&title, &detail, Box::new(move |req| ClientMsg::RemoveTodo { req, id }), window, cx);
+    }
+
+    /// 问要不要删掉叫 `title` 的任务或定时，`detail` 说删了会怎样；答应了发 `step`。
+    fn confirm_remove(title: &str, detail: &str, step: Step, window: &mut Window, cx: &mut Context<Self>) {
         let answer = crate::prompt::show(
             window,
             gpui::PromptLevel::Warning,
-            &rust_i18n::t!("kanban.remove_title", title = todo.spec.title.as_str()),
-            Some(&detail),
+            &rust_i18n::t!("kanban.remove_title", title = title),
+            Some(detail),
             &[
                 gpui::PromptButton::new(rust_i18n::t!("kanban.remove")),
                 gpui::PromptButton::cancel(rust_i18n::t!("kanban.cancel")),
@@ -514,10 +527,7 @@ impl Kanban {
         );
         cx.spawn(async move |this, cx| {
             if answer.await.ok() == Some(0) {
-                this.update(cx, |_, cx| {
-                    Self::send_todos(vec![Box::new(move |req| ClientMsg::RemoveTodo { req, id })], cx)
-                })
-                .ok();
+                this.update(cx, |_, cx| Self::send_todos(vec![step], cx)).ok();
             }
         })
         .detach();
@@ -542,18 +552,45 @@ impl Kanban {
             let answer = asked.await;
             this.update(cx, |this, cx| match answer {
                 Ok(HostMsg::Opened { id, .. }) => Self::open_session(id, &todo, cx),
-                answer => {
-                    let reason = match answer {
-                        Err(err) => format!("{err:#}"),
-                        Ok(other) => format!("unexpected answer from the host: {other:?}"),
-                    };
-                    let text = rust_i18n::t!("kanban.toast.request_failed", reason = reason).into_owned();
-                    this.show_toast(ToastState::Failed(text), cx);
-                }
+                answer => this.request_failed(&store::why_not(answer), cx),
             })
             .ok();
         })
         .detach();
+    }
+
+    /// 打开 `todo` 的终端的图标按钮；报给辅助工具的名字带上任务的标题，各张任务上的同一种按钮才分得清。
+    fn todo_open_button(todo: &Todo, cx: &mut Context<Self>) -> Button {
+        let label = rust_i18n::t!("kanban.open").into_owned();
+        let name = action_for(&label, &todo.spec.title);
+        let todo = todo.clone();
+        icon_button("todo-open", TERMINAL_ICON, label)
+            .aria_label(name)
+            .on_press(cx, move |this, _, cx| this.open_todo(&todo, cx))
+    }
+
+    /// 把 `todo` 标为完成的图标按钮；完成了的是重新打开，图标换成撤回的箭头，和「标为完成」的勾分开。
+    fn todo_done_button(todo: &Todo, cx: &mut Context<Self>) -> Button {
+        let done = todo.done_at.is_none();
+        let (button_id, icon, label) = if done {
+            ("todo-done", CHECK_ICON, rust_i18n::t!("kanban.finish"))
+        } else {
+            ("todo-reopen", DISCARD_ICON, rust_i18n::t!("kanban.reopen"))
+        };
+        let id = todo.id.clone();
+        icon_button(button_id, icon, label.clone().into_owned())
+            .aria_label(action_for(&label, &todo.spec.title))
+            .on_press(cx, move |this, _, cx| this.finish_todo(id.clone(), done, cx))
+    }
+
+    /// 删掉 `todo` 的图标按钮。
+    fn todo_remove_button(todo: &Todo, cx: &mut Context<Self>) -> Button {
+        let label = rust_i18n::t!("kanban.remove_todo").into_owned();
+        let name = action_for(&label, &todo.spec.title);
+        let id = todo.id.clone();
+        icon_button("todo-remove", TRASH_ICON, label)
+            .aria_label(name)
+            .on_press(cx, move |this, window, cx| this.remove_todo(id.clone(), window, cx))
     }
 
     /// 顶上居中的提示条：开始任务时转着圈，宿主回话后说开始了没有。
@@ -827,8 +864,7 @@ impl Render for Kanban {
         self.focus_menu(window, cx);
         self.track_moves(cx);
         let a11y = window.is_a11y_active();
-        let data = store::data(cx).clone();
-        let data = &data;
+        let data = &*store::shared(cx);
         let fg = cx.theme().foreground;
         let title = rust_i18n::t!("kanban.title").into_owned();
         let history_title =

@@ -15,15 +15,14 @@
 
 use std::{
     collections::{BTreeMap, HashSet},
-    iter,
     path::{Path, PathBuf},
     sync::Arc,
 };
 
 use gpui::{
-    AnyElement, App, ClipboardItem, Context, DispatchPhase, Div, EventEmitter, FocusHandle, Focusable, FontWeight,
-    KeyDownEvent, ListAlignment, ListOffset, ListState, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    Render, Role, SharedString, Stateful, StyledText, Toggled, Window, canvas, div, list, prelude::*, px, svg,
+    AnyElement, App, ClipboardItem, Context, Div, EventEmitter, FocusHandle, Focusable, FontWeight, KeyDownEvent,
+    ListAlignment, ListOffset, ListState, MouseButton, MouseDownEvent, MouseMoveEvent, Render, Role, SharedString,
+    Stateful, StyledText, Toggled, Window, div, list, prelude::*, px, svg,
 };
 use runode_git::{self as git, DiffSide, FileDiff, FileStatus, HunkAction, LineKind, Section, hunk_actionable};
 
@@ -32,8 +31,8 @@ use crate::{
     git_view::{repo_change_summary, same_repos, status_tint},
     i18n::action_for,
     preview_panel::{
-        DiffTarget, MAX_COLUMNS, MdPos, MdText, TextKey, Texts, ask_discard_hunk, hit, hunk_name, hunk_quote,
-        hunk_title, ordered, pressed, selected_range, shown_text,
+        DiffTarget, MdPos, MdText, TextKey, Texts, ask_discard_hunk, follow_drag, hit, hunk_name, hunk_quote,
+        hunk_title, ordered, pressed, selected_range, selected_source, shown_text,
     },
     ui::{
         a11y::{Disable as _, Press as _, PressDown as _, StaticText as _},
@@ -150,12 +149,7 @@ fn file_note(staged: Option<&FileDiff>, unstaged: Option<&FileDiff>) -> Option<&
     })
 }
 
-/// 主仓库和子仓库，主仓库在前；其他工作树不算。
-fn repos(git: &git::Repos) -> impl Iterator<Item = &git::Snapshot> {
-    iter::once(&git.main).chain(&git.subs)
-}
-
-/// 列表里的一个文件：`repo` 是 `repos` 里的第几个，`staged`、`unstaged` 是它在那个仓库两段里的下标。
+/// 列表里的一个文件：`repo` 是 `git::Repos::local` 里的第几个，`staged`、`unstaged` 是它在那个仓库两段里的下标。
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct FileRef {
     repo: usize,
@@ -170,7 +164,7 @@ impl FileRef {
     }
 }
 
-/// 仓库 `repo`（`repos` 里的第 `ri` 个）里有改动的文件，按路径排，两段里都有的只算一个。
+/// 仓库 `repo`（`git::Repos::local` 里的第 `ri` 个）里有改动的文件，按路径排，两段里都有的只算一个。
 fn repo_files(ri: usize, repo: &git::Snapshot) -> Vec<FileRef> {
     let mut files: BTreeMap<&Path, (Option<usize>, Option<usize>)> = BTreeMap::new();
     for (ix, file) in repo.staged.iter().enumerate() {
@@ -273,7 +267,7 @@ impl Review {
     fn build_items(&self) -> Vec<Item> {
         let Some(git) = &self.input.git else { return Vec::new() };
         let mut items = Vec::new();
-        for (ri, repo) in repos(git).enumerate() {
+        for (ri, repo) in git.local().enumerate() {
             for file in repo_files(ri, repo) {
                 let (staged, unstaged) = file.sides(repo);
                 let collapsed = self.collapsed.contains(&(repo.root.clone(), file.path.clone()));
@@ -293,7 +287,7 @@ impl Review {
 
     /// `file` 所在的仓库。
     fn repo_of(&self, file: &FileRef) -> Option<&git::Snapshot> {
-        repos(self.input.git.as_deref()?).nth(file.repo)
+        self.input.git.as_deref()?.local().nth(file.repo)
     }
 
     /// `file` 里的块 `hunk`。
@@ -323,17 +317,7 @@ impl Review {
     /// 选中的原文，一行一行，不带行号、正负号和块头；没选中时为空。
     fn selected_text(&self) -> Option<String> {
         let (start, end) = ordered(self.selection?);
-        let lines = self.selected_lines();
-        let lines: Vec<_> = lines
-            .iter()
-            .map(|(key, line)| {
-                let source = |shown| runode_preview::source_offset(line, shown, MAX_COLUMNS);
-                let from = if *key == start.key() { source(start.offset) } else { 0 };
-                let to = if *key == end.key() { source(end.offset) } else { line.len() };
-                &line[from..to]
-            })
-            .collect();
-        Some(lines.join("\n")).filter(|text| !text.is_empty())
+        selected_source(self.selected_lines().iter().map(|(key, line)| (*key, line.as_str())), start, end)
     }
 
     fn select_all(&mut self, cx: &mut Context<Self>) {
@@ -460,26 +444,7 @@ impl Render for Review {
         let banners = self.render_banners(cx);
         // 这一帧画的代码重新登记。
         self.texts.borrow_mut().clear();
-        let weak = cx.weak_entity();
-        // 拖选时鼠标出了代码也接着跟。
-        let events = canvas(
-            |_, _, _| {},
-            move |_, _, window, _| {
-                let view = weak.clone();
-                window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
-                    if phase == DispatchPhase::Bubble {
-                        view.update(cx, |this, cx| this.drag_code(event, cx)).ok();
-                    }
-                });
-                window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
-                    if phase == DispatchPhase::Bubble && event.button == MouseButton::Left {
-                        weak.update(cx, |this, _| this.selecting = false).ok();
-                    }
-                });
-            },
-        )
-        .absolute()
-        .size_full();
+        let events = follow_drag(cx.weak_entity(), Self::drag_code, |this, _, _| this.selecting = false);
         let body = if self.items.is_empty() {
             panel_message(rust_i18n::t!("review.none_left").into_owned(), cx).into_any_element()
         } else {
@@ -543,7 +508,7 @@ impl Review {
         let theme = cx.theme();
         let (border, muted) = (theme.border, theme.muted_foreground);
         let (files, added, removed) = self.input.git.as_deref().map_or((0, 0, 0), |git| {
-            repos(git)
+            git.local()
                 .map(repo_change_summary)
                 .fold((0, 0, 0), |sum, repo| (sum.0 + repo.0, sum.1 + repo.1, sum.2 + repo.2))
         });

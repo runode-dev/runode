@@ -15,7 +15,7 @@ use runode_protocol::{
     todo::{RunOutcome, ScheduleRunRecord},
 };
 
-use super::{Kanban, Page, ToastState, dialog, icon_button, label_row, named, store};
+use super::{Kanban, Page, dialog, icon_button, label_row, named, store};
 
 /// 命令输出 `output` 的最后一个非空行，去掉两头的空白；都是空行时为空。
 pub(super) fn last_line(output: &str) -> Option<&str> {
@@ -52,8 +52,7 @@ impl Kanban {
         cx.spawn(async move |this, cx| {
             let answer = match answer.await {
                 Ok(HostMsg::ScheduleRuns { runs, more, .. }) => Ok((runs, more)),
-                Ok(other) => Err(format!("unexpected answer from the host: {other:?}")),
-                Err(err) => Err(format!("{err:#}")),
+                answer => Err(store::why_not(answer)),
             };
             this.update(cx, |this, cx| {
                 this.history.runs.finish(serial, more, answer);
@@ -82,14 +81,7 @@ impl Kanban {
             this.update(cx, |this, cx| match answer {
                 Ok(HostMsg::Todo { todo, .. }) if todo.started.is_some() => this.open_todo(&todo, cx),
                 Ok(HostMsg::Todo { .. }) => this.set_page(Page::Todos, cx),
-                answer => {
-                    let reason = match answer {
-                        Err(err) => format!("{err:#}"),
-                        Ok(other) => format!("unexpected answer from the host: {other:?}"),
-                    };
-                    let text = rust_i18n::t!("kanban.toast.request_failed", reason = reason).into_owned();
-                    this.show_toast(ToastState::Failed(text), cx);
-                }
+                answer => this.request_failed(&store::why_not(answer), cx),
             })
             .ok();
         })

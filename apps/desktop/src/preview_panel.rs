@@ -79,8 +79,8 @@ pub use diff::DiffTarget;
 pub(crate) use diff::{ask_discard_hunk, hunk_name, hunk_quote, hunk_title};
 pub use edit::{GoToLine, SelectNextOccurrence, register_languages};
 pub(crate) use markdown::{
-    select::{MdPos, TextKey, ordered, pressed, selected_range},
-    text::{MdText, Texts, hit},
+    select::{MdPos, TextKey, ordered, pressed, selected_range, selected_source},
+    text::{MdText, Texts, follow_drag, hit},
 };
 
 use marks::{Mark, line_marks};
@@ -418,8 +418,7 @@ fn diff_file<'a>(git: Option<&'a git::Repos>, diff: &DiffTarget) -> Option<&'a g
         git::DiffSide::Index => Section::Staged,
         git::DiffSide::Commit { .. } => return None,
     };
-    let repo = git?.iter().find(|repo| repo.root == diff.root)?;
-    repo.files(section).iter().find(|file| file.path == diff.rel)
+    git?.by_root(&diff.root)?.files(section).iter().find(|file| file.path == diff.rel)
 }
 
 /// 长行往右还有内容时盖在右边缘的渐隐，提示能横着滚；滚到头了或者没有长行时没有。

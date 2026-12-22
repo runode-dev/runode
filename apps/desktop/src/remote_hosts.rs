@@ -450,7 +450,7 @@ fn handle(event: RemoteEvent, seen: &mut Seen, cx: &mut App) {
             if seen.served.insert(host.clone()) {
                 window::serve(host.clone(), hosts::link_of(&host), cx);
             }
-            terminal_view::remote_reconnected(host, alive, cx);
+            terminal_view::announce_reconnected(host, alive, cx);
         }
         RemoteEvent::Status(host) => {
             for front in window::windows(cx) {

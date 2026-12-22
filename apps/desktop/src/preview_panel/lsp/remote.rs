@@ -78,7 +78,7 @@ pub(super) fn host(project: &ProjectHost) -> Option<Arc<RemoteHost>> {
     let HostId::Ssh(name) = client.host() else {
         return None;
     };
-    ssh::find(name).filter(|host| host.family() == Family::Unix && matches!(host.status(), Status::Connected(_)))
+    ssh::find(name).filter(|host| host.family() == Family::Unix && matches!(host.conn.status(), Status::Connected(_)))
 }
 
 /// 经 ssh 在 `host` 上起 `spec`。要认证时不问用户，直接失败。

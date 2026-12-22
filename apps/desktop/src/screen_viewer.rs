@@ -37,6 +37,7 @@ use crate::{
         remote_screen::{self as screen, ScreenEvent, ScreenLink, ScreenSender},
     },
     remote_hosts::status_text,
+    terminal_view::mouse_button,
     ui::icons::{
         CLOSE_ICON, MAXIMIZE_ICON, MINIMIZE_ICON, MONITOR_ICON, PIN_ICON, POP_IN_ICON, POP_OUT_ICON, REFRESH_ICON,
     },
@@ -1187,7 +1188,7 @@ impl ScreenViewer {
 
     fn mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus, cx);
-        let (Some(button), Some((x, y))) = (remote_button(event.button), self.ratio(event.position)) else { return };
+        let (Some(button), Some((x, y))) = (mouse_button(event.button), self.ratio(event.position)) else { return };
         if !self.controllable() {
             return;
         }
@@ -1198,7 +1199,7 @@ impl ScreenViewer {
     }
 
     fn mouse_up(&mut self, event: &MouseUpEvent, cx: &mut Context<Self>) {
-        let Some(button) = remote_button(event.button) else { return };
+        let Some(button) = mouse_button(event.button) else { return };
         let Some(ix) = self.pressed.iter().position(|pressed| *pressed == button) else { return };
         self.pressed.remove(ix);
         let Some((x, y)) = self.ratio(event.position) else { return };
@@ -1673,15 +1674,6 @@ fn bitrate_text(bitrate: u32) -> String {
 
 fn svg_icon(path: &'static str, color: gpui::Hsla) -> impl IntoElement {
     gpui::svg().flex_none().path(path).size(px(14.)).text_color(color)
-}
-
-fn remote_button(button: MouseButton) -> Option<RemoteButton> {
-    match button {
-        MouseButton::Left => Some(RemoteButton::Left),
-        MouseButton::Right => Some(RemoteButton::Right),
-        MouseButton::Middle => Some(RemoteButton::Middle),
-        _ => None,
-    }
 }
 
 /// 读线程上处理远端交来的：每帧到的时刻和大小记进 `network`，画面就地解好，只把最新的一帧留在 `latest` 里，

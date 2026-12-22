@@ -71,20 +71,18 @@ const ATTACH_RETRY: Duration = Duration::from_millis(100);
 /// `run_command` 最多等 shell 出提示符这么久。
 const PROMPT_TIMEOUT: Duration = Duration::from_secs(3);
 
-/// 和主机 `host` 的宿主断开后又连上了（本机的是有个终端点了「在原目录重开」，远端的是自己重连上）：
-/// 第几次重连，以及那时宿主里还活着的会话。同一台主机上断开着的视图见了，会话还在的就重新连上。
+/// 和主机 `host` 的宿主断开后又连上了（本机的是有个终端点了「在原目录重开」，远端的是自己重连上），
+/// 以及那时宿主里还活着的会话。同一台主机上断开着的视图见了，会话还在的就重新连上。
 struct HostReconnected {
-    generation: u64,
     host: HostId,
     alive: Rc<HashSet<SessionId>>,
 }
 
 impl Global for HostReconnected {}
 
-/// 远端主机 `host` 断开后又连上了，那时它的宿主里还活着的会话是 `alive`。
-pub fn remote_reconnected(host: HostId, alive: HashSet<SessionId>, cx: &mut App) {
-    let generation = cx.try_global::<HostReconnected>().map_or(0, |reconnected| reconnected.generation) + 1;
-    cx.set_global(HostReconnected { generation, host, alive: Rc::new(alive) });
+/// 主机 `host` 断开后又连上了，那时它的宿主里还活着的会话是 `alive`。
+pub fn announce_reconnected(host: HostId, alive: HashSet<SessionId>, cx: &mut App) {
+    cx.set_global(HostReconnected { host, alive: Rc::new(alive) });
 }
 
 /// 界面这边的 `Session` 要宿主做的事，经连接发给会话 `id`。
@@ -138,25 +136,36 @@ fn attach_later(link: &HostLink, id: SessionId) -> (ScreenState<Session>, Unboun
     (ScreenState::new_attaching(AttachMode::Snapshot, PROVISIONAL_SIZE, Instant::now()), rx)
 }
 
-/// 连上宿主里的会话 `id`，等它给第一份屏幕，建好界面这边的 VT，返回它和收之后的事件的一端。
-/// 连不上时结束这个会话（用于刚开的会话）；宿主积压着时不结束。
+/// 连上宿主里的会话 `id`，等它给第一份屏幕，建好界面这边的 VT，返回它和收之后的事件的一端。宿主积压着时不等
+/// （`attach_later`），不算连不上。连不上时不结束会话。
+fn attach_live(
+    link: &HostLink,
+    id: SessionId,
+    settings: &TermSettings,
+) -> anyhow::Result<(ScreenState<Session>, UnboundedReceiver<LinkEvent>)> {
+    let (screen, rx) = match link.attach_now(id, None, AttachMode::Snapshot, ATTACH_TIMEOUT) {
+        Err(err) if backed_up(&err) => return Ok(attach_later(link, id)),
+        attached => attached?,
+    };
+    match live(link, id, screen, settings) {
+        Ok(screen) => Ok((screen, rx)),
+        Err(err) => {
+            // 不留着订阅：不然宿主一直当它有窗口在看，进不了后台会话。
+            link.detach(id);
+            Err(err)
+        }
+    }
+}
+
+/// 连上刚开的会话 `id`（`attach_live`），连不上时结束它。
 fn connect(
     link: &HostLink,
     id: SessionId,
     settings: &TermSettings,
 ) -> anyhow::Result<(ScreenState<Session>, UnboundedReceiver<LinkEvent>)> {
-    let connected = match link.attach_now(id, None, AttachMode::Snapshot, ATTACH_TIMEOUT) {
-        Err(err) if backed_up(&err) => return Ok(attach_later(link, id)),
-        attached => attached.and_then(|(screen, rx)| Ok((live(link, id, screen, settings)?, rx))),
-    };
-    if connected.is_err() {
-        link.kill(id);
-    }
-    connected
+    attach_live(link, id, settings).inspect_err(|_| link.kill(id))
 }
 
-/// 远端主机上在后台开着的会话：开好以后要不要启动 shell、按哪个 `Attach` 连上（等的时候视图的
-/// 显示变了就换成新的）。
 /// 挂在终端所在窗口上的订阅；终端搬进别的窗口时换成那个窗口的（`TerminalView::attach_window`）。
 pub(super) struct WindowWatches {
     /// 窗口重新激活时恢复空闲停下的光标闪烁。
@@ -200,6 +209,8 @@ impl WindowWatches {
     }
 }
 
+/// 远端主机上在后台开着的会话：开好以后要不要启动 shell、按哪个 `Attach` 连上（等的时候视图的
+/// 显示变了就换成新的）。
 pub(super) struct Opening {
     start: bool,
     attach: Attach,
@@ -472,20 +483,7 @@ impl TerminalView {
             let rx = link.attach(id, None, AttachMode::Snapshot);
             (ScreenState::new_attaching(AttachMode::Snapshot, PROVISIONAL_SIZE, Instant::now()), rx)
         } else if visible {
-            match link.attach_now(id, None, AttachMode::Snapshot, ATTACH_TIMEOUT) {
-                Err(err) if backed_up(&err) => attach_later(&link, id),
-                attached => {
-                    let (screen, rx) = attached?;
-                    match live(&link, id, screen, &config.term_settings()) {
-                        Ok(screen) => (screen, rx),
-                        Err(err) => {
-                            // 不留着订阅：不然宿主一直当它有窗口在看，进不了后台会话。
-                            link.detach(id);
-                            return Err(err);
-                        }
-                    }
-                }
-            }
+            attach_live(&link, id, &config.term_settings())?
         } else {
             let rx = link.attach(id, None, AttachMode::MetaOnly);
             (ScreenState::new_attaching(AttachMode::MetaOnly, PROVISIONAL_SIZE, Instant::now()), rx)
@@ -878,12 +876,11 @@ impl TerminalView {
         }
         // 列不出会话时不知道别的终端的会话还在不在，不替它们决定，各自点重开时再看。
         if let Some(alive) = alive {
-            let generation = cx.try_global::<HostReconnected>().map_or(0, |reconnected| reconnected.generation) + 1;
-            cx.set_global(HostReconnected { generation, host: HostId::Local, alive: Rc::new(alive) });
+            announce_reconnected(HostId::Local, alive, cx);
         }
     }
 
-    /// 远端主机上的「在原目录重开」：没连着时马上重连，连上后会话还在的经 `remote_reconnected` 接回；
+    /// 远端主机上的「在原目录重开」：没连着时马上重连，连上后会话还在的经 `announce_reconnected` 接回；
     /// 连着、会话却不在了时在原来的目录开一个新的。
     fn reopen_remote(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.host_link.connected() {

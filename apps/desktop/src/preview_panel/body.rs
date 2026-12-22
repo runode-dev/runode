@@ -15,11 +15,14 @@ use gpui::{
     SharedString, StyledText, Window, canvas, div, fill, img, point, prelude::*, px, size, uniform_list,
 };
 use runode_git as git;
+use runode_preview::Span;
 use runode_types::color::Rgb;
 
 use super::{
-    BODY_PADDING, Loaded, MAX_COLUMNS, Note, Preview, PreviewPanel, ROW_EXTRA_HEIGHT, marks::Mark, right_fade,
-    wrap::segment,
+    BODY_PADDING, Loaded, MAX_COLUMNS, Note, Preview, PreviewPanel, ROW_EXTRA_HEIGHT,
+    marks::Mark,
+    right_fade,
+    wrap::{pieces, segment},
 };
 use crate::ui::a11y::{Press as _, StaticText};
 
@@ -35,14 +38,19 @@ const CHECKER_LIGHT: Rgb = Rgb(0xFF, 0xFF, 0xFF);
 const CHECKER_DARK: Rgb = Rgb(0xE4, 0xE4, 0xE4);
 const CHECKER_CELL: f32 = 8.;
 
-/// 一行显示出来的文字：制表符展开，太长的截断后带省略号。换行按它折。
-pub(crate) fn shown_text(line: &str) -> String {
-    let shown = runode_preview::display_line(line, &[], MAX_COLUMNS);
+/// 一行显示出来的文字和跟着换算过的高亮 `spans`：制表符展开，太长的截断后带省略号。
+pub(super) fn shown_line(line: &str, spans: &[Span]) -> (String, Vec<Span>) {
+    let shown = runode_preview::display_line(line, spans, MAX_COLUMNS);
     let mut text = shown.text;
     if shown.cut {
         text.push('…');
     }
-    text
+    (text, shown.spans)
+}
+
+/// 一行显示出来的文字。换行按它折，选区的偏移按它算。
+pub(crate) fn shown_text(line: &str) -> String {
+    shown_line(line, &[]).0
 }
 
 /// 语法高亮的一段按主题上色：前景色，或者调色板里的 ANSI 16 色。
@@ -297,18 +305,8 @@ impl PreviewPanel {
         let dim = theme.foreground.opacity(0.4);
         let last = lines.len();
         let row_height = font_size + ROW_EXTRA_HEIGHT;
-        // 换行时一项是折出来的一段：列表里的第几项、哪一行、这一行的哪一段、是不是第一段。
         let wrapped = self.wrap.then(|| wrap.current()).flatten();
-        let items: Vec<(usize, usize, Option<Range<usize>>, bool)> = match &wrapped {
-            Some(wrapped) => range
-                .filter_map(|row| {
-                    let (ix, piece) = wrapped.rows.get(row)?;
-                    Some((row, *ix, Some(piece.clone()), wrapped.starts_item(row)))
-                })
-                .collect(),
-            None => range.map(|ix| (ix, ix, None, true)).collect(),
-        };
-        items
+        pieces(wrapped.as_deref(), range)
             .into_iter()
             .map(|(item, ix, piece, first)| {
                 let row = div().flex_none().h(px(row_height)).w_full().flex().items_center().whitespace_nowrap();
@@ -343,13 +341,9 @@ impl PreviewPanel {
                         div().w_full().h(px(height)).bg(hsla(color))
                     }));
                 let spans = highlights.as_ref().and_then(|all| all.get(ix)).map_or(&[][..], Vec::as_slice);
-                let shown = runode_preview::display_line(line, spans, MAX_COLUMNS);
+                let (content, spans) = shown_line(line, spans);
                 let runs: Vec<_> =
-                    shown.spans.iter().map(|span| (span.range.clone(), highlight_style(span.style, &theme))).collect();
-                let mut content = shown.text;
-                if shown.cut {
-                    content.push('…');
-                }
+                    spans.iter().map(|span| (span.range.clone(), highlight_style(span.style, &theme))).collect();
                 let (content, runs) = match &piece {
                     Some(piece) => segment(&content, &runs, piece),
                     None => (content, runs),

@@ -3,7 +3,6 @@
 //! 填 secret 的值）拼成命令行交给终端去跑。这里不碰界面。
 
 use std::{
-    fs,
     io::Read,
     path::Path,
     time::{Duration, Instant},
@@ -342,20 +341,8 @@ fn argv<const N: usize>(args: [&str; N]) -> Vec<String> {
 /// 本地工作流文件 `path` 的内容，最多读 `MAX_WORKFLOW_BYTES`。不是普通文件或读不了时为空：仓库是别人的，
 /// 指向 `/dev/zero` 的符号链接、管道都能让这里读不完或卡住。
 fn read_workflow(path: &Path) -> Option<String> {
-    // 打开时不跟随符号链接、不等管道的写端（Windows 上打开链接本身，`FILE_FLAG_OPEN_REPARSE_POINT`），
-    // 再看打开的是不是普通文件，中间换掉也骗不过。
-    let mut options = fs::OpenOptions::new();
-    options.read(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut options, libc::O_NOFOLLOW | libc::O_NONBLOCK);
-    #[cfg(windows)]
-    std::os::windows::fs::OpenOptionsExt::custom_flags(&mut options, 0x0020_0000);
-    let file = options.open(path).ok()?;
-    if !file.metadata().ok()?.is_file() {
-        return None;
-    }
     let mut bytes = Vec::new();
-    file.take(MAX_WORKFLOW_BYTES).read_to_end(&mut bytes).ok()?;
+    runode_git::open_regular_nofollow(path).ok()?.take(MAX_WORKFLOW_BYTES).read_to_end(&mut bytes).ok()?;
     Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
@@ -491,6 +478,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn reads_only_regular_workflow_files() {
+        use std::fs;
         let dir = std::env::temp_dir().join(format!("runode-gh-workflow-{}", std::process::id()));
         fs::remove_dir_all(&dir).ok();
         fs::create_dir_all(&dir).unwrap();

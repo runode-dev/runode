@@ -54,7 +54,7 @@ impl SettingsView {
         let title = remote_hosts::display_name(&id, cx);
         // 起了显示名的主机，名字下面另写连接目标。
         let destination = remote_hosts::has_display_name(&id, cx).then(|| name.clone());
-        let status = host.status();
+        let status = host.conn.status();
         let ConnectionButtons { remote_desktop, connect, disconnect } = connection_buttons(&id, &status, &title, cx);
         let bound = matches!(&status, Status::Connected(connected) if connected.session_bound);
         let job = remote_hosts::service_job(&name, cx);

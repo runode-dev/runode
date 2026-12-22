@@ -32,24 +32,23 @@ use crate::ui::{
     tooltip::tooltip,
 };
 use gpui::{
-    AnyElement, App, Axis, Context, DispatchPhase, HighlightStyle, Image, ListHorizontalSizingBehavior, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, PromptButton, PromptLevel, Role, ScrollStrategy,
-    SharedString, StyledText, Toggled, Window, canvas, combine_highlights, div, point, prelude::*, px, svg,
-    uniform_list,
+    AnyElement, App, Axis, Context, HighlightStyle, Image, ListHorizontalSizingBehavior, MouseButton, MouseDownEvent,
+    MouseMoveEvent, Pixels, Point, PromptButton, PromptLevel, Role, ScrollStrategy, SharedString, StyledText, Toggled,
+    Window, combine_highlights, div, point, prelude::*, px, svg, uniform_list,
 };
 use runode_git::{self as git, DiffRow, DiffSide, DiffView, FileStatus, HunkAction, LineKind, hunk_actionable};
 use runode_preview::Span;
 
 use super::{
-    ARROW_UP_ICON, BODY_PADDING, Loaded, MAX_COLUMNS, Note, PreviewEvent, PreviewPanel, ROW_EXTRA_HEIGHT,
-    body::{TEXT_RIGHT_PADDING, WRAP_SLACK, highlight_style, shown_text},
+    ARROW_UP_ICON, BODY_PADDING, Loaded, Note, PreviewEvent, PreviewPanel, ROW_EXTRA_HEIGHT,
+    body::{TEXT_RIGHT_PADDING, WRAP_SLACK, highlight_style, shown_line, shown_text},
     file_stamp, gpui_format,
     markdown::{
-        select::{MdPos, ordered, pressed, selected_range},
-        text::{MdText, Texts, hit},
+        select::{MdPos, ordered, pressed, selected_range, selected_source},
+        text::{MdText, Texts, follow_drag, hit},
     },
     picture, right_fade, shown_width,
-    wrap::{WrapCache, Wrapped, segment},
+    wrap::{WrapCache, Wrapped, pieces, segment},
 };
 
 /// 顶上那一条的高度。
@@ -154,16 +153,8 @@ impl DiffContent {
     /// 选区 `selection` 的原文，一行一行，不带行号、正负号和块头；没选中时为空。
     pub(super) fn selected_text(&self, selection: Option<(MdPos, MdPos)>) -> Option<String> {
         let (start, end) = ordered(selection.filter(|(anchor, head)| anchor != head)?);
-        let lines: Vec<_> = (start.row..=end.row)
-            .filter_map(|ix| {
-                let line = self.selectable(ix)?;
-                let source = |shown| runode_preview::source_offset(line, shown, MAX_COLUMNS);
-                let from = if ix == start.row { source(start.offset) } else { 0 };
-                let to = if ix == end.row { source(end.offset) } else { line.len() };
-                Some(&line[from..to])
-            })
-            .collect();
-        Some(lines.join("\n")).filter(|text| !text.is_empty())
+        let lines = (start.row..=end.row).filter_map(|ix| Some(((ix, 0), self.selectable(ix)?)));
+        selected_source(lines, start, end)
     }
 
     /// 整篇的选区；没有能选的行时为空。
@@ -305,7 +296,7 @@ impl PreviewPanel {
         let Some(target) = tabs.tabs.get(ix).and_then(|preview| preview.diff.clone()) else {
             return;
         };
-        let repo = tabs.git.as_ref().and_then(|git| git.iter().find(|repo| repo.root == target.root));
+        let repo = tabs.git.as_ref().and_then(|git| git.by_root(&target.root));
         let repo = repo.map(|repo| tabs.project.repo(repo.repo()));
         let remote = tabs.project.is_remote();
         let Some(preview) = self.tabs_mut().tabs.get_mut(ix) else {
@@ -376,9 +367,7 @@ impl PreviewPanel {
                     if let (Some(Loaded::Diff(old)), Some(view)) = (&preview.content, &view)
                         && *old.view == *view
                     {
-                        return old
-                            .unhighlighted()
-                            .then(|| (old.view.clone(), Arc::new(old.view.new_lines.clone()), old.removed.clone()));
+                        return old.unhighlighted().then(|| (old.view.clone(), old.removed.clone()));
                     }
                     preview.release_image(cx);
                     let first = !matches!(preview.content, Some(Loaded::Diff(_)));
@@ -405,11 +394,7 @@ impl PreviewPanel {
                         }
                     };
                     let texts = match &content {
-                        Loaded::Diff(content) => Some((
-                            content.view.clone(),
-                            Arc::new(content.view.new_lines.clone()),
-                            content.removed.clone(),
-                        )),
+                        Loaded::Diff(content) => Some((content.view.clone(), content.removed.clone())),
                         _ => None,
                     };
                     preview.selection = None;
@@ -421,14 +406,14 @@ impl PreviewPanel {
                 })
                 .ok()
                 .flatten();
-            let Some((view, new_lines, removed)) = texts else {
+            let Some((view, removed)) = texts else {
                 return;
             };
             let (new_spans, removed_spans, words) = cx
                 .background_spawn({
                     let cancel = cancel.clone();
                     async move {
-                        let new = runode_preview::highlight(&path, &new_lines, &cancel);
+                        let new = runode_preview::highlight(&path, &view.new_lines, &cancel);
                         let removed = runode_preview::highlight(&path, &removed, &cancel);
                         (new, removed, word_changes(&view, &cancel))
                     }
@@ -544,32 +529,13 @@ impl PreviewPanel {
             .child(div().flex_1())
             .child(previous)
             .child(next);
-        // 拖选时鼠标出了正文也接着跟。分屏时只有当前块跟：拖选改的是当前标签的。
+        // 分屏时只有当前块跟着鼠标拖选：改的是当前标签的选区。
         let current = self.tabs().is_some_and(|tabs| tabs.active == tab);
-        let weak = cx.weak_entity();
-        let events = canvas(
-            |_, _, _| {},
-            move |_, _, window, _| {
-                let view = weak.clone();
-                window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
-                    if phase == DispatchPhase::Bubble {
-                        view.update(cx, |this, cx| this.drag_diff(event, cx)).ok();
-                    }
-                });
-                window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
-                    if phase == DispatchPhase::Bubble && event.button == MouseButton::Left {
-                        weak.update(cx, |this, _| {
-                            if let Some(preview) = this.preview_mut() {
-                                preview.diff_selection.selecting = false;
-                            }
-                        })
-                        .ok();
-                    }
-                });
-            },
-        )
-        .absolute()
-        .size_full();
+        let events = follow_drag(cx.weak_entity(), Self::drag_diff, |this, _, _| {
+            if let Some(preview) = this.preview_mut() {
+                preview.diff_selection.selecting = false;
+            }
+        });
         div()
             .flex_1()
             .min_h_0()
@@ -752,7 +718,7 @@ impl PreviewPanel {
             return false;
         }
         let git = self.tabs().and_then(|tabs| tabs.git.as_ref());
-        let repo = git.and_then(|git| git.iter().find(|repo| repo.root == target.root));
+        let repo = git.and_then(|git| git.by_root(&target.root));
         let conflicted = repo.is_some_and(|repo| {
             repo.unstaged.iter().any(|file| file.path == target.rel && file.status == FileStatus::Conflicted)
         });
@@ -784,18 +750,8 @@ impl PreviewPanel {
         let selected_bg = hsla(bg.mix(RENAMED, 0.30));
         let worktree = target.side == DiffSide::Worktree;
         let full = preview.path.clone();
-        // 换行时一项是折出来的一段：列表里的第几项、diff 的哪一行、这一行的哪一段、是不是第一段。
         let wrapped = self.wrap.then(|| content.wrap.current()).flatten();
-        let items: Vec<(usize, usize, Option<Range<usize>>, bool)> = match &wrapped {
-            Some(wrapped) => range
-                .filter_map(|item| {
-                    let (ix, piece) = wrapped.rows.get(item)?;
-                    Some((item, *ix, Some(piece.clone()), wrapped.starts_item(item)))
-                })
-                .collect(),
-            None => range.map(|ix| (ix, ix, None, true)).collect(),
-        };
-        items
+        pieces(wrapped.as_deref(), range)
             .into_iter()
             .filter_map(|(item, ix, piece, first)| view.rows.get(ix).map(|row| (item, ix, *row, piece, first)))
             .map(|(item, ix, row, piece, first)| {
@@ -822,26 +778,22 @@ impl PreviewPanel {
                         .and_then(|spans| spans.get(usize::try_from(new).ok()?.checked_sub(1)?)),
                     _ => None,
                 };
-                let shown = runode_preview::display_line(source, spans.map_or(&[][..], Vec::as_slice), MAX_COLUMNS);
-                let mut text = shown.text;
-                if shown.cut {
-                    text.push('…');
-                }
+                let (text, spans) = shown_line(source, spans.map_or(&[], Vec::as_slice));
                 let selected = selection.and_then(|(start, end)| selected_range(start, end, (ix, 0), text.len()));
                 let mut runs: Vec<_> =
-                    shown.spans.iter().map(|span| (span.range.clone(), highlight_style(span.style, &theme))).collect();
+                    spans.iter().map(|span| (span.range.clone(), highlight_style(span.style, &theme))).collect();
                 let words = match row {
                     DiffRow::Hunk { hunk, line } => content.words.as_ref().and_then(|words| words.get(hunk)?.get(line)),
                     _ => None,
                 };
                 if let Some(words) = words.filter(|words| !words.is_empty()) {
-                    // 借 `display_line` 把范围换到展开制表符、截断以后的位置。
+                    // 借 `shown_line` 把范围换到展开制表符、截断以后的位置。
                     let style =
                         runode_preview::Style { color: runode_preview::Color::Foreground, bold: false, italic: false };
                     let words: Vec<_> = words.iter().map(|range| Span { range: range.clone(), style }).collect();
                     let color = bg.mix(if kind == LineKind::Added { ADDED } else { REMOVED }, 0.32);
                     let emphasis = HighlightStyle { background_color: Some(hsla(color)), ..HighlightStyle::default() };
-                    let words = runode_preview::display_line(source, &words, MAX_COLUMNS).spans;
+                    let (_, words) = shown_line(source, &words);
                     // 选中的那段不垫：文字自己的底色画在选区的上面，会把它盖住。
                     let words = words.into_iter().flat_map(|span| {
                         let Range { start, end } = span.range;
@@ -1092,6 +1044,7 @@ pub(crate) fn hunk_quote(path: &Path, hunk: &git::Hunk) -> String {
 mod tests {
     use super::*;
     use crate::preview_panel::tabs::PreviewTabs;
+    use gpui::MouseUpEvent;
     use runode_git::{FileDiff, Hunk, Line};
     use runode_types::color::Rgb;
     use std::path::Path;

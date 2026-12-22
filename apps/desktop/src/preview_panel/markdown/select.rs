@@ -4,7 +4,7 @@
 use std::ops::Range;
 
 use super::{Doc, Leaf, Nest, gap, marker_text};
-use crate::ui::input::word_range_at;
+use crate::{preview_panel::MAX_COLUMNS, ui::input::word_range_at};
 
 /// 一段能选的文字：第几行，和行里按先后递增的一个数。排版视图里是行里的第几段（表格的格子按先表头后各行、
 /// 从左到右数，别的只有一段）。
@@ -58,6 +58,25 @@ pub(crate) fn selected_range(start: MdPos, end: MdPos, key: TextKey, len: usize)
     let from = if key == start.key() { start.offset.min(len) } else { 0 };
     let to = if key == end.key() { end.offset.min(len) } else { len };
     (from < to).then_some(from..to)
+}
+
+/// 选区碰到的各行原文 `lines` 里选中的部分，一行一行；没选中时为空。`start`、`end` 的偏移按 `shown_text`
+/// 显示的样子算，换回原文里的偏移。
+pub(crate) fn selected_source<'a>(
+    lines: impl IntoIterator<Item = (TextKey, &'a str)>,
+    start: MdPos,
+    end: MdPos,
+) -> Option<String> {
+    let lines: Vec<_> = lines
+        .into_iter()
+        .map(|(key, line)| {
+            let source = |shown| runode_preview::source_offset(line, shown, MAX_COLUMNS);
+            let from = if key == start.key() { source(start.offset) } else { 0 };
+            let to = if key == end.key() { source(end.offset) } else { line.len() };
+            &line[from..to]
+        })
+        .collect();
+    Some(lines.join("\n")).filter(|text| !text.is_empty())
 }
 
 /// 整篇文档的选区：第一段文字的开头到最后一段的末尾；没有文字时为空。

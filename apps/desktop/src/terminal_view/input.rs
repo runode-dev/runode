@@ -465,7 +465,8 @@ fn double_click_interval() -> Duration {
     Duration::from_millis(500)
 }
 
-fn mouse_button(button: MouseButton) -> Option<input::MouseButton> {
+/// 按键在输入事件里的写法；别的键（侧键）没有，为空。
+pub(crate) fn mouse_button(button: MouseButton) -> Option<input::MouseButton> {
     match button {
         MouseButton::Left => Some(input::MouseButton::Left),
         MouseButton::Right => Some(input::MouseButton::Right),

@@ -1,11 +1,11 @@
 //! 经 SSH 连的远端主机：每台一条 `Link`，接到那台机器上的宿主（`runode --ssh-bridge`）。
 //! 本机那条（`host_client::link`）照旧，这里另管远端的。
 //!
-//! 每台主机一个 `remote-host` 线程（`supervise`）管连接：要用时连上；主连接（ControlMaster）没开着就先开，
-//! 要认证时经 askpass 问桌面（`askpass`）；远端没装这个构建就装上（`deploy`）；连上后 ssh 子进程的 stdin、
-//! stdout 和一对本地 socket 互搬，`Link` 接在这对 socket 的一头上。断了按退避阶梯（`RETRY_DELAYS`）重连，
-//! 阶梯走完还连不上（比如那台机器关了）就停下，这台电脑睡醒或网络变了时再试（`watch_network`）；认证没过、
-//! 主机密钥对不上这类要用户来办的不自己重试。停下的都等 `retry_now`。
+//! 每台主机一个 `remote-host` 线程（`supervise`）管连接（`Supervised`）：要用时连上；主连接（ControlMaster）没开着
+//! 就先开，要认证时经 askpass 问桌面（`askpass`）；远端没装这个构建就装上（`deploy`）；连上后 ssh 子进程的
+//! stdin、stdout 和一对本地 socket 互搬，`Link` 接在这对 socket 的一头上。断了按退避重连，走完了还连不上（比如
+//! 那台机器关了）就停下，这台电脑睡醒或网络变了时再试（`watch_network`）；认证没过、主机密钥对不上这类要用户来
+//! 办的不自己重试。停下的都等 `Supervised::retry_now`。
 //!
 //! 连接的状态（`Status`）变了、连上了、要问用户，都经 `events` 告诉界面。
 
@@ -22,9 +22,9 @@ use std::{
     net::Shutdown,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
-    sync::{Arc, Condvar, LazyLock, Mutex, PoisonError, atomic::Ordering},
+    sync::{Arc, LazyLock, Mutex, PoisonError, atomic::Ordering},
     thread,
-    time::{Duration, Instant},
+    time::Instant,
 };
 
 use runode_ssh::{
@@ -37,8 +37,8 @@ use runode_ssh::{
 use super::{
     Link, Timeouts, UnixStream, build,
     hosts::{
-        self, Connected, HEARTBEAT, HEARTBEAT_TIMEOUT, HostError, HostId, LIST_TIMEOUT, Phase, RETRY_DELAYS,
-        RemoteEvent, STABLE_AFTER, Status, emit,
+        self, Connected, HostError, HostId, LIST_TIMEOUT, Phase, RemoteEvent, STABLE_AFTER, Status, emit,
+        supervisor::Supervised,
     },
 };
 
@@ -69,16 +69,16 @@ pub fn forget(name: &str) {
     let Some(host) = HOSTS.lock().unwrap_or_else(PoisonError::into_inner).remove(name) else {
         return;
     };
-    host.state().forgotten = true;
+    host.conn.state().forgotten = true;
     host.disconnect();
     emit(RemoteEvent::Forgotten(HostId::Ssh(name.to_owned())));
 }
 
-/// 睡醒或网络变了：叫正在重连和重连放弃了的主机马上再试（`RemoteHost::nudge`）。
+/// 睡醒或网络变了：叫正在重连和重连放弃了的主机马上再试（`Supervised::nudge`）。
 pub(super) fn nudge_all() {
     let hosts: Vec<_> = HOSTS.lock().unwrap_or_else(PoisonError::into_inner).values().cloned().collect();
     for host in hosts {
-        host.nudge();
+        host.conn.nudge();
     }
 }
 
@@ -168,26 +168,12 @@ pub struct RemoteHost {
     pub name: String,
     pub dest: Destination,
     pub link: Link,
-    state: Mutex<State>,
-    changed: Condvar,
-    /// 连着时最近一次心跳来回花的时间。
-    latency: Mutex<Option<Duration>>,
+    pub conn: Supervised<SshState>,
 }
 
-struct State {
-    status: Status,
-    /// 要连着；`disconnect` 后为假，supervisor 等到再要连。
-    wanted: bool,
-    /// 不等退避，马上再试，可以问用户。
-    hurry: bool,
-    /// 睡醒或网络变了，不等退避马上再试，不问用户（`nudge`）。
-    nudged: bool,
-    /// 重连的退避走完了停在 `Status::Stopped`，网络变了可以再试。
-    gave_up: bool,
+pub struct SshState {
     /// 连着时、连的途中（认证、探平台、装 runode）正在跑的 ssh 子进程，断开（`disconnect`）时结束它。
     child: Option<u32>,
-    /// 被 `forget` 了，supervisor 不再等着要连，退出。
-    forgotten: bool,
     /// 远端命令的写法，认出是 Windows 以后记着，再连时不用先按 Unix 试。
     family: Family,
 }
@@ -202,50 +188,9 @@ impl RemoteHost {
     fn new(name: String, dest: Destination) -> Self {
         let link = Link::with_timeouts(build(), Timeouts::REMOTE);
         hosts::send_host_options(&link);
-        Self {
-            name,
-            dest,
-            link,
-            state: Mutex::new(State {
-                status: Status::Idle,
-                wanted: !hosts::holding_new_hosts(),
-                hurry: false,
-                nudged: false,
-                gave_up: false,
-                child: None,
-                forgotten: false,
-                family: Family::Unix,
-            }),
-            changed: Condvar::new(),
-            latency: Mutex::new(None),
-        }
-    }
-
-    fn state(&self) -> std::sync::MutexGuard<'_, State> {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    fn id(&self) -> HostId {
-        HostId::Ssh(self.name.clone())
-    }
-
-    pub fn status(&self) -> Status {
-        self.state().status.clone()
-    }
-
-    /// 连着时最近一次心跳经 ssh 到远端宿主来回花的时间；没连着、还没测过时为空。
-    pub fn latency(&self) -> Option<Duration> {
-        *self.latency.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    fn set_status(&self, status: Status) {
-        let mut state = self.state();
-        if state.status == status {
-            return;
-        }
-        state.status = status;
-        drop(state);
-        emit(RemoteEvent::Status(self.id()));
+        let state = SshState { child: None, family: Family::Unix };
+        let conn = Supervised::new(HostId::Ssh(name.clone()), name.clone(), state);
+        Self { name, dest, link, conn }
     }
 
     fn start(self: &Arc<Self>) {
@@ -256,51 +201,13 @@ impl RemoteHost {
         }
     }
 
-    /// 不等退避马上再连；停着的（要用户来办的）也再试一次，这次可以问用户。停着、没在连的当场改成在连，
-    /// 调用方紧接着读到的不是上回停下的状态。
-    pub fn retry_now(&self) {
-        let mut state = self.state();
-        state.wanted = true;
-        state.hurry = true;
-        let woken = !state.forgotten && matches!(state.status, Status::Stopped { .. } | Status::Idle);
-        self.wake(state, woken);
-    }
-
-    /// 睡醒或网络变了：正在等着重连的、重连放弃了的不等退避马上再试，退避从头算，这次不问用户。要用户来办的、
-    /// 断开了的不动。
-    fn nudge(&self) {
-        let mut state = self.state();
-        let stopped = matches!(state.status, Status::Stopped { .. });
-        if !state.wanted || state.forgotten || !matches!(state.status, Status::Waiting { .. }) && !state.gave_up {
-            return;
-        }
-        state.nudged = true;
-        self.wake(state, stopped);
-    }
-
-    /// 叫醒 supervisor；`show` 时当场把状态改成在连，调用方紧接着读到的不是上回停下的状态。
-    fn wake(&self, mut state: std::sync::MutexGuard<'_, State>, show: bool) {
-        if show {
-            state.status = Status::Connecting(Phase::Authenticating);
-        }
-        self.changed.notify_all();
-        drop(state);
-        if show {
-            emit(RemoteEvent::Status(self.id()));
-        }
-    }
-
-    /// 断开，让主连接退出，不再自己重连，直到 `retry_now`。远端的会话照常跑着。会阻塞。
+    /// 断开，让主连接退出，不再自己重连，直到 `Supervised::retry_now`。远端的会话照常跑着。会阻塞。
     pub fn disconnect(&self) {
-        let mut state = self.state();
-        state.wanted = false;
-        state.hurry = false;
-        state.nudged = false;
-        if let Some(pid) = state.child.take() {
-            crate::subprocess::kill(pid);
-        }
-        self.changed.notify_all();
-        drop(state);
+        self.conn.disconnect(|state| {
+            if let Some(pid) = state.child.take() {
+                crate::subprocess::kill(pid);
+            }
+        });
         // 主连接上开的别的通道也要断。
         self.close_master();
     }
@@ -318,13 +225,13 @@ impl RemoteHost {
 
     /// 远端命令按哪种系统写，没认出是 Windows 时按 Unix。
     pub fn family(&self) -> Family {
-        self.state().family
+        self.conn.state().extra.family
     }
 
     /// 在远端把宿主装成登录服务（`runode --ssh-service`）。连着时才办，会阻塞。
     pub fn install_service(&self) -> Result<bridge::Service, bridge::Failure> {
         let fail = |code: &str, message: String| bridge::Failure { code: code.into(), message };
-        if !matches!(self.status(), Status::Connected(_)) {
+        if !matches!(self.conn.status(), Status::Connected(_)) {
             return Err(fail("disconnected", format!("not connected to {}", self.name)));
         }
         let ssh = ssh();
@@ -340,7 +247,7 @@ impl RemoteHost {
     /// 删掉远端除了这个构建、`runode` 链接指着的和还在跑的以外的构建，交回删掉的个数和腾出的 KiB。连着时才办，
     /// 会阻塞。
     pub fn prune_builds(&self) -> Result<(usize, u64), String> {
-        if !matches!(self.status(), Status::Connected(_)) {
+        if !matches!(self.conn.status(), Status::Connected(_)) {
             return Err(format!("not connected to {}", self.name));
         }
         let ssh = ssh();
@@ -355,29 +262,10 @@ impl RemoteHost {
         Ok((pruned.len(), pruned.iter().map(|(_, kib)| kib).sum()))
     }
 
-    /// 管这台主机的连接：要用时连，断了按 `RETRY_DELAYS` 退避重连，走完了或要用户来办的停下等 `retry_now`。
+    /// 管这台主机的连接：要用时连，断了退避重连，走完了或要用户来办的停下。
     fn supervise(self: Arc<Self>) {
-        let mut attempt = 0u32;
-        loop {
-            if !self.state().wanted {
-                self.set_status(Status::Idle);
-            }
-            let interactive = {
-                let mut state = self.state();
-                while !state.wanted {
-                    if state.forgotten {
-                        return;
-                    }
-                    state = self.changed.wait(state).unwrap_or_else(PoisonError::into_inner);
-                }
-                let hurry = std::mem::take(&mut state.hurry);
-                let nudged = std::mem::take(&mut state.nudged);
-                let interactive = hurry || attempt == 0 && !nudged;
-                if nudged {
-                    attempt = 0;
-                }
-                interactive
-            };
+        let mut attempt = 0;
+        while let Some(interactive) = self.conn.wait_wanted(&mut attempt) {
             let started = Instant::now();
             let failure = match self.connect_once(interactive) {
                 Ok(running) => {
@@ -389,8 +277,7 @@ impl RemoteHost {
                 }
                 Err(failure) => Some(failure),
             };
-            if !self.state().wanted {
-                self.set_status(Status::Idle);
+            if !self.conn.state().wanted {
                 continue;
             }
             let (error, stop) = match failure {
@@ -404,52 +291,16 @@ impl RemoteHost {
             };
             if let Some(auth) = stop {
                 let error = if auth && !can_ask(&ssh()) { error.with_note(NO_ASKPASS) } else { error };
-                tracing::warn!("connecting to {} needs the user: {error:?}", self.name);
-                self.set_status(Status::Stopped { error, auth });
-                self.wait_for_retry();
-                attempt = 0;
-                continue;
+                self.conn.stop(&mut attempt, error, auth);
+            } else {
+                self.conn.back_off(&mut attempt, error);
             }
-            let Some(&delay) = RETRY_DELAYS.get(attempt as usize) else {
-                tracing::warn!("gave up reconnecting to {} after {attempt} attempts: {error:?}", self.name);
-                self.state().gave_up = true;
-                self.set_status(Status::Stopped { error, auth: false });
-                self.wait_for_retry();
-                self.state().gave_up = false;
-                attempt = 0;
-                continue;
-            };
-            attempt += 1;
-            tracing::info!("reconnecting to {} in {delay:?} (attempt {attempt}): {error:?}", self.name);
-            self.set_status(Status::Waiting { attempt, retry_at: Instant::now() + delay, error });
-            self.sleep(delay);
-        }
-    }
-
-    /// 等用户要再试（`retry_now`）、睡醒或网络变了（`nudge`），或断开（`disconnect`）。
-    fn wait_for_retry(&self) {
-        let mut state = self.state();
-        while state.wanted && !state.hurry && !state.nudged {
-            state = self.changed.wait(state).unwrap_or_else(PoisonError::into_inner);
-        }
-    }
-
-    /// 等 `delay`，被 `retry_now`、`nudge`、`disconnect` 叫醒时提前回来。
-    fn sleep(&self, delay: Duration) {
-        let deadline = Instant::now() + delay;
-        let mut state = self.state();
-        while state.wanted && !state.hurry && !state.nudged {
-            let now = Instant::now();
-            if now >= deadline {
-                return;
-            }
-            state = self.changed.wait_timeout(state, deadline - now).unwrap_or_else(PoisonError::into_inner).0;
         }
     }
 
     /// 连一次：开主连接、看远端装没装、需要时装上、起桥接，把 `Link` 接上去。
     fn connect_once(self: &Arc<Self>, interactive: bool) -> Result<Running, Failure> {
-        self.set_status(Status::Connecting(Phase::Authenticating));
+        self.conn.set_status(Status::Connecting(Phase::Authenticating));
         let ssh = ssh();
         let interactive = interactive && can_ask(&ssh);
         let log = self.log_file();
@@ -462,7 +313,7 @@ impl RemoteHost {
         // 按 Unix 没连上、改按 Windows 试时，Unix 那次的 ssh 日志和退出码：Windows 也不是时按它报错。
         let mut unix_failure: Option<(Vec<u8>, Option<i32>)> = None;
         loop {
-            self.set_status(Status::Connecting(if deployed { Phase::Starting } else { Phase::Probing }));
+            self.conn.set_status(Status::Connecting(if deployed { Phase::Starting } else { Phase::Probing }));
             let script = family.connect_command(&dir);
             let mut command = self.exec(&ssh, &script, interactive, false);
             let piped = spawn_piped(&mut command, &log)?;
@@ -483,21 +334,20 @@ impl RemoteHost {
             match start {
                 Ok(Start::Bridge(opening)) => {
                     tracing::info!("bridged to {}: {opening:?}", self.name);
-                    let mut state = self.state();
+                    let mut state = self.conn.state();
                     // 连的时候用户断开或忘掉了这台主机：不接上，不然它连上后照样报 `RemoteEvent::Connected`。
                     if !state.wanted {
-                        state.child = None;
+                        state.extra.child = None;
                         drop(state);
                         crate::subprocess::kill(pid);
                         let _ = child.wait();
                         return Err(self.cancelled());
                     }
-                    state.child = Some(pid);
-                    state.family = family;
+                    state.extra = SshState { child: Some(pid), family };
                     drop(state);
                     self.link.set_windows_paths(family == Family::Windows);
                     let running = Running::start(child, stdin, stdout, &self.link).map_err(|err| {
-                        self.state().child = None;
+                        self.conn.state().extra.child = None;
                         Failure::Retry(format!("cannot talk to the host on {}: {err}", self.name))
                     })?;
                     let mismatch = opening.build != build().0;
@@ -511,7 +361,7 @@ impl RemoteHost {
                     };
                     if let Err(err) = self.connected(connected) {
                         running.stop();
-                        self.state().child = None;
+                        self.conn.state().extra.child = None;
                         return Err(Failure::Retry(err));
                     }
                     return Ok(running);
@@ -579,42 +429,26 @@ impl RemoteHost {
         })?;
         let alive: HashSet<_> =
             sessions.into_iter().filter(|session| !session.exited).map(|session| session.id).collect();
-        self.set_status(Status::Connected(connected));
-        emit(RemoteEvent::Connected { host: self.id(), alive });
+        self.conn.set_status(Status::Connected(connected));
+        emit(RemoteEvent::Connected { host: self.conn.id.clone(), alive });
         Ok(())
     }
 
     /// 连着时一直等到断开：ssh 退出、桥接断了，或者心跳等不到回话。
     fn watch(&self, mut running: Running) {
-        loop {
-            match running.child.try_wait() {
-                Ok(Some(status)) => {
-                    tracing::info!("ssh to {} exited: {status}", self.name);
-                    break;
-                }
-                Ok(None) => {}
-                Err(err) => {
-                    tracing::warn!("cannot wait for ssh to {}: {err}", self.name);
-                    break;
-                }
+        self.conn.watch(&self.link, || match running.child.try_wait() {
+            Ok(Some(status)) => {
+                tracing::info!("ssh to {} exited: {status}", self.name);
+                true
             }
-            if !self.state().wanted || !self.link.connected() {
-                break;
+            Ok(None) => false,
+            Err(err) => {
+                tracing::warn!("cannot wait for ssh to {}: {err}", self.name);
+                true
             }
-            // 连上后马上测一次延迟，之后每隔 `HEARTBEAT` 一次。
-            if running.since_beat.elapsed() >= HEARTBEAT || self.latency().is_none() {
-                running.since_beat = Instant::now();
-                if !self.link.flush(HEARTBEAT_TIMEOUT) {
-                    tracing::warn!("{} did not answer the heartbeat", self.name);
-                    break;
-                }
-                *self.latency.lock().unwrap_or_else(PoisonError::into_inner) = Some(running.since_beat.elapsed());
-            }
-            thread::sleep(Duration::from_millis(250));
-        }
-        *self.latency.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        });
         running.stop();
-        self.state().child = None;
+        self.conn.state().extra.child = None;
     }
 
     /// 开主连接（ControlMaster）：已经开着就复用。`interactive` 时要认证可以问用户，否则不问，要认证就停下等用户。
@@ -652,21 +486,21 @@ impl RemoteHost {
     /// 记下连的途中起的 ssh 子进程 `pid`（自成一个进程组），`disconnect` 时结束它，认证、探平台、装 runode 卡住
     /// 时也断得开。已经不要连这台了时当场结束它、返回错误，调用方照样收掉它。
     fn track(&self, pid: u32) -> Result<(), Failure> {
-        let mut state = self.state();
+        let mut state = self.conn.state();
         if !state.wanted {
             drop(state);
             crate::subprocess::kill(pid);
             return Err(self.cancelled());
         }
-        state.child = Some(pid);
+        state.extra.child = Some(pid);
         Ok(())
     }
 
     /// 不再记着 `pid`。
     fn untrack(&self, pid: u32) {
-        let mut state = self.state();
-        if state.child == Some(pid) {
-            state.child = None;
+        let mut state = self.conn.state();
+        if state.extra.child == Some(pid) {
+            state.extra.child = None;
         }
     }
 
@@ -762,7 +596,6 @@ struct Running {
     child: Child,
     /// 本地这对 socket 里搬字节的那一头。
     theirs: UnixStream,
-    since_beat: Instant,
 }
 
 impl Running {
@@ -775,7 +608,7 @@ impl Running {
     ) -> io::Result<Self> {
         let started = Self::pump(stdin, stdout, link);
         match started {
-            Ok(theirs) => Ok(Self { child, theirs, since_beat: Instant::now() }),
+            Ok(theirs) => Ok(Self { child, theirs }),
             Err(err) => {
                 crate::subprocess::kill(child.id());
                 let _ = child.wait();
@@ -965,7 +798,7 @@ pub(crate) mod tests {
 
     #[cfg(unix)]
     impl FakeRemote {
-        /// 主机名 `name`，连接要等 `RemoteHost::retry_now` 或第一次自己连。
+        /// 主机名 `name`，连接要等 `Supervised::retry_now` 或第一次自己连。
         pub(crate) fn new(name: &str) -> Self {
             use std::os::unix::fs::PermissionsExt as _;
 
@@ -1030,31 +863,6 @@ pub(crate) mod tests {
         }
     }
 
-    /// 睡醒、网络变了只叫醒在等重连和重连放弃了的主机，要用户来办的、断开了的不动；放弃了的当场显示在连。
-    #[test]
-    fn nudge_wakes_only_hosts_waiting_to_reconnect() {
-        let nudged = |status: Status, gave_up: bool, wanted: bool| {
-            let host = super::RemoteHost::new("me@nudge".into(), runode_ssh::Destination::parse("me@nudge").unwrap());
-            {
-                let mut state = host.state();
-                state.status = status;
-                state.gave_up = gave_up;
-                state.wanted = wanted;
-            }
-            host.nudge();
-            let state = host.state();
-            (state.nudged, state.status.clone())
-        };
-        let timed_out = || super::HostError::Plain("timed out".into());
-        let waiting = Status::Waiting { attempt: 3, retry_at: Instant::now(), error: timed_out() };
-        assert!(nudged(waiting.clone(), false, true).0);
-        assert!(!nudged(waiting, false, false).0);
-        let stopped = || Status::Stopped { error: timed_out(), auth: false };
-        assert_eq!(nudged(stopped(), true, true), (true, Status::Connecting(super::Phase::Authenticating)));
-        assert_eq!(nudged(stopped(), false, true), (false, stopped()));
-        assert!(!nudged(Status::Idle, false, true).0);
-    }
-
     /// ssh 一时不收输入时，写进 socket 的照样马上写完，等 ssh 收了再按原样、按先后交给它。
     #[test]
     fn input_is_taken_while_ssh_is_not_reading() {
@@ -1092,14 +900,14 @@ pub(crate) mod tests {
         let session = fake.spawn();
 
         // 掐断 ssh：自己重连上，会话还在。
-        crate::subprocess::kill(fake.host.state().child.expect("ssh is running"));
+        crate::subprocess::kill(fake.host.conn.state().extra.child.expect("ssh is running"));
         let alive = next_connected(&name).expect("reconnected");
         assert!(alive.contains(&session), "{session} is gone after reconnecting: {alive:?}");
 
         // 断开再连：装过的不再装，直接进桥接，会话还在。
         fake.host.disconnect();
         wait_for(&fake.host, Duration::from_secs(10), |status| matches!(status, Status::Idle));
-        fake.host.retry_now();
+        fake.host.conn.retry_now();
         let alive = next_connected(&name).expect("connected again");
         assert!(alive.contains(&session));
         assert_eq!(modified(), first);
@@ -1133,7 +941,7 @@ pub(crate) mod tests {
         fake.host.disconnect();
         wait_for(&fake.host, Duration::from_secs(10), |status| matches!(status, Status::Idle));
         use_binary(&new);
-        fake.host.retry_now();
+        fake.host.conn.retry_now();
         let alive = next_connected(&name).expect("connected to the new build");
         let status = fake.connected();
         let Status::Connected(connected) = &status else { panic!("not connected to the new build: {status:?}") };
@@ -1186,7 +994,7 @@ pub(crate) mod tests {
     fn wait_for(host: &super::RemoteHost, timeout: Duration, done: impl Fn(&Status) -> bool) -> Status {
         let deadline = Instant::now() + timeout;
         loop {
-            let status = host.status();
+            let status = host.conn.status();
             if done(&status) || Instant::now() >= deadline {
                 return status;
             }
@@ -1212,21 +1020,21 @@ pub(crate) mod tests {
         host.link.list_sessions(Duration::from_secs(10)).expect("list sessions");
 
         assert!(next_connected(&name).is_some());
-        let pid = host.state().child.expect("ssh is running");
+        let pid = host.conn.state().extra.child.expect("ssh is running");
         crate::subprocess::kill(pid);
         // 没有主连接时自己重连要重新认证，不问用户，要口令的就停下来；这时像用户那样点重试。
         if ssh().control.is_none() {
             let status = wait_for(&host, Duration::from_secs(120), |status| match status {
-                Status::Connected(_) => host.state().child.is_some_and(|now| now != pid),
+                Status::Connected(_) => host.conn.state().extra.child.is_some_and(|now| now != pid),
                 Status::Stopped { auth, .. } => *auth,
                 _ => false,
             });
             if matches!(status, Status::Stopped { .. }) {
-                host.retry_now();
+                host.conn.retry_now();
             }
         }
         assert!(next_connected(&name).is_some(), "did not reconnect");
-        assert!(matches!(host.status(), Status::Connected(_)));
+        assert!(matches!(host.conn.status(), Status::Connected(_)));
 
         // 文件树、Git 面板经项目服务读远端，没有主连接时它自己认证。
         let project = crate::project_host::ProjectHost::of(&super::HostId::Ssh(name.clone()));

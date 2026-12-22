@@ -70,7 +70,7 @@ impl WindowView {
             let (id, dir, find_avatar) = (workspace.id, workspace.dir.clone(), !badge.avatar_looked);
             let host = ProjectHost::of(&workspace.host);
             let job = cx.background_spawn(async move {
-                let badge = host.repo_badge(&dir).ok()?;
+                let badge = host.repo_badge(&dir, find_avatar).ok()?;
                 let avatar = find_avatar.then(|| badge.origin.as_deref().and_then(avatar_for)).flatten();
                 Some((badge.branch, badge.common_git_dir, badge.main_worktree, badge.ahead, avatar))
             });

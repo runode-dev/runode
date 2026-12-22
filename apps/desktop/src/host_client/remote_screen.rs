@@ -284,7 +284,7 @@ pub fn open(
     let (input, output, transport): (Box<dyn Write + Send>, Box<dyn Read + Send>, Transport) = match host {
         HostId::Ssh(name) => {
             let host = ssh::find(name).ok_or_else(|| format!("no such host: {name}"))?;
-            if !matches!(host.status(), Status::Connected(_)) {
+            if !matches!(host.conn.status(), Status::Connected(_)) {
                 return Err(format!("not connected to {}", host.name));
             }
             let script = host.family().run_command(&deploy::install_dir(), runode_ssh::bootstrap::Entry::Screen);

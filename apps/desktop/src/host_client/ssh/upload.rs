@@ -48,11 +48,7 @@ pub fn upload(host: &RemoteHost, upload: Upload) -> Result<Vec<String>> {
         Upload::Files(paths) => {
             let mut uploaded = vec![String::new(); paths.len()];
             // 一个子目录里放不下两个同名的，同名的分几次传。
-            let mut left: Vec<usize> = (0..paths.len()).collect();
-            while !left.is_empty() {
-                let mut names = HashSet::new();
-                let (batch, rest): (Vec<usize>, Vec<usize>) =
-                    left.into_iter().partition(|&ix| names.insert(file_name(&paths[ix])));
+            for batch in batches(&paths) {
                 let mut tar = tar(batch.iter().map(|&ix| paths[ix].as_path()))?;
                 let mut stdout = tar.stdout.take().context("no tar output")?;
                 let dir = send(host, None, &mut stdout);
@@ -66,7 +62,6 @@ pub fn upload(host: &RemoteHost, upload: Upload) -> Result<Vec<String>> {
                 for ix in batch {
                     uploaded[ix] = format!("{dir}/{}", file_name(&paths[ix]));
                 }
-                left = rest;
             }
             Ok(uploaded)
         }
@@ -81,7 +76,22 @@ pub(crate) fn private_dir(dir: &Path) -> std::io::Result<()> {
     std::fs::create_dir(dir)
 }
 
-fn file_name(path: &Path) -> String {
+/// 把 `paths` 按名字分批：一批里没有同名的，按先后。交回各批里的下标。
+pub(crate) fn batches(paths: &[PathBuf]) -> Vec<Vec<usize>> {
+    let mut left: Vec<usize> = (0..paths.len()).collect();
+    let mut batches = Vec::new();
+    while !left.is_empty() {
+        let mut names = HashSet::new();
+        let (batch, rest): (Vec<usize>, Vec<usize>) =
+            left.into_iter().partition(|&ix| names.insert(file_name(&paths[ix])));
+        batches.push(batch);
+        left = rest;
+    }
+    batches
+}
+
+/// `path` 传过去叫什么：最后一级名字，没有时叫 `upload`。
+pub(crate) fn file_name(path: &Path) -> String {
     path.file_name().map_or_else(|| "upload".into(), |name| name.to_string_lossy().into_owned())
 }
 

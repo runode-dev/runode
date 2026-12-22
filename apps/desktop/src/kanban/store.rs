@@ -11,6 +11,7 @@
 
 use std::{
     collections::{HashMap, HashSet},
+    rc::Rc,
     time::Duration,
 };
 
@@ -42,12 +43,21 @@ pub(crate) struct TodoData {
     pub(crate) error: Option<String>,
 }
 
-impl Global for TodoData {}
+/// 全 app 的那一份看板数据，换新时整个换掉。
+#[derive(Default)]
+struct Shared(Rc<TodoData>);
+
+impl Global for Shared {}
 
 /// 全 app 的看板数据；还没问到时是空的。
 pub(crate) fn data(cx: &App) -> &TodoData {
     static EMPTY: std::sync::OnceLock<TodoData> = std::sync::OnceLock::new();
-    cx.try_global::<TodoData>().unwrap_or_else(|| EMPTY.get_or_init(TodoData::default))
+    cx.try_global::<Shared>().map_or_else(|| EMPTY.get_or_init(TodoData::default), |shared| &shared.0)
+}
+
+/// 全 app 的看板数据，不借着 `cx`：读它的同时还要改 `cx` 时用。
+pub(crate) fn shared(cx: &App) -> Rc<TodoData> {
+    cx.try_global::<Shared>().map(|shared| shared.0.clone()).unwrap_or_default()
 }
 
 /// 任务用到的会话。侧栏的后台会话一组不列它们，它们在看板上。
@@ -212,7 +222,7 @@ fn refresh_todos(cx: &mut App) -> Task<bool> {
             })
             .await;
         cx.update(|cx| {
-            let mut data = take(cx);
+            let mut data = data(cx).clone();
             let mut missed = false;
             let mut fresh = false;
             match answer {
@@ -226,8 +236,7 @@ fn refresh_todos(cx: &mut App) -> Task<bool> {
                     data.schedules = schedules;
                     data.error = None;
                 }
-                Ok(other) => data.error = Some(format!("unexpected answer from the host: {other:?}")),
-                Err(err) => data.error = Some(format!("{err:#}")),
+                answer => data.error = Some(why_not(answer)),
             }
             put(data, cx);
             if fresh {
@@ -279,6 +288,14 @@ pub(crate) fn ask(cx: &mut App, step: Step) -> Task<Result<HostMsg>> {
     cx.background_executor().spawn(async move { (host.ask)(step) })
 }
 
+/// 请求没办成的原因：出错了，或者宿主回的不是要的那种。
+pub(crate) fn why_not(answer: Result<HostMsg>) -> String {
+    match answer {
+        Ok(other) => format!("unexpected answer from the host: {other:?}"),
+        Err(err) => format!("{err:#}"),
+    }
+}
+
 /// 一条看板的请求：拿到请求编号造出消息。
 pub type Step = Box<dyn FnOnce(u32) -> ClientMsg + Send>;
 
@@ -294,16 +311,11 @@ pub(crate) fn send(cx: &mut App, steps: Vec<Step>) -> Task<Result<(), String>> {
     })
 }
 
-/// 拿一份现在的数据去改，改完用 `put` 放回去；原来的留着，`put` 拿它比。
-fn take(cx: &mut App) -> TodoData {
-    cx.default_global::<TodoData>().clone()
-}
-
-/// 放回改过的数据；和原来的不一样时重画看板、重排宽限期的定时器，再重算各列的数。
-fn put(data: TodoData, cx: &mut App) {
-    let old = std::mem::replace(cx.default_global::<TodoData>(), data);
-    let new = cx.global::<TodoData>();
-    if old != *new {
+/// 换上新的数据；和原来的不一样时重画看板、重排宽限期的定时器，再重算各列的数。
+fn put(new: TodoData, cx: &mut App) {
+    let old = std::mem::replace(&mut cx.default_global::<Shared>().0, Rc::new(new));
+    let new = data(cx);
+    if *old != *new {
         // 会话的状态一变数据就不同，只在任务本身变了时重翻记录，不然 agent 一动记录页就跳回第一页。
         notify_boards(old.todos != new.todos, cx);
         wait_for_grace(cx);

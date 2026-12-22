@@ -97,9 +97,7 @@ impl WindowView {
         }
         let host = crate::project_host::ProjectHost::of(&self.workspace().host);
         let git = self.workspace().project.git.as_ref();
-        let Some(repo) =
-            git.and_then(|git| git.iter().find(|repo| repo.root == root)).map(|repo| host.repo(repo.repo()))
-        else {
+        let Some(repo) = git.and_then(|git| git.by_root(root)).map(|repo| host.repo(repo.repo())) else {
             return;
         };
         let elsewhere: HashMap<String, PathBuf> = git

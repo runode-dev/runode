@@ -427,8 +427,8 @@ mod systemd {
 #[cfg(unix)]
 mod signals {
     use std::{
-        io,
-        os::fd::RawFd,
+        io::{self, Read as _},
+        os::fd::IntoRawFd as _,
         sync::atomic::{AtomicI32, Ordering},
     };
 
@@ -449,18 +449,8 @@ mod signals {
 
     /// 装上处理函数，另起一个线程等自管道，读到了就 `Host::shut_down`。
     pub(super) fn follow(host: &Host) -> io::Result<()> {
-        let mut fds: [RawFd; 2] = [-1; 2];
-        // SAFETY: `fds` 是两个元素的数组。
-        if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
-            return Err(io::Error::last_os_error());
-        }
-        let [read, write] = fds;
-        for fd in fds {
-            // SAFETY: 只改刚建的描述符的标志：不让 shell 带走，写端不阻塞。
-            unsafe {
-                libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC);
-            }
-        }
+        let (mut read, write) = io::pipe()?;
+        let write = write.into_raw_fd();
         // SAFETY: 只改刚建的写端的标志，让它不阻塞。
         unsafe { libc::fcntl(write, libc::F_SETFL, libc::fcntl(write, libc::F_GETFL) | libc::O_NONBLOCK) };
         PIPE.store(write, Ordering::Relaxed);
@@ -473,16 +463,8 @@ mod signals {
         install(libc::SIGHUP, on_hangup)?;
         let host = host.clone();
         std::thread::Builder::new().name("host-signals".into()).spawn(move || {
-            let mut byte = 0u8;
-            loop {
-                // SAFETY: 读一个字节进本地变量。
-                let n = unsafe { libc::read(read, (&raw mut byte).cast(), 1) };
-                if n == 1 {
-                    break;
-                }
-                if n == 0 || io::Error::last_os_error().raw_os_error() != Some(libc::EINTR) {
-                    return;
-                }
+            if read.read_exact(&mut [0]).is_err() {
+                return;
             }
             tracing::info!("host {} got a signal to stop; ending all sessions", std::process::id());
             host.shut_down();

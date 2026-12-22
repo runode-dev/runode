@@ -240,7 +240,7 @@ impl WindowView {
     /// 现在能不能生成：不能时是原因的翻译键（没有要提交的改动，或者仓库正忙）。
     fn commit_message_blocker(&self, root: &Path, cx: &App) -> Option<&'static str> {
         let project = &self.workspace().project;
-        let repo = project.git.as_ref().and_then(|git| git.iter().find(|repo| repo.root == root));
+        let repo = project.git.as_ref().and_then(|git| git.by_root(root));
         if repo.is_none_or(|repo| repo.is_clean()) {
             Some("git.ai_message.nothing")
         } else if self.git_panel.read(cx).is_busy(root) {

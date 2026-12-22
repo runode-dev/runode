@@ -147,8 +147,8 @@ pub(super) fn kind(path: &std::path::Path) -> Option<bool> {
     std::fs::metadata(path).ok().map(|meta| meta.is_dir())
 }
 
-/// `dir` 所在仓库的 `RepoSummary`；不在仓库里时不再问别的。
-pub(super) fn repo_badge(dir: &std::path::Path) -> super::RepoSummary {
+/// `dir` 所在仓库的 `RepoSummary`；不在仓库里时不再问别的，`with_origin` 为假时不问 `origin`。
+pub(super) fn repo_badge(dir: &std::path::Path, with_origin: bool) -> super::RepoSummary {
     let Some(branch) = runode_git::current_branch(dir) else {
         return super::RepoSummary::default();
     };
@@ -162,7 +162,7 @@ pub(super) fn repo_badge(dir: &std::path::Path) -> super::RepoSummary {
     }
     super::RepoSummary {
         branch: Some(branch),
-        origin: runode_git::origin_url(dir),
+        origin: with_origin.then(|| runode_git::origin_url(dir)).flatten(),
         common_git_dir,
         main_worktree,
         ahead: runode_git::ahead_of_upstream(dir),
@@ -234,7 +234,7 @@ fn handle(call: Call, content: Vec<u8>, caches: &Shared, stop: &AtomicBool) -> (
         }
         Call::Stamp { path } => (Reply::Stamp(runode_files::stamp(&path)), Vec::new()),
         Call::Ports => (Reply::Ports(crate::system_probe::listening_ports()), Vec::new()),
-        Call::RepoBadge { dir } => (Reply::RepoBadge(repo_badge(&dir)), Vec::new()),
+        Call::RepoBadge { dir } => (Reply::RepoBadge(repo_badge(&dir, true)), Vec::new()),
         Call::Kinds { paths } => (Reply::Kinds(paths.iter().map(|path| kind(path)).collect()), Vec::new()),
         Call::Write { path } => match runode_paths::replace_file(&path, &content) {
             Ok(()) => (Reply::Stamp(runode_files::stamp(&path)), Vec::new()),

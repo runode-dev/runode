@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use gpui::{Action, Context, Pixels, Point, PromptButton, PromptLevel, Window};
+use gpui::{Action, Context, Pixels, Point, PromptLevel, Window};
 use runode_git::{self as git, RepoKind};
 
 use crate::ui::{
@@ -120,16 +120,9 @@ impl GitPanel {
             rust_i18n::t!("git.worktree.remove_force")
         } else {
             rust_i18n::t!("git.worktree.remove_confirm")
-        };
-        let answer = crate::prompt::show(
-            window,
-            PromptLevel::Warning,
-            &title,
-            Some(&detail),
-            &[PromptButton::new(&*confirm), PromptButton::cancel(rust_i18n::t!("git.cancel"))],
-            cx,
-        );
-        self.when_confirmed(answer, window, cx, move |this, window, cx| {
+        }
+        .into_owned();
+        self.confirm_git(PromptLevel::Warning, title, detail, confirm, window, cx, move |this, window, cx| {
             if this.is_busy(&main) || this.is_busy(&path) {
                 return;
             }

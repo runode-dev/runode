@@ -6,8 +6,9 @@
 use std::{cell::RefCell, ops::Range, rc::Rc};
 
 use gpui::{
-    AnyElement, App, Bounds, Element, ElementId, GlobalElementId, Hsla, InspectorElementId, IntoElement, LayoutId,
-    Pixels, StyledText, TextAlign, TextLayout, Window, WrappedLineLayout, fill, point, px, quad, size,
+    AnyElement, App, Bounds, Context, DispatchPhase, Element, ElementId, GlobalElementId, Hsla, InspectorElementId,
+    IntoElement, LayoutId, MouseButton, MouseMoveEvent, MouseUpEvent, Pixels, Styled as _, StyledText, TextAlign,
+    TextLayout, WeakEntity, Window, WrappedLineLayout, canvas, fill, point, px, quad, size,
 };
 
 use super::select::{MdPos, TextKey};
@@ -244,6 +245,32 @@ fn unshift(placed: &Placed, position: gpui::Point<Pixels>) -> gpui::Point<Pixels
         }
     }
     point(position.x - last, position.y)
+}
+
+/// 盖在能拖选的正文上的一层：鼠标移动时调 `moved`，松开左键时调 `released`，鼠标出了正文也照样调，拖选才跟得上。
+pub(crate) fn follow_drag<V: 'static>(
+    view: WeakEntity<V>,
+    moved: fn(&mut V, &MouseMoveEvent, &mut Context<V>),
+    released: fn(&mut V, &MouseUpEvent, &mut Context<V>),
+) -> impl IntoElement {
+    canvas(
+        |_, _, _| {},
+        move |_, _, window, _| {
+            let moving = view.clone();
+            window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+                if phase == DispatchPhase::Bubble {
+                    moving.update(cx, |this, cx| moved(this, event, cx)).ok();
+                }
+            });
+            window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
+                if phase == DispatchPhase::Bubble && event.button == MouseButton::Left {
+                    view.update(cx, |this, cx| released(this, event, cx)).ok();
+                }
+            });
+        },
+    )
+    .absolute()
+    .size_full()
 }
 
 /// 鼠标在 `position` 时落在哪段文字的哪个位置：正好在某段文字上就是那里；和几段文字同一高度时取

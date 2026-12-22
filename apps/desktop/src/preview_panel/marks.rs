@@ -196,22 +196,9 @@ mod tests {
 
     #[test]
     fn combines_staged_and_unstaged_marks() {
-        let mut staged = diff(vec![line(C, Some(1), Some(1)), line(A, None, Some(2)), line(C, Some(2), Some(3))]);
-        staged.path = "a.rs".into();
+        let staged = diff(vec![line(C, Some(1), Some(1)), line(A, None, Some(2)), line(C, Some(2), Some(3))]);
         let unstaged = diff(vec![line(A, None, Some(1)), line(C, Some(1), Some(2)), line(C, Some(2), Some(3))]);
-        let snapshot = git::Snapshot {
-            root: "/repo".into(),
-            git_dir: "/repo/.git".into(),
-            prefix: PathBuf::new(),
-            kind: git::RepoKind::Main,
-            staged: vec![staged],
-            unstaged: vec![unstaged],
-            statuses: HashMap::new(),
-            ignored: HashSet::new(),
-            head_stats: Default::default(),
-            info: Default::default(),
-        };
-        let marks = line_marks(&snapshot, Path::new("a.rs"));
+        let marks = line_marks(&snapshot(staged, unstaged), Path::new("a.rs"));
         // 工作区新加的第 1 行，以及暂存区里加的第 2 行，在工作区里是第 3 行。
         assert_eq!(marks.get(&1), Some(&Mark::Added));
         assert_eq!(marks.get(&3), Some(&Mark::Added));

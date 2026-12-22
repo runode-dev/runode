@@ -69,14 +69,19 @@ impl Repos {
         self.local().chain(&self.worktrees)
     }
 
-    /// 主仓库目录里的仓库：主仓库和子仓库。
-    fn local(&self) -> impl Iterator<Item = &Snapshot> {
+    /// 主仓库目录里的仓库：主仓库在前，然后是各个子仓库；其他工作树不算。
+    pub fn local(&self) -> impl Iterator<Item = &Snapshot> {
         std::iter::once(&self.main).chain(&self.subs)
     }
 
     /// 按 `iter` 的顺序数的第 `ix` 个仓库，0 是主仓库。
     pub fn get(&self, ix: usize) -> Option<&Snapshot> {
         self.iter().nth(ix)
+    }
+
+    /// 根目录是 `root` 的仓库，含其他工作树。
+    pub fn by_root(&self, root: &Path) -> Option<&Snapshot> {
+        self.iter().find(|repo| repo.root == root)
     }
 
     /// 一共几个仓库，含主仓库和其他工作树。
