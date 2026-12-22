@@ -4,6 +4,7 @@ import android.content.Context
 import android.view.inputmethod.EditorInfo
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -268,7 +269,8 @@ class PageTests {
     @Test fun aTitleSqueezedByButtonsShrinks() {
         val name = "Studio MacBook"
         compose.setContent {
-            Box(Modifier.width(360.dp)) {
+            // 宽度固定 360dp，不随屏幕变窄。
+            Box(Modifier.requiredWidth(360.dp)) {
                 TopBar(onBack = {}, actions = { repeat(3) { CircleIconButton(AppIcons.back, "", onClick = {}) } }) { LeadingTitle(name) }
             }
         }
