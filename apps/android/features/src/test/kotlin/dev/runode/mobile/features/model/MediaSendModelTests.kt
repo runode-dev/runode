@@ -4,6 +4,8 @@ import dev.runode.mobile.connection.LinkFailure
 import dev.runode.mobile.connection.LinkState
 import dev.runode.mobile.connection.MachineRecord
 import dev.runode.mobile.connection.MediaFailure
+import dev.runode.mobile.connection.MediaProgress
+import dev.runode.mobile.connection.MediaUploader
 import dev.runode.mobile.features.R
 import dev.runode.mobile.protocol.ClientMsg
 import dev.runode.mobile.protocol.maxMediaBytes
@@ -56,10 +58,9 @@ class MediaSendModelTests {
         fun connection(): MediaUploader {
             opened += 1
             return object : MediaUploader {
-                override suspend fun send(data: ByteArray, progress: (sent: Long, total: Long) -> Unit): String = receive(data, progress)
+                override suspend fun send(data: ByteArray, progress: MediaProgress?): String = receive(data, progress)
 
-                override suspend fun send(file: File, progress: (sent: Long, total: Long) -> Unit): String =
-                    receive(file.readBytes(), progress)
+                override suspend fun send(file: File, progress: MediaProgress?): String = receive(file.readBytes(), progress)
 
                 override fun close() {
                     closed += 1
@@ -67,7 +68,7 @@ class MediaSendModelTests {
             }
         }
 
-        private suspend fun receive(data: ByteArray, progress: (sent: Long, total: Long) -> Unit): String {
+        private suspend fun receive(data: ByteArray, progress: MediaProgress?): String {
             gate?.await()
             failNext?.let {
                 failNext = null
@@ -75,7 +76,7 @@ class MediaSendModelTests {
             }
             // 进度只看比例：按两块报，先报一半、再报完。
             for (sent in 1L..2L) {
-                progress(sent, 2L)
+                progress?.invoke(sent, 2L)
                 model?.let { phases += it.phase }
             }
             received += data

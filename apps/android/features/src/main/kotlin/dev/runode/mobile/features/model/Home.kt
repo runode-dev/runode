@@ -2,6 +2,7 @@ package dev.runode.mobile.features.model
 
 import dev.runode.mobile.connection.LinkState
 import dev.runode.mobile.connection.MachineRecord
+import dev.runode.mobile.connection.UUIDSerializer
 import dev.runode.mobile.features.R
 import dev.runode.mobile.protocol.Agent
 import dev.runode.mobile.protocol.SessionId
@@ -16,7 +17,7 @@ import kotlinx.serialization.Serializable
  */
 @Serializable
 data class RecentTerminal(
-    @Serializable(with = UuidSerializer::class) val machine: UUID,
+    @Serializable(with = UUIDSerializer::class) val machine: UUID,
     val session: SessionId,
     /** 会话的标题；会话没报标题时为空，显示成默认的「终端」。 */
     val title: String?,

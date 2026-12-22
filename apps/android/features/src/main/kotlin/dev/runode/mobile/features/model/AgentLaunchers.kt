@@ -37,6 +37,4 @@ data class AgentLauncher(val label: String, val programs: List<String>, val kind
 }
 
 /** 电脑上装着的一家 agent：新开终端后在 shell 里打 [command] 起它。 */
-data class InstalledAgent(val label: String, val kind: AgentKind, val command: String) {
-    val id: String get() = label
-}
+data class InstalledAgent(val label: String, val kind: AgentKind, val command: String)

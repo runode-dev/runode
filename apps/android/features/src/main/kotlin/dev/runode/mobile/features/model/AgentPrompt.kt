@@ -24,8 +24,6 @@ data class AgentPrompt(
         /** 带着光标记号（[OptionLine.markers]）的那一项，回车选的就是它。 */
         val selected: Boolean,
     ) {
-        val id: Int get() = number
-
         /**
          * 多选题里的选项原文以复选框开头：`[ ]` 是没勾，[checkMarks] 里的字放在方括号里是勾上了。不以复选框开头的为 null。
          */

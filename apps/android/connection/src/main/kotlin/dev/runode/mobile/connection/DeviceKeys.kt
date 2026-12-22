@@ -167,7 +167,7 @@ class AndroidKeyStoreDeviceKeys(
             .setDigests(KeyProperties.DIGEST_SHA256)
             .setIsStrongBoxBacked(strongBox)
             .build()
-        try {
+        keystore {
             val generator = KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, PROVIDER)
             try {
                 generator.initialize(spec(strongBox = true))
@@ -176,19 +176,12 @@ class AndroidKeyStoreDeviceKeys(
                 generator.initialize(spec(strongBox = false))
                 generator.generateKeyPair()
             }
-        } catch (error: Exception) {
-            throw LinkFailure.KeyStore(error.message ?: error.toString())
         }
         return key(machine) ?: throw LinkFailure.KeyStore("the generated key is missing")
     }
 
     override fun key(machine: UUID): DeviceKey? {
-        val alias = alias(machine)
-        val entry = try {
-            keyStore().getEntry(alias, null) as? KeyStore.PrivateKeyEntry
-        } catch (error: Exception) {
-            throw LinkFailure.KeyStore(error.message ?: error.toString())
-        } ?: return null
+        val entry = keystore { keyStore().getEntry(alias(machine), null) as? KeyStore.PrivateKeyEntry } ?: return null
         return KeystoreKey(entry)
     }
 
@@ -244,11 +237,7 @@ class AndroidKeyStoreDeviceKeys(
     private class KeystoreKey(private val entry: KeyStore.PrivateKeyEntry) : DeviceKey {
         override val publicKeyX963: ByteArray get() = (entry.certificate.publicKey as ECPublicKey).x963()
 
-        override fun sign(payload: ByteArray): ByteArray = try {
-            signP256(entry.privateKey, payload)
-        } catch (error: Exception) {
-            throw LinkFailure.KeyStore(error.message ?: error.toString())
-        }
+        override fun sign(payload: ByteArray): ByteArray = keystore { signP256(entry.privateKey, payload) }
     }
 
     private companion object {

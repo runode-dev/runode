@@ -11,21 +11,14 @@ import dev.runode.mobile.protocol.Frame
 import dev.runode.mobile.protocol.HostMsg
 import dev.runode.mobile.protocol.SessionId
 
-/**
- * 快速回复栏上的一个键：显示的字、键名（`send_keys` 的写法）、给读屏读的名字。功能键另带 [symbol]，
- * 界面按它画图标、不显示字。
- */
+/** 快速回复栏上的一个键：显示的字、键名（`send_keys` 的写法）、给读屏读的名字。 */
 data class QuickKey(
     val label: String,
     val key: String,
     val accessibilityLabel: UiText,
-    /** 图标的名字（`return`、`arrowtriangle.up.fill` 这类），界面换成自己的图标。 */
-    val symbol: String? = null,
     /** 选提问里一项的键：所答的提问。 */
     val answers: AgentPrompt.Asked? = null,
 ) {
-    val id: String get() = key
-
     companion object {
         /** 回答 agent 提问最常用的几个键：选项编号、是否、回车、Esc、上下移动选项。 */
         val standard: List<QuickKey> = listOf(
@@ -34,10 +27,10 @@ data class QuickKey(
             QuickKey("3", "3", UiText.Raw("3")),
             QuickKey("y", "y", UiText.Raw("y")),
             QuickKey("n", "n", UiText.Raw("n")),
-            QuickKey("⏎", "enter", UiText.res(R.string.key_return), "return"),
+            QuickKey("⏎", "enter", UiText.res(R.string.key_return)),
             QuickKey("esc", "esc", UiText.Raw("Esc")),
-            QuickKey("↑", "up", UiText.res(R.string.key_up), "arrowtriangle.up.fill"),
-            QuickKey("↓", "down", UiText.res(R.string.key_down), "arrowtriangle.down.fill"),
+            QuickKey("↑", "up", UiText.res(R.string.key_up)),
+            QuickKey("↓", "down", UiText.res(R.string.key_down)),
         )
 
         /** 终端页底部回答那一行的键：选项编号。终端本身能打字，别的键不放。 */

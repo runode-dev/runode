@@ -19,7 +19,7 @@ class IrohLibraryTests {
 
     @Test
     fun bindsAndClosesAnEndpoint() {
-        NativeIroh.context = InstrumentationRegistry.getInstrumentation().targetContext
+        NativeIroh.applicationContext = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext
         val endpoint = NativeIroh.bind(secret)
         assertTrue(endpoint > 0)
         NativeIroh.closeEndpoint(endpoint)

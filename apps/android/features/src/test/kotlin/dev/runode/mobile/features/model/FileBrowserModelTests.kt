@@ -2,6 +2,7 @@ package dev.runode.mobile.features.model
 
 import dev.runode.mobile.connection.FileContent
 import dev.runode.mobile.connection.FileListing
+import dev.runode.mobile.connection.FileService
 import dev.runode.mobile.connection.FilesFailure
 import dev.runode.mobile.connection.FilesProgress
 import dev.runode.mobile.features.R

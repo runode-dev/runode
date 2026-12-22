@@ -1,12 +1,8 @@
 package dev.runode.mobile.features.model
 
 import android.content.SharedPreferences
-import java.util.UUID
+import androidx.core.content.edit
 import kotlinx.serialization.KSerializer
-import kotlinx.serialization.descriptors.PrimitiveKind
-import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
-import kotlinx.serialization.encoding.Decoder
-import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.serializer
 
@@ -22,7 +18,7 @@ class SharedPreferencesDefaults(private val preferences: SharedPreferences) : De
     override fun string(key: String): String? = preferences.getString(key, null)
 
     override fun setString(key: String, value: String?) {
-        preferences.edit().apply { if (value == null) remove(key) else putString(key, value) }.apply()
+        preferences.edit { if (value == null) remove(key) else putString(key, value) }
     }
 }
 
@@ -61,13 +57,4 @@ class DefaultsStore<Value>(
         inline operator fun <reified Value> invoke(key: String, defaults: Defaults = MemoryDefaults()) =
             DefaultsStore(key, serializer<Value>(), defaults)
     }
-}
-
-/** UUID 存成小写的带横线写法。 */
-internal object UuidSerializer : KSerializer<UUID> {
-    override val descriptor = PrimitiveSerialDescriptor("dev.runode.mobile.features.UUID", PrimitiveKind.STRING)
-
-    override fun serialize(encoder: Encoder, value: UUID) = encoder.encodeString(value.toString())
-
-    override fun deserialize(decoder: Decoder): UUID = UUID.fromString(decoder.decodeString())
 }

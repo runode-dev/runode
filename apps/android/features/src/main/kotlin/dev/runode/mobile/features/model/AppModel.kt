@@ -26,6 +26,7 @@ import java.util.UUID
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -113,6 +114,9 @@ class AppDependencies(
 
     /** Application 的 Context，语音输入用它录麦克风、查麦克风权限；为空时语音输入报没有能用的麦克风（测试、演示模式）。 */
     var appContext: Context? = null
+
+    /** 删私钥、处理图片这些阻塞的活在哪里跑；测试换成测试的调度器。 */
+    var work: CoroutineDispatcher = Dispatchers.IO
 }
 
 /**
@@ -150,7 +154,7 @@ class AppModel(private val dependencies: AppDependencies) {
     /** 在设置页里点了「配对新电脑」：设置页关掉以后再打开配对页，两个页面不叠着弹。 */
     var pairsAfterSettings by mutableStateOf(false)
 
-    val machineList = MachineListModel(dependencies.store, dependencies.keyStore)
+    val machineList = MachineListModel(dependencies.store, dependencies.keyStore, work = dependencies.work)
     val settings = SettingsModel(dependencies.preferences, dependencies.deviceName)
 
     /** 向各台电脑登记推送，设置页按它显示哪台电脑不支持。 */
@@ -167,7 +171,7 @@ class AppModel(private val dependencies: AppDependencies) {
     )
 
     /** 把截图、照片和视频发给终端里的 agent。 */
-    val mediaSend = MediaSendModel(dependencies.openMedia, dependencies.imagePreparer, dependencies.videoPreparer)
+    val mediaSend = MediaSendModel(dependencies.openMedia, dependencies.imagePreparer, dependencies.videoPreparer, dependencies.work)
 
     /** 上次打开的终端，首页的「上次打开」用它。 */
     var recent by mutableStateOf(dependencies.recents.load())
@@ -218,6 +222,12 @@ class AppModel(private val dependencies: AppDependencies) {
         path = if (ontoStack) path + route else listOf(Route.Machine(machine), route)
     }
 
+    /** [push]，栈底是这台电脑的会话列表时压在当前页上面；[route] 已经在栈顶时不动。 */
+    private fun openOnTop(route: Route, machine: UUID) {
+        if (path.lastOrNull() == route) return
+        push(route, machine, ontoStack = path.firstOrNull() == Route.Machine(machine))
+    }
+
     /**
      * 终端页上切到电脑上同一个标签里的另一个分屏：栈顶的终端页原地改显示这个会话，导航栈不动，返回时照旧回到列表。旧
      * 终端关掉；终端视图接着用，键盘开着就还开着。
@@ -254,11 +264,7 @@ class AppModel(private val dependencies: AppDependencies) {
     }
 
     /** 打开一个会话所在仓库的 Git 页，压在当前页上面：从终端页打开时返回回到终端，从会话列表打开时回到列表；别的电脑上的页面先换成这台电脑的会话列表。 */
-    fun openGit(machine: UUID, session: SessionId) {
-        val route = Route.Git(machine, session)
-        if (path.lastOrNull() == route) return
-        push(route, machine, ontoStack = path.firstOrNull() == Route.Machine(machine))
-    }
+    fun openGit(machine: UUID, session: SessionId) = openOnTop(Route.Git(machine, session), machine)
 
     fun git(machine: UUID, session: SessionId): GitModel? {
         val route = Route.Git(machine, session)
@@ -274,11 +280,7 @@ class AppModel(private val dependencies: AppDependencies) {
     val canOpenScreen: Boolean get() = dependencies.openScreen != null
 
     /** 打开一台电脑的远程桌面，压在它的会话列表上面。 */
-    fun openScreen(machine: UUID) {
-        val route = Route.Screen(machine)
-        if (path.lastOrNull() == route) return
-        push(route, machine, ontoStack = path.firstOrNull() == Route.Machine(machine))
-    }
+    fun openScreen(machine: UUID) = openOnTop(Route.Screen(machine), machine)
 
     fun screen(machine: UUID): ScreenModel? {
         val route = Route.Screen(machine)
@@ -296,11 +298,7 @@ class AppModel(private val dependencies: AppDependencies) {
     val canOpenFiles: Boolean get() = dependencies.openFiles != null
 
     /** 打开一台电脑上的文件页，从 [dir] 开始浏览，为空时从家目录开始；压在当前页上面，别的电脑上的页面先换成这台电脑的会话列表。 */
-    fun openFiles(machine: UUID, dir: String?) {
-        val route = Route.Files(machine, dir)
-        if (path.lastOrNull() == route) return
-        push(route, machine, ontoStack = path.firstOrNull() == Route.Machine(machine))
-    }
+    fun openFiles(machine: UUID, dir: String?) = openOnTop(Route.Files(machine, dir), machine)
 
     fun fileBrowser(machine: UUID, dir: String?): FileBrowserModel? {
         val route = Route.Files(machine, dir)

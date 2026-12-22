@@ -355,12 +355,10 @@
     <string name="sessions_loading">Loading sessions…</string>
     <string name="sessions_new">New</string>
     <string name="sessions_rename_workspace">Rename Workspace</string>
-    <string name="sessions_end">End</string>
     <string name="sessions_copy_folder">Copy Folder</string>
     <string name="end_session">End Session</string>
     <string name="end_terminal_title">End this terminal?</string>
     <string name="end_terminal_named">“%1$s” closes on the computer too, and the programs running in it end.</string>
-    <string name="sessions_filter">Filter Sessions</string>
     <string name="filter_all">All</string>
     <string name="filter_waiting">Waiting</string>
     <string name="filter_working">Working</string>
@@ -385,7 +383,6 @@
     <string name="terminal_ended">ENDED</string>
     <string name="terminal_exited_status">Shell exited (exit code %1$d)</string>
     <string name="terminal_exited">Shell exited</string>
-    <string name="terminal_connection_failed">Connection Failed</string>
     <string name="terminal_connecting">Connecting…</string>
     <string name="terminal_waiting_for_you">Waiting for You</string>
     <string name="terminal_switch_pane">Switch to this pane</string>
@@ -525,7 +522,6 @@
     <string name="screen_arrow_right">Right arrow</string>
 
     <!-- 设置页 -->
-    <string name="settings_done">Done</string>
     <string name="settings_appearance">Appearance</string>
     <string name="settings_theme">Theme</string>
     <string name="theme_light">Light</string>
@@ -609,7 +605,6 @@
     <string name="files_upload_busy">Another file is transferring, so these weren\'t uploaded</string>
     <string name="files_upload_skipped">Not uploaded because the computer already has files with these names: %s</string>
     <string name="files_rename">Rename</string>
-    <string name="files_name">Name</string>
     <string name="files_trash">Move to Trash</string>
     <string name="files_trash_title">Move %s to the computer\'s Trash?</string>
     <string name="files_trash_message">You can put it back from the computer\'s Trash.</string>

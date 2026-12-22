@@ -26,10 +26,10 @@ description: 提交前把 Android app 的改动真正跑起来验证：先做单
 | 每次 | `./gradlew test`（就是根目录的 `make android-test`） | 没改动时 1 秒；测试本身全跑一遍约 5 秒，加上改动模块的重编 |
 | 只改了一个模块 | `./gradlew :features:testDebugUnitTest`；`protocol` 是纯 JVM 模块，用 `:protocol:test`；只跑一个类加 `--tests '*PairingModelTests'` | 几秒 |
 | 每次（提交前） | `./gradlew check`：模块依赖方向（`checkLayers`）、Android lint、单测，和 CI 一样 | 冷的约 3 分钟，之后增量几秒 |
-| `check` 之后 | `$A lint-changed`：从 lint 报告里挑出落在改动文件上的问题 | 不到 1 秒 |
+| `check` 之后 | `$A lint-changed`：跑 lint（`check` 刚跑过的不重跑），从报告里挑出落在改动文件上的问题 | 约 2 秒 |
 | 改了 `apps/android/tunnel` | 在仓库根目录跑 `cargo test -p runode-android-tunnel --locked`，和下面的 clippy | 测试 1～2 秒 |
 
-lint 报告（`<模块>/build/reports/lint-results-debug.txt`）里本来就有一批 warning，看总数判断不了；`lint-changed` 只列改动的文件（相对 HEAD，含未跟踪的）上的问题，有就退出码为 1，报告比改动旧时会提醒重跑。lint 的 error（比如译文缺了、多了的 `MissingTranslation`、`ExtraTranslation`）直接让 `check` 失败。Kotlin 编译的 `w:` 行也算 warning。新的 warning 一律当失败处理。
+lint 报告（`<模块>/build/reports/lint-results-debug.txt`）里本来就有一批 warning，看总数判断不了；`lint-changed` 只列改动的文件（相对 HEAD，含未跟踪的）上的问题，有就退出码为 1。lint 的 error（比如译文缺了、多了的 `MissingTranslation`、`ExtraTranslation`）直接让 `check` 失败。Kotlin 编译的 `w:` 行也算 warning。新的 warning 一律当失败处理。
 
 拨号库的 clippy 要按 Android 目标跑才走得到 `cfg(target_os = "android")` 的代码，经 cargo-ndk，且要用 `rust-toolchain.toml` 定的那个工具链（PATH 上另有 Homebrew 的 cargo 时会报缺 Android 目标）。第一次要把 iroh 一整棵依赖按 Android 目标查一遍，约 5 分钟，之后不到 1 秒：
 

@@ -46,21 +46,7 @@ if [[ ! -f "$ghostty_dir/build.zig" ]]; then
   exit 1
 fi
 
-ndk="${ANDROID_NDK_HOME:-}"
-if [[ -z "$ndk" ]]; then
-  sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
-  if [[ -z "$sdk" ]]; then
-    echo "找不到 Android SDK，设 ANDROID_HOME，或者用 ANDROID_NDK_HOME 直接指定 NDK" >&2
-    exit 1
-  fi
-  if [[ -d "$sdk/ndk" ]]; then
-    ndk="$(find "$sdk/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
-  fi
-fi
-if [[ -z "$ndk" || ! -d "$ndk/toolchains/llvm/prebuilt" ]]; then
-  echo "找不到 Android NDK${ndk:+（$ndk）}，在 SDK Manager 里装上 NDK，或者用 ANDROID_NDK_HOME 指定" >&2
-  exit 1
-fi
+source "$script_dir/ndk.sh"
 
 mkdir -p "$build_dir"
 # 缓存、依赖包和安装目录都放在 apps/android/build 下，不往子模块里写东西：ZIG_LOCAL_PKG_DIR 不设时，
@@ -69,7 +55,7 @@ for triple in aarch64-linux-android x86_64-linux-android; do
   rm -rf "${build_dir:?}/$triple"
   (
     cd "$ghostty_dir"
-    ANDROID_NDK_HOME="$ndk" ZIG_LOCAL_PKG_DIR="$build_dir/zig-pkg" "$zig" build \
+    ZIG_LOCAL_PKG_DIR="$build_dir/zig-pkg" "$zig" build \
       -Demit-lib-vt=true \
       -Dapp-runtime=none \
       "-Dtarget=$triple.$min_sdk" \
@@ -83,4 +69,4 @@ for triple in aarch64-linux-android x86_64-linux-android; do
   fi
 done
 
-echo "已生成 $build_dir/{aarch64,x86_64}-linux-android（ghostty $(git -C "$ghostty_dir" rev-parse --short HEAD)，${optimize}，NDK $(basename "$ndk")）"
+echo "已生成 $build_dir/{aarch64,x86_64}-linux-android（ghostty $(git -C "$ghostty_dir" rev-parse --short HEAD)，${optimize}，NDK $(basename "$ANDROID_NDK_HOME")）"

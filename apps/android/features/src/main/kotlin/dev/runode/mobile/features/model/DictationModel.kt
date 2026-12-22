@@ -5,7 +5,6 @@ import android.content.res.Resources
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import dev.runode.mobile.connection.LinkFailure
 import dev.runode.mobile.connection.MachineRecord
 import dev.runode.mobile.connection.SpeechConnection
 import dev.runode.mobile.features.R
@@ -380,8 +379,7 @@ class DictationModel internal constructor(
             is SpeechError.HttpStatus -> UiText.res(R.string.dictation_download_http, error.status)
             SpeechError.Unsupported -> UiText.res(R.string.dictation_unsupported)
             is NoModelAnywhere -> UiText.res(R.string.dictation_no_model_anywhere)
-            is LinkFailure -> Presentation.linkFailure(error)
-            else -> UiText.Raw(error.message ?: error.toString())
+            else -> Presentation.errorText(error)
         }
     }
 }

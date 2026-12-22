@@ -21,6 +21,12 @@ typealias TunnelOpener = suspend (node: String, fingerprint: CertificateFingerpr
 /** 关掉用私钥 `secret` 建的 iroh 端点，经它开着的连接一起断掉。 */
 typealias TunnelCloser = (secret: ByteArray) -> Unit
 
+/** 真的开 TLS 连接，各处默认用它。 */
+internal val tlsOpener: TransportOpener = { target, fingerprint -> TlsChannel.open(target, fingerprint) }
+
+/** 真的经 iroh 拨号，用整个 app 共用的端点，各处默认用它。 */
+internal val irohOpener: TunnelOpener = { node, fingerprint, secret -> IrohDialer.shared.open(node, fingerprint, secret) }
+
 /** iroh 比局域网的几条路晚这么久才拨，在同一个局域网里时直连先到。 */
 internal val tunnelDelay: Duration = 500.milliseconds
 

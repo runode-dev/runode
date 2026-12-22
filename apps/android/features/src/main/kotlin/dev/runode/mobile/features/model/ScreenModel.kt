@@ -5,7 +5,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntSize
-import dev.runode.mobile.connection.LinkFailure
 import dev.runode.mobile.connection.MachineRecord
 import dev.runode.mobile.connection.ScreenConnection
 import dev.runode.mobile.connection.ScreenEvent
@@ -183,7 +182,7 @@ class ScreenModel(
             } catch (_: CancellationException) {
                 null
             } catch (error: Exception) {
-                describe(error)
+                Presentation.errorText(error)
             }
             // retry 已经开了新的一次：这次的结果不算数，别把新的状态冲掉。
             if (this@ScreenModel.attempt != attempt) return@launch
@@ -518,11 +517,6 @@ class ScreenModel(
     private fun setPermissions(screenCapture: Boolean, postEvent: Boolean) {
         missingPermissions = missing(screenCapture, postEvent)
         lacksScreenCapture = !screenCapture
-    }
-
-    private fun describe(error: Exception): UiText = when (error) {
-        is LinkFailure -> Presentation.linkFailure(error)
-        else -> UiText.Raw(error.message ?: error.toString())
     }
 
     // 不碰连接的计算

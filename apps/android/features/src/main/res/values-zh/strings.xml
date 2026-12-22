@@ -297,12 +297,10 @@
     <string name="sessions_loading">正在读取会话…</string>
     <string name="sessions_new">新建</string>
     <string name="sessions_rename_workspace">给工作区改名</string>
-    <string name="sessions_end">结束</string>
     <string name="sessions_copy_folder">复制目录</string>
     <string name="end_session">结束会话</string>
     <string name="end_terminal_title">结束这个终端？</string>
     <string name="end_terminal_named">「%1$s」在电脑上也会关掉，里面正在跑的程序跟着结束。</string>
-    <string name="sessions_filter">筛选会话</string>
     <string name="filter_all">全部</string>
     <string name="filter_waiting">等你</string>
     <string name="filter_working">干活中</string>
@@ -325,7 +323,6 @@
     <string name="terminal_ended">已结束</string>
     <string name="terminal_exited_status">shell 已退出（退出码 %1$d）</string>
     <string name="terminal_exited">shell 已退出</string>
-    <string name="terminal_connection_failed">连接失败</string>
     <string name="terminal_connecting">正在连接…</string>
     <string name="terminal_waiting_for_you">等你回答</string>
     <string name="terminal_switch_pane">切到这个分屏</string>
@@ -450,7 +447,6 @@
     <string name="screen_arrow_up">上方向键</string>
     <string name="screen_arrow_down">下方向键</string>
     <string name="screen_arrow_right">右方向键</string>
-    <string name="settings_done">完成</string>
     <string name="settings_appearance">外观</string>
     <string name="settings_theme">主题</string>
     <string name="theme_light">浅色</string>
@@ -529,7 +525,6 @@
     <string name="files_upload_busy">正在传别的文件，这些没有上传</string>
     <string name="files_upload_skipped">电脑上已经有同名的了，没有上传：%s</string>
     <string name="files_rename">重命名</string>
-    <string name="files_name">名字</string>
     <string name="files_trash">移到废纸篓</string>
     <string name="files_trash_title">把 %s 移到电脑的废纸篓？</string>
     <string name="files_trash_message">可以在电脑的废纸篓里放回原处。</string>

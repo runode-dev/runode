@@ -14,6 +14,7 @@ import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -24,6 +25,8 @@ class MachineListModel(
     private val keyStore: DeviceKeyStore,
     private val now: () -> Instant = { Instant.now() },
     private val closeTunnel: TunnelCloser = { secret -> IrohDialer.shared.forget(secret) },
+    /** 删私钥在哪里跑；测试换成测试的调度器。 */
+    private val work: CoroutineDispatcher = Dispatchers.IO,
 ) {
     var machines by mutableStateOf<List<MachineRecord>>(emptyList())
         private set
@@ -147,7 +150,7 @@ class MachineListModel(
     }
 
     private suspend fun forgetKey(id: UUID) {
-        withContext(NonCancellable + Dispatchers.IO) { keyStore.deleteKeyAndTunnel(id).forEach(closeTunnel) }
+        withContext(NonCancellable + work) { keyStore.deleteKeyAndTunnel(id).forEach(closeTunnel) }
     }
 
     /** 跑 [block]，成了返回真；出错返回假，协程撤销照样抛出去。 */

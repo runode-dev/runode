@@ -30,17 +30,13 @@ import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -92,6 +88,7 @@ import dev.runode.mobile.features.ui.ErrorDialog
 import dev.runode.mobile.features.ui.LeadingTitle
 import dev.runode.mobile.features.ui.ListSectionHeader
 import dev.runode.mobile.features.ui.LoadingState
+import dev.runode.mobile.features.ui.NameDialog
 import dev.runode.mobile.features.ui.PreviewTone
 import dev.runode.mobile.features.ui.PromptOptionLayout
 import dev.runode.mobile.features.ui.QuickReplyBar
@@ -201,14 +198,7 @@ fun SessionListView(
                     val (filled, empty) = sections.partition { it.sessions.isNotEmpty() }
                     for (section in filled) {
                         item(key = "section-${section.id}") {
-                            WorkspaceHeader(
-                                section = section,
-                                canSpawn = model.canSpawn(section),
-                                isSpawning = model.isSpawning,
-                                agents = model.agents,
-                                onSpawn = { agent -> model.spawn(section, agent) },
-                                onRename = { renaming = section },
-                            )
+                            WorkspaceHeader(model, section, onRename = { renaming = section })
                         }
                         items(section.sessions, key = { "session-${section.id}-${it.id}" }) { session ->
                             SessionCard(model, session, section, onOpen, onOpenGit, onOpenFiles, context)
@@ -219,14 +209,7 @@ fun SessionListView(
                             ListSectionHeader(stringResource(R.string.sessions_empty_workspaces), Modifier.padding(top = 8.dp))
                         }
                         item(key = "empty-workspaces") {
-                            EmptyWorkspaceGroup(
-                                sections = empty,
-                                canSpawn = model::canSpawn,
-                                isSpawning = model.isSpawning,
-                                agents = model.agents,
-                                onSpawn = { section, agent -> model.spawn(section, agent) },
-                                onRename = { renaming = it },
-                            )
+                            EmptyWorkspaceGroup(model, empty, onRename = { renaming = it })
                         }
                     }
                     item(key = "bottom") { Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars)) }
@@ -235,8 +218,8 @@ fun SessionListView(
                 if (model.loaded && model.sections.isEmpty() && connected) {
                     EmptyState(
                         stringResource(R.string.sessions_empty_title),
-                        stringResource(R.string.sessions_empty_detail),
                         Modifier.align(Alignment.Center),
+                        stringResource(R.string.sessions_empty_detail),
                     ) { EmptySpawnButton(model) }
                 } else if (!model.loaded && connected) {
                     LoadingState(stringResource(R.string.sessions_loading), Modifier.align(Alignment.Center))
@@ -250,7 +233,14 @@ fun SessionListView(
         }
     }
 
-    renaming?.let { section -> RenameWorkspaceDialog(section, onDismiss = { renaming = null }) { model.rename(section, it) } }
+    renaming?.let { section ->
+        NameDialog(
+            title = stringResource(R.string.sessions_rename_workspace),
+            initial = Presentation.sectionTitle(section).resolve(),
+            confirm = stringResource(R.string.action_save),
+            onDismiss = { renaming = null },
+        ) { model.rename(section, it) }
+    }
     model.killTarget?.let { id ->
         val title = model.session(id)?.let { Presentation.sessionTitle(it).resolve() } ?: ""
         ConfirmDialog(
@@ -434,14 +424,7 @@ private fun FilterEmpty(filter: SessionFilter, onShowAll: () -> Unit) {
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun WorkspaceHeader(
-    section: SessionSection,
-    canSpawn: Boolean,
-    isSpawning: Boolean,
-    agents: List<InstalledAgent>,
-    onSpawn: (InstalledAgent?) -> Unit,
-    onRename: () -> Unit,
-) {
+private fun WorkspaceHeader(model: SessionListModel, section: SessionSection, onRename: () -> Unit) {
     val colors = themeColors
     val title = Presentation.sectionTitle(section).resolve()
     val isWorkspace = section.id is SessionSection.Id.Workspace
@@ -484,13 +467,13 @@ private fun WorkspaceHeader(
                     SectionDirectoryAndWindow(section)
                 }
                 if (agentSessions.isNotEmpty()) SectionAgentLogos(agentSessions, Modifier.padding(start = 8.dp))
-                if (canSpawn) {
+                if (model.canSpawn(section)) {
                     Box {
                         Box(
                             Modifier
                                 .size(width = 44.dp, height = 36.dp)
-                                .clickable(enabled = !isSpawning, role = Role.Button) {
-                                    if (agents.isEmpty()) onSpawn(null) else spawnMenu = true
+                                .clickable(enabled = !model.isSpawning, role = Role.Button) {
+                                    if (model.agents.isEmpty()) model.spawn(section) else spawnMenu = true
                                 }
                                 .semantics { contentDescription = spawnLabel },
                             contentAlignment = Alignment.CenterEnd,
@@ -498,9 +481,9 @@ private fun WorkspaceHeader(
                             Icon(AppIcons.plus, contentDescription = null, tint = colors.secondary, modifier = Modifier.size(18.dp))
                         }
                         DropdownMenu(expanded = spawnMenu, onDismissRequest = { spawnMenu = false }) {
-                            SpawnKindItems(agents) {
+                            SpawnKindItems(model.agents) {
                                 spawnMenu = false
-                                onSpawn(it)
+                                model.spawn(section, it)
                             }
                         }
                     }
@@ -513,7 +496,7 @@ private fun WorkspaceHeader(
                 }
             }
         }
-        WorkspaceMenu(menu, onDismiss = { menu = false }, canSpawn, isSpawning, agents, onSpawn, onRename)
+        WorkspaceMenu(menu, onDismiss = { menu = false }, model, section, onRename)
     }
 }
 
@@ -522,24 +505,22 @@ private fun WorkspaceHeader(
 private fun WorkspaceMenu(
     expanded: Boolean,
     onDismiss: () -> Unit,
-    canSpawn: Boolean,
-    isSpawning: Boolean,
-    agents: List<InstalledAgent>,
-    onSpawn: (InstalledAgent?) -> Unit,
+    model: SessionListModel,
+    section: SessionSection,
     onRename: () -> Unit,
 ) {
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
-        if (canSpawn) {
-            if (agents.isEmpty()) {
+        if (model.canSpawn(section)) {
+            if (model.agents.isEmpty()) {
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.spawn_here)) },
-                    enabled = !isSpawning,
-                    onClick = { onDismiss(); onSpawn(null) },
+                    enabled = !model.isSpawning,
+                    onClick = { onDismiss(); model.spawn(section) },
                 )
             } else {
-                SpawnKindItems(agents) {
+                SpawnKindItems(model.agents) {
                     onDismiss()
-                    onSpawn(it)
+                    model.spawn(section, it)
                 }
             }
         }
@@ -585,32 +566,12 @@ private fun DirectoryText(directory: String, modifier: Modifier = Modifier) {
  * 没有会话的工作区并成的一张卡，一个工作区一行（[EmptyWorkspaceRow]），行间一条细线。
  */
 @Composable
-private fun EmptyWorkspaceGroup(
-    sections: List<SessionSection>,
-    canSpawn: (SessionSection) -> Boolean,
-    isSpawning: Boolean,
-    agents: List<InstalledAgent>,
-    onSpawn: (SessionSection, InstalledAgent?) -> Unit,
-    onRename: (SessionSection) -> Unit,
-) {
+private fun EmptyWorkspaceGroup(model: SessionListModel, sections: List<SessionSection>, onRename: (SessionSection) -> Unit) {
     val colors = themeColors
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(Shapes.group)
-            .background(colors.card, Shapes.group)
-            .border(1.dp, colors.hairline, Shapes.group),
-    ) {
+    Column(Modifier.fillMaxWidth().clip(Shapes.group).cardBackground(colors, padding = 0.dp, shape = Shapes.group)) {
         sections.forEachIndexed { index, section ->
             if (index > 0) HorizontalDivider(thickness = 1.dp, color = colors.hairline)
-            EmptyWorkspaceRow(
-                section = section,
-                canSpawn = canSpawn(section),
-                isSpawning = isSpawning,
-                agents = agents,
-                onSpawn = { onSpawn(section, it) },
-                onRename = { onRename(section) },
-            )
+            EmptyWorkspaceRow(model, section, onRename = { onRename(section) })
         }
     }
 }
@@ -622,16 +583,10 @@ private fun EmptyWorkspaceGroup(
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun EmptyWorkspaceRow(
-    section: SessionSection,
-    canSpawn: Boolean,
-    isSpawning: Boolean,
-    agents: List<InstalledAgent>,
-    onSpawn: (InstalledAgent?) -> Unit,
-    onRename: () -> Unit,
-) {
+private fun EmptyWorkspaceRow(model: SessionListModel, section: SessionSection, onRename: () -> Unit) {
     val colors = themeColors
     val title = Presentation.sectionTitle(section).resolve()
+    val canSpawn = model.canSpawn(section)
     var menu by remember { mutableStateOf(false) }
     var spawnMenu by remember { mutableStateOf(false) }
     val label = if (canSpawn) stringResource(R.string.spawn_in_section, title) else title
@@ -647,8 +602,8 @@ private fun EmptyWorkspaceRow(
                     onClick = {
                         when {
                             !canSpawn -> menu = true
-                            isSpawning -> {}
-                            agents.isEmpty() -> onSpawn(null)
+                            model.isSpawning -> {}
+                            model.agents.isEmpty() -> model.spawn(section)
                             else -> spawnMenu = true
                         }
                     },
@@ -679,12 +634,12 @@ private fun EmptyWorkspaceRow(
             }
         }
         DropdownMenu(expanded = spawnMenu, onDismissRequest = { spawnMenu = false }) {
-            SpawnKindItems(agents) {
+            SpawnKindItems(model.agents) {
                 spawnMenu = false
-                onSpawn(it)
+                model.spawn(section, it)
             }
         }
-        WorkspaceMenu(menu, onDismiss = { menu = false }, canSpawn, isSpawning, agents, onSpawn, onRename)
+        WorkspaceMenu(menu, onDismiss = { menu = false }, model, section, onRename)
     }
 }
 
@@ -733,27 +688,21 @@ private fun SessionCard(
                     )
                 }
             }
-            SessionStatus.Working -> Column(
-                Modifier
-                    .fillMaxWidth()
-                    .background(colors.card, Shapes.card)
-                    .border(1.dp, colors.hairline, Shapes.card)
-                    .then(clickable)
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                head(Modifier)
-                if (preview.isNotEmpty()) ScreenPreview(preview.takeLast(1))
+            else -> {
+                val working = status == SessionStatus.Working
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .alpha(if (status == SessionStatus.Exited) 0.6f else 1f)
+                        .cardBackground(colors, padding = 0.dp)
+                        .then(clickable)
+                        .padding(horizontal = 12.dp, vertical = if (working) 12.dp else 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    head(Modifier)
+                    if (working && preview.isNotEmpty()) ScreenPreview(preview.takeLast(1))
+                }
             }
-            else -> Box(
-                Modifier
-                    .fillMaxWidth()
-                    .alpha(if (status == SessionStatus.Exited) 0.6f else 1f)
-                    .background(colors.card, Shapes.card)
-                    .border(1.dp, colors.hairline, Shapes.card)
-                    .then(clickable)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-            ) { head(Modifier) }
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false; taskSource = null }) {
             taskSource?.let { source ->
@@ -897,33 +846,4 @@ private fun SessionRow(session: SessionInfo, workspaceDir: String?, tab: Int?, m
         }
         DisclosureChevron()
     }
-}
-
-/** 给工作区改名的输入框，名字为空时存不了。 */
-@Composable
-private fun RenameWorkspaceDialog(section: SessionSection, onDismiss: () -> Unit, onSave: (String) -> Unit) {
-    val initial = Presentation.sectionTitle(section).resolve()
-    var text by remember(section) { mutableStateOf(initial) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.sessions_rename_workspace)) },
-        text = {
-            OutlinedTextField(
-                value = text,
-                onValueChange = { text = it },
-                singleLine = true,
-                label = { Text(stringResource(R.string.name_field)) },
-            )
-        },
-        confirmButton = {
-            TextButton(
-                enabled = text.isNotBlank(),
-                onClick = {
-                    onDismiss()
-                    onSave(text)
-                },
-            ) { Text(stringResource(R.string.action_save)) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
-    )
 }

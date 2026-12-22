@@ -297,12 +297,10 @@
     <string name="sessions_loading">正在讀取工作階段…</string>
     <string name="sessions_new">新增</string>
     <string name="sessions_rename_workspace">重新命名工作區</string>
-    <string name="sessions_end">終止</string>
     <string name="sessions_copy_folder">拷貝目錄</string>
     <string name="end_session">終止工作階段</string>
     <string name="end_terminal_title">終止這個終端機？</string>
     <string name="end_terminal_named">「%1$s」在電腦上也會關掉，裡面正在執行的程式跟著結束。</string>
-    <string name="sessions_filter">篩選工作階段</string>
     <string name="filter_all">全部</string>
     <string name="filter_waiting">等你</string>
     <string name="filter_working">工作中</string>
@@ -325,7 +323,6 @@
     <string name="terminal_ended">已結束</string>
     <string name="terminal_exited_status">shell 已結束（結束碼 %1$d）</string>
     <string name="terminal_exited">shell 已結束</string>
-    <string name="terminal_connection_failed">連線失敗</string>
     <string name="terminal_connecting">正在連線…</string>
     <string name="terminal_waiting_for_you">等你回答</string>
     <string name="terminal_switch_pane">切換到這個分割畫面</string>
@@ -450,7 +447,6 @@
     <string name="screen_arrow_up">上方向鍵</string>
     <string name="screen_arrow_down">下方向鍵</string>
     <string name="screen_arrow_right">右方向鍵</string>
-    <string name="settings_done">完成</string>
     <string name="settings_appearance">外觀</string>
     <string name="settings_theme">主題</string>
     <string name="theme_light">淺色</string>
@@ -529,7 +525,6 @@
     <string name="files_upload_busy">正在傳別的檔案，這些沒有上傳</string>
     <string name="files_upload_skipped">電腦上已經有同名的了，沒有上傳：%s</string>
     <string name="files_rename">重新命名</string>
-    <string name="files_name">名稱</string>
     <string name="files_trash">移到垃圾桶</string>
     <string name="files_trash_title">把 %s 移到電腦的垃圾桶？</string>
     <string name="files_trash_message">可以在電腦的垃圾桶裡放回原處。</string>

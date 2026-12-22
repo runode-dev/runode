@@ -5,9 +5,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.runode.mobile.connection.FileContent
 import dev.runode.mobile.connection.FileListing
+import dev.runode.mobile.connection.FileService
 import dev.runode.mobile.connection.FilesFailure
-import dev.runode.mobile.connection.FilesProgress
-import dev.runode.mobile.connection.LinkFailure
 import dev.runode.mobile.connection.MachineRecord
 import dev.runode.mobile.features.R
 import dev.runode.mobile.protocol.FailureKind
@@ -30,28 +29,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-
-/** 一条管理电脑上的文件的连接，真的是 `FilesConnection`，测试换成假的。 */
-interface FileService {
-    suspend fun list(path: String?): FileListing
-
-    suspend fun read(path: String, max: Long): FileContent
-
-    /** 把整个文件写进 [output]，[output] 由调用方关。 */
-    suspend fun download(path: String, output: OutputStream, progress: FilesProgress?)
-
-    suspend fun write(data: ByteArray, dir: String, name: String, mode: WriteMode): FileVersion
-
-    suspend fun upload(file: File, dir: String, name: String, mode: WriteMode, progress: FilesProgress?): FileVersion
-
-    suspend fun create(dir: String, name: String, isDir: Boolean)
-
-    suspend fun rename(path: String, name: String)
-
-    suspend fun trash(path: String)
-
-    fun close()
-}
 
 /** 连上一台电脑的文件服务。App 入口给真的（`FilesConnection.open`），演示模式和测试不给。 */
 typealias FilesOpener = suspend (MachineRecord) -> FileService
@@ -273,8 +250,7 @@ class FileBrowserModel(val machine: MachineRecord, private val start: String?, p
                 FailureKind.BadName -> UiText.res(R.string.files_failure_bad_name)
                 FailureKind.Other, FailureKind.Unknown -> UiText.res(R.string.files_failure_other, error.message)
             }
-            is LinkFailure -> Presentation.linkFailure(error)
-            else -> UiText.Raw(error.message ?: error.toString())
+            else -> Presentation.errorText(error)
         }
     }
 }

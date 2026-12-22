@@ -93,11 +93,11 @@ internal fun TaskListItems(
     }
 }
 
-/** 来源的图标，按 [Presentation.taskSourceSymbol] 说的那种。 */
-private fun taskSourceIcon(source: TaskSource): ImageVector = when (Presentation.taskSourceSymbol(source)) {
-    "star" -> AppIcons.star
-    "globe" -> AppIcons.globe
-    "hammer" -> AppIcons.hammer
-    "shippingbox" -> AppIcons.box
-    else -> AppIcons.terminal
+/** 来源的图标。 */
+private fun taskSourceIcon(source: TaskSource): ImageVector = when (source.kind) {
+    TaskSource.Kind.Custom -> AppIcons.star
+    TaskSource.Kind.Global -> AppIcons.globe
+    TaskSource.Kind.Makefile -> AppIcons.hammer
+    TaskSource.Kind.PackageJson -> AppIcons.box
+    TaskSource.Kind.Unknown -> AppIcons.terminal
 }

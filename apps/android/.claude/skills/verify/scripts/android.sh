@@ -22,7 +22,7 @@
 #   logs          从 launch 起的 app 日志：崩溃、ANR、app 自己的 E/F 行，加上沙盒宿主的日志；有崩溃、ANR、宿主
 #                 ERROR 或 panic 时退出码为 1
 #   shot FILE     截一张模拟器屏幕存到 FILE（PNG）
-#   lint-changed  从 lint 报告里挑出落在改动文件（相对 HEAD，含未跟踪的）上的问题；有就退出码为 1
+#   lint-changed  跑 lint，从报告里挑出落在改动文件（相对 HEAD，含未跟踪的）上的问题；有就退出码为 1
 #   status        专用 AVD、app、宿主、配对进程的状态
 #   stop          结束配对进程，关宿主、删沙盒，关掉本脚本起的模拟器；
 #                 KEEP=1 留着沙盒目录、配对输出和模拟器日志，KEEP_EMULATOR=1 留着模拟器
@@ -490,23 +490,17 @@ cmd_shot() {
 }
 
 cmd_lint_changed() {
-    local reports oldest files f report found=0
-    # 各模块一份报告，最旧的那份排在最后。
-    reports="$(ls -t "$ANDROID_DIR"/*/build/reports/lint-results-debug.txt 2>/dev/null || true)"
-    [ -n "$reports" ] || die "没有 lint 报告，先在 apps/android 里跑 ./gradlew lint（或 check）"
-    oldest="$(echo "$reports" | tail -n 1)"
+    local files f found=0
     # lint 看的只有模块里的代码、资源和构建脚本。
     files="$( (git -C "$ROOT" diff --name-only HEAD -- apps/android
         git -C "$ROOT" ls-files --others --exclude-standard -- apps/android) | sort -u |
         grep -E '^apps/android/[a-z]+/(src/.*\.(kt|java|xml)|build\.gradle\.kts)$' || true)"
     [ -n "$files" ] || { echo "apps/android 的模块里没有改动"; return 0; }
+    # 报告算没算上最近的改动只有 Gradle 知道：分析结果没变时它不重写报告，比文件时间看不出来。
+    (cd "$ANDROID_DIR" && ./gradlew lintDebug --console=plain -q)
     for f in $files; do
-        if [ -f "$ROOT/$f" ] && [ "$ROOT/$f" -nt "$oldest" ]; then
-            echo "注意：$f 比 lint 报告新，报告可能没算上它，先重跑 lint"
-        fi
-        for report in $reports; do
-            if grep -E "^$ROOT/$f(:[0-9]+)?: (Error|Warning|Hint): " "$report"; then found=1; fi
-        done
+        # 各模块一份报告。
+        if grep -hE "^$ROOT/$f(:[0-9]+)?: (Error|Warning|Hint): " "$ANDROID_DIR"/*/build/reports/lint-results-debug.txt; then found=1; fi
     done
     [ "$found" = 0 ] && echo "改动的文件在 lint 报告里没有问题"
     return "$found"

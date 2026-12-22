@@ -36,9 +36,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -59,7 +57,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -79,6 +76,8 @@ import dev.runode.mobile.features.ui.EmptyState
 import dev.runode.mobile.features.ui.ErrorDialog
 import dev.runode.mobile.features.ui.LeadingTitle
 import dev.runode.mobile.features.ui.LoadingState
+import dev.runode.mobile.features.ui.MenuItem
+import dev.runode.mobile.features.ui.NameDialog
 import dev.runode.mobile.features.ui.ScreenPadding
 import dev.runode.mobile.features.ui.TopBar
 import dev.runode.mobile.features.ui.theme.Type
@@ -247,6 +246,7 @@ fun FilesScreen(model: FileBrowserModel, onBack: () -> Unit) {
                 },
             ),
             initial = (current as? Naming.Rename)?.entry?.name.orEmpty(),
+            confirm = stringResource(R.string.action_ok),
             onDismiss = { naming = null },
         ) { name ->
             when (current) {
@@ -280,17 +280,6 @@ private fun AddMenu(enabled: Boolean, canUpload: Boolean, onCreate: (Boolean) ->
             MenuItem(stringResource(R.string.files_upload_files), AppIcons.upload, canUpload) { expanded = false; onDocuments() }
         }
     }
-}
-
-@Composable
-private fun MenuItem(text: String, icon: ImageVector, enabled: Boolean = true, destructive: Boolean = false, onClick: () -> Unit) {
-    val color = if (destructive) themeColors.failure else themeColors.primary
-    DropdownMenuItem(
-        text = { Text(text, color = if (destructive) color else androidx.compose.ui.graphics.Color.Unspecified) },
-        leadingIcon = { Icon(icon, null, Modifier.size(18.dp), tint = color) },
-        enabled = enabled,
-        onClick = onClick,
-    )
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -335,29 +324,9 @@ private fun EntryRow(
                 MenuItem(stringResource(R.string.files_save_to_phone), AppIcons.download, canDownload) { menu = false; onSave() }
             }
             MenuItem(stringResource(R.string.files_copy_path), AppIcons.copy) { menu = false; onCopyPath() }
-            MenuItem(stringResource(R.string.files_trash), AppIcons.trash, destructive = true) { menu = false; onTrash() }
+            MenuItem(stringResource(R.string.files_trash), AppIcons.trash, color = colors.failure) { menu = false; onTrash() }
         }
     }
-}
-
-@Composable
-private fun NameDialog(title: String, initial: String, onDismiss: () -> Unit, onDone: (String) -> Unit) {
-    var name by remember { mutableStateOf(initial) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = {
-            TextButton(
-                enabled = name.isNotBlank(),
-                onClick = {
-                    onDismiss()
-                    onDone(name.trim())
-                },
-            ) { Text(stringResource(R.string.action_ok)) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
-        title = { Text(title) },
-        text = { OutlinedTextField(name, { name = it }, label = { Text(stringResource(R.string.files_name)) }, singleLine = true) },
-    )
 }
 
 /** 预览一个文件：图片、文本，别的只能存到手机。读全了的文本可以改，改完存回电脑。 */
@@ -434,7 +403,7 @@ private fun FilePreviewScreen(model: FilePreviewModel, canSave: Boolean, onSave:
                 }
                 FilePreviewModel.Content.Binary -> Unpreviewable(canSave, onSave, Modifier.align(Alignment.Center))
                 is FilePreviewModel.Content.Failed ->
-                    EmptyState(stringResource(R.string.files_unreadable), content.message.resolve(), Modifier.align(Alignment.Center))
+                    EmptyState(stringResource(R.string.files_unreadable), Modifier.align(Alignment.Center), content.message.resolve())
             }
         }
     }
@@ -452,7 +421,7 @@ private fun FilePreviewScreen(model: FilePreviewModel, canSave: Boolean, onSave:
 
 @Composable
 private fun Unpreviewable(canSave: Boolean, onSave: () -> Unit, modifier: Modifier) {
-    EmptyState(stringResource(R.string.files_unpreviewable), stringResource(R.string.files_unpreviewable_detail), modifier) {
+    EmptyState(stringResource(R.string.files_unpreviewable), modifier, stringResource(R.string.files_unpreviewable_detail)) {
         TextButton(enabled = canSave, onClick = onSave) { Text(stringResource(R.string.files_save_to_phone)) }
     }
 }

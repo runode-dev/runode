@@ -103,22 +103,24 @@ import dev.runode.mobile.features.ui.CheckboxGlyph
 import dev.runode.mobile.features.ui.CircleIconButton
 import dev.runode.mobile.features.ui.ConfirmDialog
 import dev.runode.mobile.features.ui.HapticOnChange
+import dev.runode.mobile.features.ui.ReplyError
 import dev.runode.mobile.features.ui.TopBar
 import dev.runode.mobile.features.ui.agentClock
 import dev.runode.mobile.features.ui.checkboxState
 import dev.runode.mobile.features.ui.highlights
 import dev.runode.mobile.features.ui.linkClock
+import dev.runode.mobile.features.ui.optionSemantics
 import dev.runode.mobile.features.ui.selection
 import dev.runode.mobile.features.ui.sessions.TaskListItems
 import dev.runode.mobile.features.ui.sessions.TaskSourceItems
 import dev.runode.mobile.features.ui.theme.ActionKind
 import dev.runode.mobile.features.ui.theme.CornerRadius
 import dev.runode.mobile.features.ui.theme.RunodeTheme
-import dev.runode.mobile.features.ui.theme.Shapes
 import dev.runode.mobile.features.ui.theme.StatusGlyph
 import dev.runode.mobile.features.ui.theme.StatusMark
 import dev.runode.mobile.features.ui.theme.SurfaceButton
 import dev.runode.mobile.features.ui.theme.Type
+import dev.runode.mobile.features.ui.theme.cardBackground
 import dev.runode.mobile.features.ui.theme.resolve
 import dev.runode.mobile.features.ui.theme.themeColors
 import dev.runode.mobile.features.ui.theme.toColor
@@ -528,8 +530,7 @@ private fun Banner(message: BannerMessage, model: TerminalModel, modifier: Modif
             .padding(top = 8.dp)
             .fillMaxWidth()
             .defaultMinSize(minHeight = 44.dp)
-            .background(colors.card, Shapes.card)
-            .border(1.dp, colors.hairline, Shapes.card)
+            .cardBackground(colors, padding = 0.dp)
             .padding(horizontal = 14.dp, vertical = 6.dp)
             .semantics { liveRegion = LiveRegionMode.Polite },
         verticalAlignment = Alignment.CenterVertically,
@@ -588,8 +589,7 @@ private fun DictationBadge(phase: DictationModel.Phase, modifier: Modifier = Mod
     val colors = themeColors
     Row(
         modifier
-            .background(colors.card, CircleShape)
-            .border(1.dp, colors.hairline, CircleShape)
+            .cardBackground(colors, padding = 0.dp, shape = CircleShape)
             .padding(horizontal = 12.dp, vertical = 6.dp)
             .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
         verticalAlignment = Alignment.CenterVertically,
@@ -639,8 +639,7 @@ private fun MediaSendBadge(phase: MediaSendModel.Phase, modifier: Modifier = Mod
     }
     Row(
         modifier
-            .background(colors.card, CircleShape)
-            .border(1.dp, colors.hairline, CircleShape)
+            .cardBackground(colors, padding = 0.dp, shape = CircleShape)
             .padding(horizontal = 12.dp, vertical = 6.dp)
             .clearAndSetSemantics {
                 contentDescription = spoken
@@ -734,12 +733,7 @@ private fun AnswerRow(model: QuickReplyModel, prompt: AgentPrompt?, agentName: S
                 }
             }
         }
-        model.errorMessage?.let { error ->
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(AppIcons.warning, contentDescription = null, tint = colors.failure, modifier = Modifier.size(14.dp))
-                Text(error.resolve(), style = Type.footnote, color = colors.failure)
-            }
-        }
+        ReplyError(model)
     }
 }
 
@@ -754,10 +748,7 @@ private fun AnswerKey(model: QuickReplyModel, key: QuickKey, kind: ActionKind, s
         enabled = model.isConnected,
         cornerRadius = CornerRadius.key,
         selected = selected,
-        modifier = Modifier.width(56.dp).semantics {
-            contentDescription = description
-            if (state != null) stateDescription = state
-        },
+        modifier = Modifier.width(56.dp).optionSemantics(description, state),
     ) {
         Text(key.label, style = Type.subheadline.copy(fontWeight = FontWeight.Bold), fontFamily = FontFamily.Monospace)
         if (checkbox != null) {

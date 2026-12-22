@@ -28,8 +28,8 @@ interface Pairing {
 class RemotePairing(
     private val keyStore: DeviceKeyStore,
     private val discovery: HostDiscovery,
-    private val open: TransportOpener = { target, fingerprint -> TlsChannel.open(target, fingerprint) },
-    private val tunnel: TunnelOpener? = { node, fingerprint, secret -> IrohDialer.shared.open(node, fingerprint, secret) },
+    private val open: TransportOpener = tlsOpener,
+    private val tunnel: TunnelOpener? = irohOpener,
     private val closeTunnel: TunnelCloser = { secret -> IrohDialer.shared.forget(secret) },
 ) : Pairing {
     override suspend fun pair(invitation: PairingInvitation, deviceName: String): MachineRecord {

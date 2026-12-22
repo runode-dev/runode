@@ -68,8 +68,8 @@ class SpeechConnection private constructor(
             machine: MachineRecord,
             keyStore: DeviceKeyStore,
             discovery: HostDiscovery,
-            open: TransportOpener = { target, fingerprint -> TlsChannel.open(target, fingerprint) },
-            tunnel: TunnelOpener? = { node, fingerprint, secret -> IrohDialer.shared.open(node, fingerprint, secret) },
+            open: TransportOpener = tlsOpener,
+            tunnel: TunnelOpener? = irohOpener,
         ): SpeechConnection = dial(
             machine,
             keyStore,
@@ -81,17 +81,13 @@ class SpeechConnection private constructor(
         )
 
         private suspend fun handshake(transport: FrameTransport, deviceId: String, key: DeviceKey): SpeechConnection {
-            val outcome = GateClient.run(transport, GateCredential.Auth(deviceId, key))
-            transport.send(Frame.control(SpeechClientMsg.SpeechHello(speechVersion)).encoded())
-            val reader = FrameReader(transport, outcome.decoder)
-            val installed = withLinkTimeout(GateClient.timeout, onTimeout = transport::close) {
-                when (val message = reader.nextControl().message(SpeechHostMsg.serializer())) {
-                    is SpeechHostMsg.Ready -> message.installed
-                    is SpeechHostMsg.Incompatible -> throw LinkFailure.Incompatible("speech version ${message.version}")
-                    else -> throw LinkFailure.ProtocolViolation("the computer did not report its speech status first")
-                }
+            val hello = Frame.control(SpeechClientMsg.SpeechHello(speechVersion))
+            val (reader, message) = greet(transport, deviceId, key, hello, SpeechHostMsg.serializer())
+            return when (message) {
+                is SpeechHostMsg.Ready -> SpeechConnection(transport, reader.decoder, message.installed)
+                is SpeechHostMsg.Incompatible -> throw LinkFailure.Incompatible("speech version ${message.version}")
+                else -> throw LinkFailure.ProtocolViolation("the computer did not report its speech status first")
             }
-            return SpeechConnection(transport, reader.decoder, installed)
         }
     }
 }

@@ -19,6 +19,7 @@ import dev.runode.mobile.protocol.HostMsg
 import dev.runode.mobile.protocol.SessionId
 import dev.runode.mobile.protocol.SessionInfo
 import dev.runode.mobile.protocol.SessionMeta
+import dev.runode.mobile.protocol.programLabel
 import java.io.File
 import java.io.IOException
 import java.time.Instant
@@ -542,10 +543,10 @@ class PresentationTests {
     }
 
     @Test fun programLabelsDropTheExeSuffix() {
-        assertEquals("powershell", Presentation.programLabel("powershell.exe"))
-        assertEquals("Code", Presentation.programLabel("Code.EXE"))
-        assertEquals("zsh", Presentation.programLabel("zsh"))
-        assertEquals(".exe", Presentation.programLabel(".exe"))
+        assertEquals("powershell", programLabel("powershell.exe"))
+        assertEquals("Code", programLabel("Code.EXE"))
+        assertEquals("zsh", programLabel("zsh"))
+        assertEquals(".exe", programLabel(".exe"))
     }
 
     @Test fun pairingListsTwoAddressesIPv4First() {

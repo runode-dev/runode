@@ -434,6 +434,7 @@ class AppPushTests {
         )
         dependencies.notifications = system
         dependencies.pushIdentity = pushIdentity
+        dependencies.work = main.dispatcher
         val app = AppModel(dependencies)
         if (load) app.machineList.load()
         return app

@@ -82,9 +82,9 @@ internal object IrohLibrary {
 object NativeIroh : IrohNative {
     /** iroh 经它读系统的 DNS 设置。在第一次拨号前设好；没设时 iroh 用自带的公共 DNS。 */
     @Volatile
-    var context: Context? = null
+    var applicationContext: Context? = null
 
-    override fun bind(secret: ByteArray): Long = IrohLibrary.bind(context?.applicationContext, secret)
+    override fun bind(secret: ByteArray): Long = IrohLibrary.bind(applicationContext, secret)
 
     override fun connect(endpoint: Long, node: String, alpn: ByteArray, timeoutMillis: Long): Long =
         IrohLibrary.connect(endpoint, node, alpn, timeoutMillis)
@@ -110,7 +110,7 @@ object NativeIroh : IrohNative {
  */
 class IrohDialer(
     private val native: IrohNative,
-    private val open: TransportOpener = { target, fingerprint -> TlsChannel.open(target, fingerprint) },
+    private val open: TransportOpener = tlsOpener,
 ) {
     private val lock = Any()
 

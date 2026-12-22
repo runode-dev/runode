@@ -52,7 +52,7 @@ class FilesConnectionTests {
 
     @Test
     fun theChunksFitInAFrame() {
-        assertTrue(FilesConnection.chunkBytes <= maxFilesFrame)
+        assertTrue(mediaChunkBytes <= maxFilesFrame)
     }
 
     @Test
@@ -127,7 +127,7 @@ class FilesConnectionTests {
     @Test
     fun writesInChunks() = test { scope ->
         val (connection, host) = connect(scope)
-        val content = ByteArray(FilesConnection.chunkBytes + 10) { it.toByte() }
+        val content = ByteArray(mediaChunkBytes + 10) { it.toByte() }
         val writing = scope.async { connection.write(content, "/d", "n", WriteMode.Edit(FileVersion(3, 9))) }
         val header = assertNotNull(host.readControl())
         assertEquals("write", header["type"]?.jsonPrimitive?.content)

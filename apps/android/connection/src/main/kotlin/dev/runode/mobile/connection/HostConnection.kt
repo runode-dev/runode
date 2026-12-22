@@ -78,9 +78,9 @@ class HostConnection(
     private val discovery: HostDiscovery,
     private var identity: ClientIdentity,
     private val policy: ReconnectPolicy = ReconnectPolicy(),
-    private val open: TransportOpener = { target, fingerprint -> TlsChannel.open(target, fingerprint) },
+    private val open: TransportOpener = tlsOpener,
     /** 跨网络的那条路；为空时只在局域网里连。 */
-    private val tunnel: TunnelOpener? = { node, fingerprint, secret -> IrohDialer.shared.open(node, fingerprint, secret) },
+    private val tunnel: TunnelOpener? = irohOpener,
     /** 电脑离线时除了等 Bonjour，也等本机网络恢复或变化（[NetworkChanges.await]）；默认不等。 */
     private val networkChange: suspend () -> Unit = { awaitCancellation() },
 ) : HostLink {

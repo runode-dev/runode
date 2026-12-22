@@ -250,7 +250,7 @@ private fun FloatingButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    content: (@Composable () -> Unit)? = null,
+    busy: Boolean = false,
 ) {
     Box(
         modifier
@@ -260,7 +260,11 @@ private fun FloatingButton(
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
-        if (content != null) content() else Icon(icon, null, tint = Color.White, modifier = Modifier.size(20.dp))
+        if (busy) {
+            CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
+        } else {
+            Icon(icon, null, tint = Color.White, modifier = Modifier.size(20.dp))
+        }
     }
 }
 
@@ -269,13 +273,13 @@ private fun FloatingButton(
 private fun FloatingActions(model: ScreenModel, modifier: Modifier) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         if (model.locked) {
-            FloatingButton(AppIcons.lockOpen, stringResource(R.string.screen_unlock), { model.unlock() }, enabled = !model.unlocking) {
-                if (model.unlocking) {
-                    CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
-                } else {
-                    Icon(AppIcons.lockOpen, null, tint = Color.White, modifier = Modifier.size(20.dp))
-                }
-            }
+            FloatingButton(
+                AppIcons.lockOpen,
+                stringResource(R.string.screen_unlock),
+                { model.unlock() },
+                enabled = !model.unlocking,
+                busy = model.unlocking,
+            )
         }
         val touch = model.pointerMode == ScreenModel.PointerMode.Touch
         FloatingButton(

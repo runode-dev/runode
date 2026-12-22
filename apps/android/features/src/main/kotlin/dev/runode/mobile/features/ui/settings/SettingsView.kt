@@ -91,6 +91,7 @@ import dev.runode.mobile.features.ui.DisclosureChevron
 import dev.runode.mobile.features.ui.EmptyState
 import dev.runode.mobile.features.ui.ErrorDialog
 import dev.runode.mobile.features.ui.LeadingTitle
+import dev.runode.mobile.features.ui.ListSectionFooter
 import dev.runode.mobile.features.ui.ListSectionHeader
 import dev.runode.mobile.features.ui.ScreenPadding
 import dev.runode.mobile.features.ui.TopBar
@@ -194,7 +195,7 @@ private fun LazyListScope.section(key: String, header: Int, footer: Int?, rows: 
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             ListSectionHeader(stringResource(header))
             Column(Modifier.fillMaxWidth().cardBackground(themeColors, padding = 0.dp, shape = Shapes.group), content = rows)
-            if (footer != null) Footer(stringResource(footer))
+            if (footer != null) ListSectionFooter(stringResource(footer))
         }
     }
 }
@@ -516,7 +517,7 @@ private fun MachineSettingsView(
                     Column(Modifier.fillMaxWidth().cardBackground(colors, padding = 0.dp, shape = Shapes.group)) {
                         ButtonRow(stringResource(R.string.machine_delete), null, colors.failure) { confirmingDelete = true }
                     }
-                    Footer(stringResource(R.string.machine_delete_footer))
+                    ListSectionFooter(stringResource(R.string.machine_delete_footer))
                 }
             }
             item(key = "bottom") { Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars)) }
@@ -609,11 +610,6 @@ private fun LicenseView(license: License, onBack: () -> Unit) {
 @Composable
 private fun RowDivider() {
     HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 1.dp, color = themeColors.hairline)
-}
-
-@Composable
-private fun Footer(text: String) {
-    Text(text, style = Type.footnote, color = themeColors.secondary, modifier = Modifier.padding(horizontal = 4.dp))
 }
 
 /** 名字和右边的值。 */

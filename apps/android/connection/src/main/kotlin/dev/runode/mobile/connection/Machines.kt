@@ -170,7 +170,8 @@ class FileMachineStore(private val file: File) : MachineStore {
     }
 }
 
-internal object UUIDSerializer : KSerializer<UUID> {
+/** UUID 存成小写的带横线写法。 */
+object UUIDSerializer : KSerializer<UUID> {
     override val descriptor = PrimitiveSerialDescriptor("UUID", PrimitiveKind.STRING)
 
     override fun serialize(encoder: Encoder, value: UUID) = encoder.encodeString(value.toString())

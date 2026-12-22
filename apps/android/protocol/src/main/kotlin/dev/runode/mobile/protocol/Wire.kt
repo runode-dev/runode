@@ -150,15 +150,6 @@ internal fun typed(type: String, fields: JsonObjectBuilder.() -> Unit = {}): Jso
     fields()
 }
 
-/** RFC 3986 的非保留字符（字母、数字、`-._~`）原样，其余按 UTF-8 的每个字节写成大写的 `%XX`。 */
-internal fun percentEncode(text: String): String = buildString {
-    for (byte in text.encodeToByteArray()) {
-        val c = byte.toInt() and 0xFF
-        val ch = c.toChar()
-        if (c < 0x80 && (ch.isLetterOrDigit() || ch in "-._~")) append(ch) else append("%%%02X".format(c))
-    }
-}
-
 /** 解百分号编码，`+` 不当空格；`%` 后面不是两位十六进制数字、或者解出来不是合法 UTF-8 时为空。 */
 internal fun percentDecode(text: String): String? {
     if ('%' !in text) return text

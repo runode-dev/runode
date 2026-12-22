@@ -70,8 +70,8 @@ class ScreenConnection private constructor(
             machine: MachineRecord,
             keyStore: DeviceKeyStore,
             discovery: HostDiscovery,
-            open: TransportOpener = { target, fingerprint -> TlsChannel.open(target, fingerprint) },
-            tunnel: TunnelOpener? = { node, fingerprint, secret -> IrohDialer.shared.open(node, fingerprint, secret) },
+            open: TransportOpener = tlsOpener,
+            tunnel: TunnelOpener? = irohOpener,
         ): ScreenConnection = dial(
             machine,
             keyStore,
@@ -83,18 +83,16 @@ class ScreenConnection private constructor(
         )
 
         private suspend fun handshake(transport: FrameTransport, deviceId: String, key: DeviceKey): ScreenConnection {
-            val outcome = GateClient.run(transport, GateCredential.Auth(deviceId, key))
-            transport.send(Frame.control(ScreenClientMsg.ScreenHello(screenVersion)).encoded())
-            val reader = FrameReader(transport, outcome.decoder)
-            val ready = withLinkTimeout(GateClient.timeout, onTimeout = transport::close) {
-                when (val message = reader.nextControl().message(ScreenHostMsg.serializer())) {
-                    is ScreenHostMsg.Ready -> message.takeIf { it.displays.isNotEmpty() }
-                        ?: throw LinkFailure.ProtocolViolation("the computer reported no displays")
-                    is ScreenHostMsg.Incompatible -> throw LinkFailure.Incompatible("remote desktop version ${message.version}")
-                    else -> throw LinkFailure.ProtocolViolation("the computer did not report its displays first")
+            val hello = Frame.control(ScreenClientMsg.ScreenHello(screenVersion))
+            val (reader, message) = greet(transport, deviceId, key, hello, ScreenHostMsg.serializer())
+            return when (message) {
+                is ScreenHostMsg.Ready -> {
+                    if (message.displays.isEmpty()) throw LinkFailure.ProtocolViolation("the computer reported no displays")
+                    ScreenConnection(transport, reader.decoder, message)
                 }
+                is ScreenHostMsg.Incompatible -> throw LinkFailure.Incompatible("remote desktop version ${message.version}")
+                else -> throw LinkFailure.ProtocolViolation("the computer did not report its displays first")
             }
-            return ScreenConnection(transport, reader.decoder, ready)
         }
 
         private fun event(frame: Frame): ScreenEvent = when (frame.kind) {

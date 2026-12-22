@@ -45,7 +45,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -369,8 +368,7 @@ private fun MachineGroup(app: AppModel) {
     Column(
         Modifier
             .fillMaxWidth()
-            .background(colors.card, Shapes.group)
-            .border(1.dp, colors.hairline, Shapes.group),
+            .cardBackground(colors, padding = 0.dp, shape = Shapes.group),
     ) {
         machines.forEachIndexed { index, machine ->
             if (index > 0) HorizontalDivider(thickness = 1.dp, color = colors.hairline)
@@ -506,8 +504,7 @@ private fun ResumeCard(item: ResumeItem, live: SessionInfo?, onOpen: () -> Unit)
         Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 56.dp)
-            .background(colors.card, Shapes.group)
-            .border(1.dp, colors.hairline, Shapes.group)
+            .cardBackground(colors, padding = 0.dp, shape = Shapes.group)
             .clickable(onClickLabel = stringResource(R.string.open_terminal_hint), role = Role.Button, onClick = onOpen)
             .semantics(mergeDescendants = true) {}
             .padding(horizontal = 14.dp, vertical = 8.dp),

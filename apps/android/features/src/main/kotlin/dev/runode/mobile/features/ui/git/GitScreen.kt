@@ -30,7 +30,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -102,6 +101,7 @@ import dev.runode.mobile.features.ui.ErrorDialog
 import dev.runode.mobile.features.ui.LeadingTitle
 import dev.runode.mobile.features.ui.ListSectionHeader
 import dev.runode.mobile.features.ui.LoadingState
+import dev.runode.mobile.features.ui.MenuItem
 import dev.runode.mobile.features.ui.ScreenPadding
 import dev.runode.mobile.features.ui.TopBar
 import dev.runode.mobile.features.ui.theme.ActionKind
@@ -238,8 +238,8 @@ fun GitScreen(model: GitModel, onBack: () -> Unit) {
             if (model.loaded && status == null && model.linkState.isConnected) {
                 EmptyState(
                     stringResource(R.string.git_not_repo_title),
-                    stringResource(R.string.git_not_repo_detail),
                     Modifier.align(Alignment.Center),
+                    stringResource(R.string.git_not_repo_detail),
                 )
             } else if (!model.loaded && model.linkState.isConnected) {
                 LoadingState(stringResource(R.string.git_loading), Modifier.align(Alignment.Center))
@@ -323,22 +323,6 @@ private fun GitMoreMenu(model: GitModel, asTree: Boolean, onToggleTree: () -> Un
             }
         }
     }
-}
-
-@Composable
-private fun MenuItem(
-    text: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    enabled: Boolean = true,
-    color: Color = Color.Unspecified,
-    onClick: () -> Unit,
-) {
-    DropdownMenuItem(
-        text = { Text(text, color = color) },
-        leadingIcon = { Icon(icon, null, Modifier.size(18.dp), tint = if (color == Color.Unspecified) themeColors.primary else color) },
-        enabled = enabled,
-        onClick = onClick,
-    )
 }
 
 /** 分支卡片：分支名和上游，点了切分支；做到一半的操作的提醒；有远端时一排拉取、推送、同步。 */
@@ -738,13 +722,13 @@ private fun GitDiffScreen(model: GitModel, target: GitDiffTarget, onBack: () -> 
                 diff != null && model.diffTarget == target -> when {
                     diff.file.binary -> EmptyState(
                         stringResource(R.string.git_binary_title),
-                        stringResource(R.string.git_binary_detail),
                         Modifier.align(Alignment.Center),
+                        stringResource(R.string.git_binary_detail),
                     )
                     diff.hunks.isEmpty() -> EmptyState(
                         stringResource(R.string.git_nothing_title),
-                        stringResource(if (diff.truncated) R.string.git_too_large else R.string.git_no_line_changes),
                         Modifier.align(Alignment.Center),
+                        stringResource(if (diff.truncated) R.string.git_too_large else R.string.git_no_line_changes),
                     )
                     else -> {
                         val hunkWords = words?.takeIf { it.first == diff }?.second
@@ -791,13 +775,13 @@ private fun GitDiffScreen(model: GitModel, target: GitDiffTarget, onBack: () -> 
                 )
                 model.diffError != null -> EmptyState(
                     stringResource(R.string.git_diff_error_title),
-                    model.diffError?.resolve(),
                     Modifier.align(Alignment.Center),
+                    model.diffError?.resolve(),
                 )
                 else -> EmptyState(
                     stringResource(R.string.git_no_more_changes),
-                    stringResource(if (target.staged) R.string.git_no_staged_left else R.string.git_no_unstaged_left),
                     Modifier.align(Alignment.Center),
+                    stringResource(if (target.staged) R.string.git_no_staged_left else R.string.git_no_unstaged_left),
                 )
             }
         }

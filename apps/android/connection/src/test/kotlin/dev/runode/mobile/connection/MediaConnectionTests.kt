@@ -50,7 +50,7 @@ class MediaConnectionTests {
             val frame = assertNotNull(readFrame())
             assertEquals(FrameKind.Media, frame.kind)
             assertEquals(0u, frame.channel)
-            assertTrue(frame.payload.size <= MediaConnection.chunkBytes)
+            assertTrue(frame.payload.size <= mediaChunkBytes)
             frame.payload.copyInto(data, received)
             received += frame.payload.size
         }
@@ -60,7 +60,7 @@ class MediaConnectionTests {
 
     @Test
     fun theChunksFitInAFrame() {
-        assertTrue(MediaConnection.chunkBytes <= maxMediaFrame)
+        assertTrue(mediaChunkBytes <= maxMediaFrame)
     }
 
     @Test
@@ -73,7 +73,7 @@ class MediaConnectionTests {
         val connection = opened.await()
 
         // 比一块多一点，要分成两帧。
-        val image = ByteArray(MediaConnection.chunkBytes + 10) { it.toByte() }
+        val image = ByteArray(mediaChunkBytes + 10) { it.toByte() }
         val sending = scope.async { connection.send(image) }
         assertContentEquals(image, host.readMedia())
         host.send("""{"type":"saved","path":"/tmp/截图 1.png"}""")
@@ -96,7 +96,7 @@ class MediaConnectionTests {
         admit(host)
         val connection = opened.await()
 
-        val video = ByteArray(MediaConnection.chunkBytes * (MediaConnection.drainEvery + 1) + 7) { (it * 31).toByte() }
+        val video = ByteArray(mediaChunkBytes * (mediaDrainEvery + 1) + 7) { (it * 31).toByte() }
         val file = Files.createTempFile("media", ".mp4").toFile()
         try {
             file.writeBytes(video)
@@ -106,8 +106,8 @@ class MediaConnectionTests {
             host.send("""{"type":"saved","path":"/tmp/clip.mp4"}""")
             assertEquals("/tmp/clip.mp4", sending.await())
             val total = video.size.toLong()
-            val chunk = MediaConnection.chunkBytes.toLong()
-            val expected = (1..MediaConnection.drainEvery + 2).map { minOf(it * chunk, total) to total }
+            val chunk = mediaChunkBytes.toLong()
+            val expected = (1..mediaDrainEvery + 2).map { minOf(it * chunk, total) to total }
             assertEquals(expected, progress)
         } finally {
             file.delete()

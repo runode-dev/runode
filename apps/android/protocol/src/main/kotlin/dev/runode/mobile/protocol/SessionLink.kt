@@ -13,12 +13,6 @@ data class SessionLink(
     /** 会话编号，原样带着；对不对由打开它的一方核对。 */
     val session: String,
 ) {
-    /** 深链接；`machine` 按大写的 UUID 写。 */
-    val url: URI?
-        get() = runCatching {
-            URI("runode://$host?machine=${machine.toString().uppercase()}&session=${percentEncode(session)}")
-        }.getOrNull()
-
     companion object {
         /** 链接里 `runode://` 后面的那一段。 */
         const val host: String = "session"

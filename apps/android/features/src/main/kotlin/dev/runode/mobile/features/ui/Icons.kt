@@ -2,11 +2,10 @@ package dev.runode.mobile.features.ui
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.unit.dp
+import dev.runode.mobile.terminal.strokeIcon as stroke
 
 /** 界面上的图标：24 格坐标里的圆头描边（少数实心），颜色由 `Icon` 的 tint 给。 */
 internal object AppIcons {
@@ -91,17 +90,6 @@ internal object AppIcons {
 
     private fun circle(cx: Float, cy: Float, r: Float): String =
         "M${cx - r} ${cy}a$r $r 0 1 0 ${2 * r} 0a$r $r 0 1 0 -${2 * r} 0z"
-
-    private fun stroke(name: String, path: String, width: Float = 2f): ImageVector =
-        ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f)
-            .addPath(
-                addPathNodes(path),
-                stroke = SolidColor(Color.Black),
-                strokeLineWidth = width,
-                strokeLineCap = StrokeCap.Round,
-                strokeLineJoin = StrokeJoin.Round,
-            )
-            .build()
 
     private fun fill(name: String, path: String): ImageVector =
         ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f)

@@ -22,6 +22,7 @@ import dev.runode.mobile.protocol.ShellReport
 import dev.runode.mobile.protocol.TaskEntry
 import dev.runode.mobile.protocol.TaskSource
 import dev.runode.mobile.protocol.WindowLayout
+import dev.runode.mobile.protocol.programLabel
 import kotlin.time.ComparableTimeMark
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -108,7 +109,7 @@ sealed class SessionStatus {
             }
             val foreground = session.meta.foreground
             if (!session.meta.foregroundIsShell && !foreground.isNullOrEmpty()) {
-                return Running(Presentation.programLabel(foreground))
+                return Running(programLabel(foreground))
             }
             return Shell
         }
@@ -256,8 +257,7 @@ class SessionListModel(
     var theme by mutableStateOf<AppTheme?>(null)
         private set
 
-    var isSpawning by mutableStateOf(false)
-        private set
+    val isSpawning: Boolean get() = pendingSpawn != null
 
     var errorMessage by mutableStateOf<UiText?>(null)
 
@@ -305,7 +305,7 @@ class SessionListModel(
     private val screens = mutableSetOf<SessionId>()
 
     /** 在等回话的新开终端、新建工作区的请求。宿主对 `Open`、`OpenWorkspace`、`Spawn` 出错一定回带编号的 `Error`，不带编号的不认领。 */
-    private var pendingSpawn: PendingSpawn? = null
+    private var pendingSpawn by mutableStateOf<PendingSpawn?>(null)
 
     /** 在等回话的工作区改名的请求编号。 */
     private val pendingRenames = mutableSetOf<UInt>()
@@ -491,7 +491,6 @@ class SessionListModel(
      */
     fun spawn(near: SessionId? = null, agent: InstalledAgent? = null) {
         if (!connected || isSpawning) return
-        isSpawning = true
         val req = link.nextRequestId()
         val fallback = link.nextRequestId()
         pendingSpawn = PendingSpawn(req, fallback, UiText.res(R.string.spawn_failed), command = launch(agent))
@@ -554,7 +553,6 @@ class SessionListModel(
     fun createWorkspace(dir: String, name: String? = null) {
         directoryPicker = null
         if (!connected || isSpawning) return
-        isSpawning = true
         val req = link.nextRequestId()
         if (hasDesktopWindow) {
             pendingSpawn = PendingSpawn(req, null, UiText.res(R.string.create_workspace_failed))
@@ -577,7 +575,6 @@ class SessionListModel(
         }
         val dir = section.dir
         if (section.id !is SessionSection.Id.Workspace || dir == null || !connected || isSpawning) return
-        isSpawning = true
         val req = link.nextRequestId()
         pendingSpawn = PendingSpawn(req, null, UiText.res(R.string.spawn_failed), command = launch(agent))
         link.send(ClientMsg.OpenWorkspace(req, dir, false))
@@ -704,7 +701,6 @@ class SessionListModel(
             return true
         }
         if (isSpawning) return false
-        isSpawning = true
         val req = link.nextRequestId()
         val fallback = link.nextRequestId()
         val paste = link.nextRequestId()
@@ -848,7 +844,6 @@ class SessionListModel(
                     directoryPicker?.connectionLost()
                     // 回话随这条连接一起丢了，等下去按钮会一直灰着。
                     pendingSpawn = null
-                    isSpawning = false
                 }
             }
             is HostEvent.Ready -> {
@@ -981,7 +976,6 @@ class SessionListModel(
         if (pending == null || req != pending.req) return
         val command = pending.command
         pendingSpawn = null
-        isSpawning = false
         refresh()
         if (command != null) {
             // shortcut: 不等提示符就发，靠伪终端把输入攒着等 shell 读，shell 启动时清掉预输入的话命令会丢，那时改成等
@@ -1011,7 +1005,6 @@ class SessionListModel(
                     link.send(ClientMsg.Spawn(fallback, spawnSize, pending.cwd, IntegrationMode.Detect, true))
                 } else {
                     pendingSpawn = null
-                    isSpawning = false
                     errorMessage = UiText.res(R.string.failure_detail, pending.failure, Presentation.hostError(message))
                 }
             }

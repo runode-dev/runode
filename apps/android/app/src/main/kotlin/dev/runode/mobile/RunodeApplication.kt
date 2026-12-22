@@ -9,10 +9,10 @@ import dev.runode.mobile.connection.AndroidKeyStoreDeviceKeys
 import dev.runode.mobile.connection.ClientIdentity
 import dev.runode.mobile.connection.FileMachineStore
 import dev.runode.mobile.connection.FilesConnection
-import dev.runode.mobile.connection.FilesProgress
 import dev.runode.mobile.connection.HostConnection
 import dev.runode.mobile.connection.IrohDialer
 import dev.runode.mobile.connection.KeystoreUnlockPasswords
+import dev.runode.mobile.connection.MachineRecord
 import dev.runode.mobile.connection.MediaConnection
 import dev.runode.mobile.connection.NativeIroh
 import dev.runode.mobile.connection.NetworkChanges
@@ -25,14 +25,10 @@ import dev.runode.mobile.features.model.AppLanguage
 import dev.runode.mobile.features.model.AppModel
 import dev.runode.mobile.features.model.AppPreferences
 import dev.runode.mobile.features.model.DefaultsStore
-import dev.runode.mobile.features.model.FileService
-import dev.runode.mobile.features.model.MediaUploader
 import dev.runode.mobile.features.model.SharedPreferencesDefaults
 import dev.runode.mobile.features.model.SystemImagePreparer
 import dev.runode.mobile.features.model.SystemVideoPreparer
-import dev.runode.mobile.protocol.WriteMode
 import java.io.File
-import java.io.OutputStream
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 
@@ -58,7 +54,7 @@ class RunodeApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        NativeIroh.context = applicationContext
+        NativeIroh.applicationContext = applicationContext
         IrohDialer.shared.followNetwork(applicationContext)
     }
 
@@ -102,49 +98,11 @@ class RunodeApplication : Application() {
         )
         dependencies.installPush(context)
         // 连接过程中电脑的地址、iroh 公钥会更新，按存着的最新记录连。
-        dependencies.openScreen = { machine ->
-            ScreenConnection.open(store.all().firstOrNull { it.id == machine.id } ?: machine, keyStore, discovery)
-        }
-        dependencies.openSpeech = { machine ->
-            SpeechConnection.open(store.all().firstOrNull { it.id == machine.id } ?: machine, keyStore, discovery)
-        }
-        dependencies.openMedia = { machine ->
-            val connection = MediaConnection.open(store.all().firstOrNull { it.id == machine.id } ?: machine, keyStore, discovery)
-            object : MediaUploader {
-                override suspend fun send(data: ByteArray, progress: (sent: Long, total: Long) -> Unit): String =
-                    connection.send(data, progress)
-
-                override suspend fun send(file: File, progress: (sent: Long, total: Long) -> Unit): String =
-                    connection.send(file, progress)
-
-                override fun close() = connection.close()
-            }
-        }
-        dependencies.openFiles = { machine ->
-            val connection = FilesConnection.open(store.all().firstOrNull { it.id == machine.id } ?: machine, keyStore, discovery)
-            object : FileService {
-                override suspend fun list(path: String?) = connection.list(path)
-
-                override suspend fun read(path: String, max: Long) = connection.read(path, max)
-
-                override suspend fun download(path: String, output: OutputStream, progress: FilesProgress?) =
-                    connection.download(path, output, progress)
-
-                override suspend fun write(data: ByteArray, dir: String, name: String, mode: WriteMode) =
-                    connection.write(data, dir, name, mode)
-
-                override suspend fun upload(file: File, dir: String, name: String, mode: WriteMode, progress: FilesProgress?) =
-                    connection.upload(file, dir, name, mode, progress)
-
-                override suspend fun create(dir: String, name: String, isDir: Boolean) = connection.create(dir, name, isDir)
-
-                override suspend fun rename(path: String, name: String) = connection.rename(path, name)
-
-                override suspend fun trash(path: String) = connection.trash(path)
-
-                override fun close() = connection.close()
-            }
-        }
+        suspend fun latest(machine: MachineRecord) = store.all().firstOrNull { it.id == machine.id } ?: machine
+        dependencies.openScreen = { machine -> ScreenConnection.open(latest(machine), keyStore, discovery) }
+        dependencies.openSpeech = { machine -> SpeechConnection.open(latest(machine), keyStore, discovery) }
+        dependencies.openMedia = { machine -> MediaConnection.open(latest(machine), keyStore, discovery) }
+        dependencies.openFiles = { machine -> FilesConnection.open(latest(machine), keyStore, discovery) }
         dependencies.imagePreparer = SystemImagePreparer
         dependencies.videoPreparer = SystemVideoPreparer(context)
         dependencies.unlockPasswords = KeystoreUnlockPasswords(context)

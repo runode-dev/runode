@@ -34,11 +34,13 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -202,6 +204,12 @@ internal fun ListSectionHeader(title: String, modifier: Modifier = Modifier) {
     )
 }
 
+/** 列表里一节下面的说明小字。 */
+@Composable
+internal fun ListSectionFooter(text: String) {
+    Text(text, style = Type.footnote, color = themeColors.secondary, modifier = Modifier.padding(horizontal = 4.dp))
+}
+
 /** 屏幕预览的字是哪种深浅：一般是说明色；等你回答的卡片上要读的是 agent 的提问，用正文色。 */
 internal enum class PreviewTone { Primary, Secondary }
 
@@ -254,10 +262,7 @@ internal fun PromptOptions(prompt: AgentPrompt, layout: PromptOptionLayout, enab
                     enabled = enabled,
                     height = 46.dp,
                     selected = prompt.selection(option),
-                    modifier = Modifier.fillMaxWidth().semantics {
-                        contentDescription = label
-                        if (state != null) stateDescription = state
-                    },
+                    modifier = Modifier.fillMaxWidth().optionSemantics(label, state),
                 ) {
                     Row(
                         Modifier.fillMaxWidth().padding(start = 10.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
@@ -297,10 +302,7 @@ internal fun PromptOptions(prompt: AgentPrompt, layout: PromptOptionLayout, enab
                     enabled = enabled,
                     selected = prompt.selection(option),
                     contentPadding = 12.dp,
-                    modifier = Modifier.weight(1f).semantics {
-                        contentDescription = label
-                        if (state != null) stateDescription = state
-                    },
+                    modifier = Modifier.weight(1f).optionSemantics(label, state),
                 ) {
                     Text(
                         option.number.toString(),
@@ -347,10 +349,7 @@ internal fun PromptOptions(prompt: AgentPrompt, layout: PromptOptionLayout, enab
                                     expanded = false
                                     onPress(prompt.key(option))
                                 },
-                                modifier = Modifier.semantics {
-                                    contentDescription = description
-                                    if (state != null) stateDescription = state
-                                },
+                                modifier = Modifier.optionSemantics(description, state),
                             )
                         }
                     }
@@ -370,6 +369,12 @@ internal fun AgentPrompt.selection(option: AgentPrompt.Option): Boolean? = if (i
 @Composable
 internal fun checkboxState(checkbox: AgentPrompt.Checkbox?): String? =
     checkbox?.let { stringResource(if (it.checked) R.string.prompt_option_checked else R.string.prompt_option_unchecked) }
+
+/** 选项按钮给读屏念的：名字 [description]，和 [checkboxState] 给的 [state]。 */
+internal fun Modifier.optionSemantics(description: String, state: String?): Modifier = semantics {
+    contentDescription = description
+    if (state != null) stateDescription = state
+}
 
 /**
  * [PromptOptionLayout.Rows] 里选项的原文，合起来至多两行：有说明（[AgentPrompt.Option.detail]）时标签和说明各一行、说明淡一级，
@@ -433,7 +438,7 @@ internal fun agentClock(agent: Agent?, sinceMs: Long?): Instant {
 @Composable
 internal fun HapticOnChange(counter: Int, type: HapticFeedbackType) {
     val haptics = LocalHapticFeedback.current
-    var last by remember { mutableStateOf(counter) }
+    var last by remember { mutableIntStateOf(counter) }
     LaunchedEffect(counter) {
         if (counter != last) {
             last = counter
@@ -454,7 +459,6 @@ internal fun QuickReplyBar(
     layout: PromptOptionLayout = PromptOptionLayout.Rows,
     showsDraft: Boolean = true,
 ) {
-    val colors = themeColors
     HapticOnChange(model.deliveredCount, HapticFeedbackType.Confirm)
     HapticOnChange(model.failedCount, HapticFeedbackType.Reject)
     Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -481,12 +485,18 @@ internal fun QuickReplyBar(
             }
         }
         if (showsDraft) DraftField(model, enabled)
-        model.errorMessage?.let { error ->
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(AppIcons.warning, contentDescription = null, tint = colors.failure, modifier = Modifier.size(14.dp))
-                Text(error.resolve(), style = Type.footnote, color = colors.failure)
-            }
-        }
+        ReplyError(model)
+    }
+}
+
+/** 快速回复没送到时说原因的一行，没出错时不占地方。 */
+@Composable
+internal fun ReplyError(model: QuickReplyModel) {
+    val error = model.errorMessage ?: return
+    val color = themeColors.failure
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(AppIcons.warning, contentDescription = null, tint = color, modifier = Modifier.size(14.dp))
+        Text(error.resolve(), style = Type.footnote, color = color)
     }
 }
 
@@ -594,6 +604,23 @@ internal fun SpawnKindItems(agents: List<InstalledAgent>, onPick: (InstalledAgen
     }
 }
 
+/** 菜单里带图标的一项；不给 [color] 时文字和图标都用前景色。 */
+@Composable
+internal fun MenuItem(
+    text: String,
+    icon: ImageVector,
+    enabled: Boolean = true,
+    color: Color = Color.Unspecified,
+    onClick: () -> Unit,
+) {
+    DropdownMenuItem(
+        text = { Text(text, color = color) },
+        leadingIcon = { Icon(icon, null, Modifier.size(18.dp), tint = if (color == Color.Unspecified) themeColors.primary else color) },
+        enabled = enabled,
+        onClick = onClick,
+    )
+}
+
 /** 一家 agent 的 logo：按原色的照原样画，单色的和没收 logo 时用的通用图标染成 [tint]。只有图形，读屏不念。 */
 @Composable
 internal fun AgentLogoIcon(kind: AgentKind, modifier: Modifier = Modifier, tint: Color = LocalContentColor.current) {
@@ -670,9 +697,30 @@ internal fun ConfirmDialog(title: String, message: String, confirm: String, onCo
     )
 }
 
+/** 起名、改名的输入框，[confirm] 是确认键上的字；名字是空白时确认不了，交给 [onDone] 的去掉了首尾空白。 */
+@Composable
+internal fun NameDialog(title: String, initial: String, confirm: String, onDismiss: () -> Unit, onDone: (String) -> Unit) {
+    var name by remember { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(
+                enabled = name.isNotBlank(),
+                onClick = {
+                    onDismiss()
+                    onDone(name.trim())
+                },
+            ) { Text(confirm) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
+        title = { Text(title) },
+        text = { OutlinedTextField(name, { name = it }, label = { Text(stringResource(R.string.name_field)) }, singleLine = true) },
+    )
+}
+
 /** 一行字居中的空状态。 */
 @Composable
-internal fun EmptyState(title: String, detail: String? = null, modifier: Modifier = Modifier, actions: @Composable () -> Unit = {}) {
+internal fun EmptyState(title: String, modifier: Modifier = Modifier, detail: String? = null, actions: @Composable () -> Unit = {}) {
     Column(
         modifier.padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,

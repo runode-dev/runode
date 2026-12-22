@@ -19,6 +19,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.DeserializationStrategy
 
 /** 门禁时出示的凭据。 */
 sealed class GateCredential {
@@ -116,6 +117,23 @@ object GateClient {
             else -> throw LinkFailure.ProtocolViolation("unexpected gate reply")
         }
     }
+}
+
+/**
+ * 用配对过的 [deviceId] 和 [key] 过门禁，发 [hello]，在 [GateClient.timeout] 内读电脑的第一条控制帧。返回接着读这条连接用的
+ * [FrameReader] 和按 [reply] 解出来的那条消息。
+ */
+internal suspend fun <T> greet(
+    transport: FrameTransport,
+    deviceId: String,
+    key: DeviceKey,
+    hello: Frame,
+    reply: DeserializationStrategy<T>,
+): Pair<FrameReader, T> {
+    val outcome = GateClient.run(transport, GateCredential.Auth(deviceId, key))
+    transport.send(hello.encoded())
+    val reader = FrameReader(transport, outcome.decoder)
+    return reader to withLinkTimeout(GateClient.timeout, onTimeout = transport::close) { reader.nextControl().message(reply) }
 }
 
 /**

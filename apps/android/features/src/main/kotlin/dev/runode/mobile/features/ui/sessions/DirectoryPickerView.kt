@@ -52,6 +52,7 @@ import dev.runode.mobile.features.ui.CircleIconButton
 import dev.runode.mobile.features.ui.DisclosureChevron
 import dev.runode.mobile.features.ui.EmptyState
 import dev.runode.mobile.features.ui.LeadingTitle
+import dev.runode.mobile.features.ui.ListSectionFooter
 import dev.runode.mobile.features.ui.ListSectionHeader
 import dev.runode.mobile.features.ui.LoadingState
 import dev.runode.mobile.features.ui.ScreenPadding
@@ -122,7 +123,9 @@ internal fun DirectoryPickerView(
                                     overflow = TextOverflow.StartEllipsis,
                                 )
                             }
-                            Footer(stringResource(if (hasDesktopWindow) R.string.picker_footer_workspace else R.string.picker_footer_background))
+                            ListSectionFooter(
+                                stringResource(if (hasDesktopWindow) R.string.picker_footer_workspace else R.string.picker_footer_background),
+                            )
                         }
                     }
                     if (hasDesktopWindow) {
@@ -153,14 +156,14 @@ internal fun DirectoryPickerView(
                                 }
                             }
                         }
-                        if (picker.truncated) Footer(stringResource(R.string.picker_truncated))
+                        if (picker.truncated) ListSectionFooter(stringResource(R.string.picker_truncated))
                     }
                 }
             }
             val error = picker.errorMessage
             when {
                 error != null -> Box(Modifier.fillMaxSize().background(colors.page), contentAlignment = Alignment.Center) {
-                    EmptyState(stringResource(R.string.picker_error_title), error.resolve()) {
+                    EmptyState(stringResource(R.string.picker_error_title), detail = error.resolve()) {
                         Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             SurfaceButton(ActionKind.Raised, onClick = { picker.retry() }, contentPadding = 16.dp) {
                                 Text(stringResource(R.string.action_retry), style = Type.subheadline)
@@ -192,11 +195,6 @@ internal fun DirectoryPickerView(
             Text(stringResource(R.string.picker_create), style = Type.headline)
         }
     }
-}
-
-@Composable
-private fun Footer(text: String) {
-    Text(text, style = Type.footnote, color = themeColors.secondary, modifier = Modifier.padding(horizontal = 4.dp))
 }
 
 @Composable

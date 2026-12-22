@@ -348,8 +348,8 @@ data class SessionMeta(
         }
 }
 
-/** 界面上写的程序名：进程名去掉 Windows 可执行文件的 `.exe`。 */
-internal fun programLabel(name: String): String {
+/** 界面上写的程序名：Windows 上的进程名带着 `.exe`，写成 `powershell` 而不是 `powershell.exe`。 */
+fun programLabel(name: String): String {
     if (name.length <= 4 || !name.lowercase().endsWith(".exe")) return name
     return name.dropLast(4)
 }

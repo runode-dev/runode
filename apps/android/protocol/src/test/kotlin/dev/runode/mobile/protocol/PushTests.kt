@@ -88,14 +88,9 @@ class PushTests {
 
 class SessionLinkTests {
     @Test
-    fun deepLinkRoundTrips() {
-        val link = SessionLink(sampleMachine, sampleSession)
-        val url = assertNotNull(link.url)
-        assertEquals(
-            "runode://session?machine=6F9619FF-8B86-D011-B42D-00C04FC964FF&session=0123456789abcdef0011223344556677",
-            url.toString(),
-        )
-        assertEquals(link, SessionLink(url))
+    fun readsDeepLinks() {
+        val url = "runode://session?machine=6F9619FF-8B86-D011-B42D-00C04FC964FF&session=0123456789abcdef0011223344556677"
+        assertEquals(SessionLink(sampleMachine, sampleSession), SessionLink(URI(url)))
     }
 
     @Test

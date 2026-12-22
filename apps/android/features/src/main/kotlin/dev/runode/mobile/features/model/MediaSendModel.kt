@@ -7,10 +7,12 @@ import android.graphics.ImageDecoder
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.graphics.createBitmap
 import dev.runode.mobile.connection.HostLink
 import dev.runode.mobile.connection.LinkFailure
 import dev.runode.mobile.connection.MachineRecord
 import dev.runode.mobile.connection.MediaFailure
+import dev.runode.mobile.connection.MediaUploader
 import dev.runode.mobile.features.R
 import dev.runode.mobile.protocol.ClientMsg
 import dev.runode.mobile.protocol.SessionId
@@ -36,17 +38,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /** 连上一台电脑收图片和视频的地方。App 入口给真的（`MediaConnection.open`），演示模式和测试不给。 */
 typealias MediaOpener = suspend (MachineRecord) -> MediaUploader
-
-/** 收图片和视频的一条连接，真的是 `MediaConnection`，测试换成假的。[send] 的 `progress` 报这个文件已发、一共的字节数。 */
-interface MediaUploader {
-    /** 发一张编好的图片，返回它在电脑上的绝对路径。 */
-    suspend fun send(data: ByteArray, progress: (sent: Long, total: Long) -> Unit): String
-
-    /** 边读边发 [file]，返回它在电脑上的绝对路径。 */
-    suspend fun send(file: File, progress: (sent: Long, total: Long) -> Unit): String
-
-    fun close()
-}
 
 /** 发之前处理图片，真的是 [SystemImagePreparer]，测试换成假的。 */
 fun interface ImagePreparer {
@@ -95,9 +86,6 @@ class MediaSendModel internal constructor(
     /** 读图片、处理图片、删临时文件在哪里跑；测试换成测试的调度器。 */
     private val work: CoroutineDispatcher,
 ) {
-    constructor(openMedia: MediaOpener?, imagePreparer: ImagePreparer?, videoPreparer: VideoPreparer?) :
-        this(openMedia, imagePreparer, videoPreparer, Dispatchers.IO)
-
     sealed class Phase {
         data object Idle : Phase()
 
@@ -265,8 +253,7 @@ class MediaSendModel internal constructor(
             is MediaFailure -> UiText.res(R.string.media_failed_on_computer, error.reason)
             is MediaUnreadable -> UiText.res(if (error.video) R.string.media_video_unreadable else R.string.media_image_unreadable)
             is MediaTooLarge -> UiText.res(if (error.video) R.string.media_video_too_large else R.string.media_image_too_large)
-            is LinkFailure -> Presentation.linkFailure(error)
-            else -> UiText.Raw(error.message ?: error.toString())
+            else -> Presentation.errorText(error)
         }
 
         /** 读出 [input] 里的整张图片；读到超过 [limit] 字节时不再读，抛 [MediaTooLarge]。 */
@@ -321,7 +308,7 @@ object SystemImagePreparer : ImagePreparer {
     /** JPEG 没有透明：透明的地方铺白底，不然变成黑的。 */
     private fun encodeJpeg(bitmap: Bitmap): ByteArray {
         if (!bitmap.hasAlpha()) return encode(bitmap, Bitmap.CompressFormat.JPEG, jpegQuality)
-        val opaque = Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888)
+        val opaque = createBitmap(bitmap.width, bitmap.height)
         try {
             Canvas(opaque).apply {
                 drawColor(Color.WHITE)

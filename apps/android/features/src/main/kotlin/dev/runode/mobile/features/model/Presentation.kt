@@ -14,6 +14,7 @@ import dev.runode.mobile.protocol.HostMsg
 import dev.runode.mobile.protocol.PairingInvitationError
 import dev.runode.mobile.protocol.SessionInfo
 import dev.runode.mobile.protocol.TaskSource
+import dev.runode.mobile.protocol.programLabel
 import java.time.Duration
 import java.time.Instant
 import kotlin.math.ceil
@@ -213,6 +214,10 @@ object Presentation {
         is LinkFailure.KeyStore -> UiText.res(R.string.failure_key_store, failure.detail)
     }
 
+    /** 没有专门说法的错：连接的失败按种类说，别的用它自带的消息。 */
+    fun errorText(error: Throwable): UiText =
+        if (error is LinkFailure) linkFailure(error) else UiText.Raw(error.message ?: error.toString())
+
     /** 配对链接读不了的说法。 */
     fun pairingInvitationError(error: PairingInvitationError): UiText = when (error) {
         PairingInvitationError.NotAnInvitation -> UiText.res(R.string.pairing_link_invalid)
@@ -378,12 +383,6 @@ object Presentation {
         }
     }
 
-    /** 一节标题前的图标名（`moon.zzz`、`folder`），界面换成自己的图标。 */
-    fun sectionSymbol(section: SessionSection): String = when (section.id) {
-        SessionSection.Id.Background -> "moon.zzz"
-        is SessionSection.Id.Workspace -> "folder"
-    }
-
     /** 一节标题下面那行小字：工作区的目录，开着不止一个窗口时带上第几个窗口；后台那一节说明它是什么。 */
     fun sectionDetail(section: SessionSection): UiText? = when (section.id) {
         SessionSection.Id.Background -> UiText.res(R.string.section_background_detail)
@@ -469,19 +468,6 @@ object Presentation {
         val levels = cwd.substring(dir.length).split('/').count { it.isNotEmpty() }
         return UiText.Raw("$file · ${List(levels) { ".." }.joinToString("/")}")
     }
-
-    /** 一组命令前的图标名，界面换成自己的图标。 */
-    fun taskSourceSymbol(source: TaskSource): String = when (source.kind) {
-        TaskSource.Kind.Custom -> "star"
-        TaskSource.Kind.Global -> "globe"
-        TaskSource.Kind.Makefile -> "hammer"
-        TaskSource.Kind.PackageJson -> "shippingbox"
-        TaskSource.Kind.Unknown -> "terminal"
-    }
-
-    /** 界面上写的程序名：Windows 上的进程名带着 `.exe`，写成 `powershell` 而不是 `powershell.exe`。 */
-    internal fun programLabel(name: String): String =
-        if (name.length > 4 && name.lowercase().endsWith(".exe")) name.dropLast(4) else name
 
     /** 菜单里命令那一节的标题：终端结束了时说明为什么点不了，前台在跑别的程序时说明命令会在新终端里跑。 */
     fun tasksHeader(session: SessionInfo): UiText {
