@@ -67,6 +67,12 @@
                         }
                     }
                     .themedRows()
+                    if !picker.isLoading, picker.path != nil, picker.visibleDirs.isEmpty {
+                        Section {
+                            ContentUnavailableView("没有子目录", systemImage: "folder")
+                                .plainListRow()
+                        }
+                    }
                 }
                 .themedForm()
                 .disabled(picker.isLoading)
@@ -85,8 +91,6 @@
                         .background(colors.page)
                     } else if picker.isLoading, picker.path == nil {
                         ProgressView("正在读取目录…")
-                    } else if !picker.isLoading, picker.path != nil, picker.visibleDirs.isEmpty {
-                        ContentUnavailableView("没有子目录", systemImage: "folder")
                     }
                 }
                 .navigationTitle("新建工作区")

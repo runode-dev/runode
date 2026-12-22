@@ -159,6 +159,9 @@ internal fun DirectoryPickerView(
                         if (picker.truncated) ListSectionFooter(stringResource(R.string.picker_truncated))
                     }
                 }
+                if (!picker.isLoading && path != null && picker.visibleDirs.isEmpty()) {
+                    item(key = "empty") { EmptyState(stringResource(R.string.picker_empty), modifier = Modifier.fillMaxWidth()) }
+                }
             }
             val error = picker.errorMessage
             when {
@@ -177,8 +180,6 @@ internal fun DirectoryPickerView(
                     }
                 }
                 picker.isLoading && path == null -> LoadingState(stringResource(R.string.picker_loading), Modifier.align(Alignment.Center))
-                !picker.isLoading && path != null && picker.visibleDirs.isEmpty() ->
-                    EmptyState(stringResource(R.string.picker_empty), modifier = Modifier.align(Alignment.Center))
             }
         }
         SurfaceButton(

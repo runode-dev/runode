@@ -1,8 +1,12 @@
 package dev.runode.mobile.features.ui
 
 import android.content.Context
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -12,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.runode.mobile.connection.HostEvent
@@ -24,6 +29,7 @@ import dev.runode.mobile.features.model.AppDependencies
 import dev.runode.mobile.features.model.AppModel
 import dev.runode.mobile.features.model.AppPreferences
 import dev.runode.mobile.features.model.DefaultsStore
+import dev.runode.mobile.features.model.DirectoryPickerModel
 import dev.runode.mobile.features.model.FakeLink
 import dev.runode.mobile.features.model.FakePairing
 import dev.runode.mobile.features.model.FakeScreenTransport
@@ -34,6 +40,7 @@ import dev.runode.mobile.features.model.machineRecord
 import dev.runode.mobile.features.model.sessionB
 import dev.runode.mobile.features.model.smallGrid
 import dev.runode.mobile.features.ui.screen.RemoteDesktopPage
+import dev.runode.mobile.features.ui.sessions.DirectoryPickerView
 import dev.runode.mobile.protocol.ClientMsg
 import dev.runode.mobile.protocol.GitFile
 import dev.runode.mobile.protocol.GitFileDiff
@@ -186,6 +193,43 @@ class PageTests {
         compose.waitUntil(TIMEOUT_MS) { link.sent.any { it is ClientMsg.OpenWorkspace } }
         val open = assertIs<ClientMsg.OpenWorkspace>(link.sent.first { it is ClientMsg.OpenWorkspace })
         assertEquals("/Users/ethan/dev", open.dir)
+    }
+
+    /** 筛着的时候会话全没了：只留筛选那一行的空状态，整页的空状态切回全部才出，两块不叠在一起。 */
+    @Test fun aFilteredListWithNoTerminalsShowsOneEmptyState() {
+        val app = app()
+        connect(app)
+        onMain { app.path = listOf(Route.Machine(machine.id)) }
+        compose.setContent { RunodeApp(app) }
+        compose.onNodeWithText(context.getString(R.string.filter_waiting)).performClick()
+        onMain {
+            val list = assertNotNull(app.sessionList(machine.id))
+            list.handle(HostEvent.Message(HostMsg.SessionList(emptyList())))
+            val layout = link.sent.filterIsInstance<ClientMsg.Layout>().last()
+            list.handle(HostEvent.Message(HostMsg.Layout(layout.req, emptyList())))
+        }
+        compose.onNodeWithText(context.getString(R.string.filter_empty_waiting)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.sessions_empty_title)).assertDoesNotExist()
+        compose.onNodeWithText(context.getString(R.string.filter_show_all)).performClick()
+        compose.onNodeWithText(context.getString(R.string.sessions_empty_title)).assertIsDisplayed()
+    }
+
+    /** 横屏时列表只有几行高，「没有子目录」也排在「上一级」下面，不盖住上面的行。 */
+    @Test fun theNoSubfoldersNoteStaysBelowTheRowsOnAShortPage() {
+        val picker = DirectoryPickerModel(link)
+        onMain {
+            picker.load(null)
+            val request = assertIs<ClientMsg.ListDirs>(link.sent.last())
+            picker.handle(HostMsg.Dirs(request.req, "/Users/ethan/empty", emptyList(), truncated = false))
+        }
+        compose.setContent {
+            Box(Modifier.height(480.dp)) { DirectoryPickerView(picker, hasDesktopWindow = true, onCancel = {}, onChoose = { _, _ -> }) }
+        }
+        // 屏幕矮、字大时这一行还没组合出来，先滚过去。
+        compose.onNode(hasScrollAction()).performScrollToNode(hasText(context.getString(R.string.picker_empty)))
+        val parent = compose.onNodeWithText(context.getString(R.string.picker_parent)).getUnclippedBoundsInRoot()
+        val note = compose.onNodeWithText(context.getString(R.string.picker_empty)).getUnclippedBoundsInRoot()
+        assertTrue(note.top >= parent.bottom, "note $note, parent $parent")
     }
 
     @Test fun tappingTheRemoteScreenClicksThere() {

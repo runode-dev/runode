@@ -214,8 +214,8 @@ fun SessionListView(
                     }
                     item(key = "bottom") { Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars)) }
                 }
-                // 空工作区收在列表底下那张卡里，整页的空状态只在一节都没有时出。
-                if (model.loaded && model.sections.isEmpty() && connected) {
+                // 空工作区收在列表底下那张卡里，筛不出会话时列表里有 [FilterEmpty]；整页的空状态只在看全部、一节都没有时出。
+                if (model.loaded && filter == SessionFilter.All && model.sections.isEmpty() && connected) {
                     EmptyState(
                         stringResource(R.string.sessions_empty_title),
                         Modifier.align(Alignment.Center),

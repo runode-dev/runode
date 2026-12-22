@@ -120,8 +120,9 @@
             .cardList()
             .animation(.default, value: sections.map(\.sessions.count))
             .overlay {
-                // 整页的空状态只在一节都没有时出：有工作区、只是都没有终端时列的是 `EmptyWorkspaces`。
-                if model.loaded, model.sections.isEmpty, model.linkState.isConnected {
+                // 整页的空状态只在看全部、一节都没有时出：有工作区、只是都没有终端时列的是 `EmptyWorkspaces`，
+                // 筛不出会话时列的是 `FilterEmptyRow`。
+                if model.loaded, filter == .all, model.sections.isEmpty, model.linkState.isConnected {
                     ContentUnavailableView {
                         Label("这台电脑上没有终端", systemImage: "terminal")
                     } description: {
