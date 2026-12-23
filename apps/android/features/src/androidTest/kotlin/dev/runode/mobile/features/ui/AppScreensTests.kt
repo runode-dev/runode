@@ -4,11 +4,15 @@ import android.view.View
 import android.view.WindowInsets
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.runode.mobile.connection.HostEvent
@@ -175,6 +179,32 @@ class AppScreensTests {
 
         compose.onNodeWithContentDescription(context.getString(R.string.action_back)).performClick()
         compose.waitUntil(KEYBOARD_TIMEOUT_MS) { !keyboardOpen() }
+    }
+
+    /** 设备名的输入框在设置页最下面：键盘弹出来不盖住它，下面的留白也露着。 */
+    @Test fun theKeyboardDoesNotCoverTheDeviceName() {
+        val app = app()
+        onMain { app.showingSettings = true }
+        var page: View? = null
+        compose.setContent {
+            page = LocalView.current
+            RunodeApp(app)
+        }
+        val field = hasContentDescription(context.getString(R.string.settings_device_name))
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(field)
+        compose.onNode(field).performClick()
+        compose.waitUntil(KEYBOARD_TIMEOUT_MS) {
+            onMain { assertNotNull(page).rootWindowInsets.isVisible(WindowInsets.Type.ime()) }
+        }
+        val keyboardTop = onMain {
+            val root = assertNotNull(page).rootView
+            root.height - root.rootWindowInsets.getInsets(WindowInsets.Type.ime()).bottom
+        }
+        val margin = with(compose.density) { 14.dp.toPx() }
+        compose.waitUntil("the field is above the keyboard at $keyboardTop", TIMEOUT_MS) {
+            val node = compose.onNode(field).fetchSemanticsNode()
+            node.positionInWindow.y + node.size.height + margin <= keyboardTop
+        }
     }
 
     @Test fun aPastedLinkStartsPairingAndTheResultStaysOnScreen() {
