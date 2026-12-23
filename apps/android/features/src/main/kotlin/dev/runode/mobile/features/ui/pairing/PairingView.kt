@@ -27,16 +27,18 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -371,7 +373,7 @@ private fun PasteLinkSheet(model: PairingModel, onSubmit: () -> Unit, onDismiss:
     val opened = remember { model.linkText.isNotEmpty() }
     val confirmsOnly = opened && model.invitation != null
     val focus = remember { FocusRequester() }
-    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val state = rememberBottomSheetState(SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state, containerColor = colors.card) {
         Column(
             Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
@@ -401,11 +403,10 @@ private fun PasteLinkSheet(model: PairingModel, onSubmit: () -> Unit, onDismiss:
                         Text(placeholder, style = Type.footnote, fontFamily = FontFamily.Monospace, color = colors.tertiary)
                     }
                     BasicTextField(
-                        value = model.linkText,
-                        onValueChange = { model.linkText = it },
+                        state = model.linkField,
                         textStyle = Type.footnote.copy(fontFamily = FontFamily.Monospace, color = colors.primary),
                         cursorBrush = SolidColor(colors.primary),
-                        maxLines = 3,
+                        lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 3),
                         keyboardOptions = KeyboardOptions(
                             capitalization = KeyboardCapitalization.None,
                             autoCorrectEnabled = false,

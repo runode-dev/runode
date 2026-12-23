@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -414,11 +415,10 @@ private fun CommitCard(model: GitModel) {
         Box(Modifier.fillMaxWidth().background(colors.fill, Shapes.inner).padding(10.dp)) {
             if (model.commitMessage.isEmpty()) Text(placeholder, style = Type.body, color = colors.tertiary)
             BasicTextField(
-                value = model.commitMessage,
-                onValueChange = { model.commitMessage = it },
+                state = model.commitMessageField,
                 textStyle = Type.body.copy(color = colors.primary),
                 cursorBrush = SolidColor(colors.primary),
-                maxLines = 6,
+                lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 6),
                 modifier = Modifier.fillMaxWidth().semantics { contentDescription = placeholder },
             )
         }

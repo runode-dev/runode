@@ -158,7 +158,7 @@ class IrohDialer(
     /** 本机网络可能变了，告诉建着的端点；一个也没有时不碰原生库。 */
     fun networkChanged() {
         if (synchronized(lock) { pool.count } == 0) return
-        detached.launch { runCatching { native.networkChanged() } }
+        detached.launch { val _ = runCatching { native.networkChanged() } }
     }
 
     /**
@@ -214,7 +214,9 @@ class IrohDialer(
     private fun closeLater(endpoints: List<Deferred<Long>>) {
         if (endpoints.isEmpty()) return
         detached.launch {
-            for (endpoint in endpoints) runCatching { native.closeEndpoint(endpoint.await()) }
+            for (endpoint in endpoints) {
+                val _ = runCatching { native.closeEndpoint(endpoint.await()) }
+            }
         }
     }
 

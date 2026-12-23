@@ -19,14 +19,13 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -78,7 +77,7 @@ internal fun DirectoryPickerView(
     onChoose: (dir: String, name: String) -> Unit,
 ) {
     val colors = themeColors
-    var name by rememberSaveable { mutableStateOf("") }
+    val name = rememberTextFieldState()
     BackHandler(onBack = onCancel)
     val path = picker.path
     val hiddenLabel = stringResource(R.string.picker_show_hidden)
@@ -125,7 +124,7 @@ internal fun DirectoryPickerView(
                         item(key = "name") {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 ListSectionHeader(stringResource(R.string.name_field))
-                                NameField(name, path.trimEnd('/').substringAfterLast('/').ifEmpty { path }) { name = it }
+                                NameField(name, path.trimEnd('/').substringAfterLast('/').ifEmpty { path })
                             }
                         }
                     }
@@ -177,7 +176,7 @@ internal fun DirectoryPickerView(
         }
         SurfaceButton(
             ActionKind.Primary,
-            onClick = { if (picker.canChoose) path?.let { onChoose(it, name) } },
+            onClick = { if (picker.canChoose) path?.let { onChoose(it, name.text.toString()) } },
             enabled = picker.canChoose,
             height = 50.dp,
             cornerRadius = 15.dp,
@@ -225,7 +224,7 @@ private fun FolderRow(
 
 /** 工作区名字的输入框，[placeholder] 是空着时按目录取的名字。 */
 @Composable
-private fun NameField(value: String, placeholder: String, onChange: (String) -> Unit) {
+private fun NameField(state: TextFieldState, placeholder: String) {
     val colors = themeColors
     val label = stringResource(R.string.name_field)
     Box(
@@ -233,11 +232,10 @@ private fun NameField(value: String, placeholder: String, onChange: (String) -> 
             .fillMaxWidth()
             .cardBackground(colors, padding = 14.dp, shape = Shapes.group),
     ) {
-        if (value.isEmpty()) Text(placeholder, style = Type.body, color = colors.tertiary, maxLines = 1)
+        if (state.text.isEmpty()) Text(placeholder, style = Type.body, color = colors.tertiary, maxLines = 1)
         BasicTextField(
-            value = value,
-            onValueChange = onChange,
-            singleLine = true,
+            state = state,
+            lineLimits = TextFieldLineLimits.SingleLine,
             textStyle = Type.body.copy(color = colors.primary),
             cursorBrush = SolidColor(colors.primary),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),

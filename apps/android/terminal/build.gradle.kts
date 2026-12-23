@@ -10,6 +10,7 @@ val ghosttyVtTriples = listOf("aarch64-linux-android", "x86_64-linux-android")
 android {
     namespace = "dev.runode.mobile.terminal"
     compileSdk = libs.versions.compile.sdk.get().toInt()
+    compileSdkMinor = libs.versions.compile.sdkMinor.get().toInt()
     ndkVersion = libs.versions.ndk.get()
 
     defaultConfig {

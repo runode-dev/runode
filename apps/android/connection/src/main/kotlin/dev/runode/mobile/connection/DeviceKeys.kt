@@ -96,7 +96,7 @@ fun DeviceKeyStore.deleteKeyAndTunnel(machine: UUID): List<ByteArray> = synchron
         runCatching { storedTunnelSecret(machine) }.getOrNull(),
         temporaryTunnelSecrets.remove(machine),
     ).distinctBy { it.toList() }
-    runCatching { deleteKey(machine) }
+    val _ = runCatching { deleteKey(machine) }
     secrets
 }
 

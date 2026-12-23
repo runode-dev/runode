@@ -10,6 +10,7 @@ val protocolFixtures: File = repositoryRoot.resolve("crates/protocol/tests/fixtu
 android {
     namespace = "dev.runode.mobile.connection"
     compileSdk = libs.versions.compile.sdk.get().toInt()
+    compileSdkMinor = libs.versions.compile.sdkMinor.get().toInt()
 
     defaultConfig {
         minSdk = libs.versions.min.sdk.get().toInt()

@@ -173,8 +173,10 @@ class FileBrowserModel(val machine: MachineRecord, private val start: String?, p
                 errorMessage = message(e)
             } finally {
                 withContext(NonCancellable + Dispatchers.IO) {
-                    runCatching { output.close() }
-                    if (!finished) runCatching { discard() }
+                    val _ = runCatching { output.close() }
+                    if (!finished) {
+                        val _ = runCatching { discard() }
+                    }
                 }
                 finishTransfer()
             }

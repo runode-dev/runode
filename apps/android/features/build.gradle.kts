@@ -16,6 +16,7 @@ val messageFixture: File = repositoryRoot.resolve("crates/protocol/tests/fixture
 android {
     namespace = "dev.runode.mobile.features"
     compileSdk = libs.versions.compile.sdk.get().toInt()
+    compileSdkMinor = libs.versions.compile.sdkMinor.get().toInt()
 
     defaultConfig {
         minSdk = libs.versions.min.sdk.get().toInt()
@@ -33,8 +34,8 @@ android {
 
     // 假的连接、配对和画终端的一方，JVM 上的测试和设备上的测试（要 VT 的终端页）共用。
     sourceSets {
-        getByName("test").kotlin.srcDir("src/sharedTest/kotlin")
-        getByName("androidTest").kotlin.srcDir("src/sharedTest/kotlin")
+        getByName("test").kotlin.directories += "src/sharedTest/kotlin"
+        getByName("androidTest").kotlin.directories += "src/sharedTest/kotlin"
     }
 
     testOptions {

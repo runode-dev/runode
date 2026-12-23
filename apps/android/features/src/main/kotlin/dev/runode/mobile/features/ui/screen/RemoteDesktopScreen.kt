@@ -37,13 +37,16 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextObfuscationMode
+import androidx.compose.foundation.text.input.placeCursorAtEnd
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -57,6 +60,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -93,13 +97,10 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
@@ -848,7 +849,21 @@ private fun KeyInput(model: ScreenModel, visible: Boolean) {
     val focus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
-    var value by remember { mutableStateOf(TextFieldValue(Sentinel, TextRange(Sentinel.length))) }
+    val input = remember { TextFieldState(Sentinel) }
+    LaunchedEffect(model) {
+        var composing = false
+        snapshotFlow { input.text.toString().removePrefix(Sentinel) to (input.composition != null) }.collect { (typed, composed) ->
+            // 按住修饰键时打的字母、数字是快捷键，拼音这类输入法也先拿去组字：不等组完。
+            val shortcut = !composing && ScreenModel.input(typed, model.stickyMods) is ScreenInput.Key
+            composing = composed && !shortcut
+            if (composing || typed.isEmpty()) return@collect
+            typed.split('\n').forEachIndexed { index, line ->
+                if (index > 0) model.press("Enter")
+                if (line.isNotEmpty()) model.type(line)
+            }
+            input.setTextAndPlaceCursorAtEnd(Sentinel)
+        }
+    }
     LaunchedEffect(visible) {
         if (visible) {
             focus.requestFocus()
@@ -859,24 +874,14 @@ private fun KeyInput(model: ScreenModel, visible: Boolean) {
         }
     }
     BasicTextField(
-        value = value,
-        onValueChange = { next ->
-            val typed = next.text.removePrefix(Sentinel)
-            // 按住修饰键时打的字母、数字是快捷键，拼音这类输入法也先拿去组字：不等组完。
-            val shortcut = value.composition == null && ScreenModel.input(typed, model.stickyMods) is ScreenInput.Key
-            if (next.composition != null && !shortcut) {
-                value = next
-                return@BasicTextField
-            }
-            if (!next.text.startsWith(Sentinel)) {
+        state = input,
+        // 当场发退格、放回 Sentinel：上面的 snapshotFlow 只看得到最后的样子，连着删几下会并成一下。
+        inputTransformation = {
+            if (!asCharSequence().startsWith(Sentinel)) {
                 model.press("Backspace")
-            } else {
-                typed.split('\n').forEachIndexed { index, line ->
-                    if (index > 0) model.press("Enter")
-                    if (line.isNotEmpty()) model.type(line)
-                }
+                replace(0, length, Sentinel)
+                placeCursorAtEnd()
             }
-            value = TextFieldValue(Sentinel, TextRange(Sentinel.length))
         },
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
         textStyle = Type.body.copy(color = Color.Transparent),
@@ -889,11 +894,12 @@ private fun KeyInput(model: ScreenModel, visible: Boolean) {
 @Composable
 private fun UnlockDialog(model: ScreenModel) {
     val colors = themeColors
-    var password by remember { mutableStateOf("") }
+    // 不用 rememberTextFieldState：它会把密码存进页面的保存状态。
+    val password = remember { TextFieldState() }
     var keep by remember { mutableStateOf(true) }
     val focus = remember { FocusRequester() }
     fun send() {
-        if (password.isNotEmpty()) model.unlock(password, keep)
+        if (password.text.isNotEmpty()) model.unlock(password.text.toString(), keep)
     }
     LaunchedEffect(Unit) { focus.requestFocus() }
     // 页面总是横屏，键盘弹出后只剩不到半屏高：整屏的表单，取消和解锁在顶上一行，开关和输入框并排，说明在能滚动的下面。
@@ -925,7 +931,7 @@ private fun UnlockDialog(model: ScreenModel) {
                     textAlign = TextAlign.Center,
                     modifier = Modifier.weight(1f).semantics { heading() },
                 )
-                TextButton(onClick = { send() }, enabled = password.isNotEmpty()) {
+                TextButton(onClick = { send() }, enabled = password.text.isNotEmpty()) {
                     Text(stringResource(R.string.screen_unlock_action), fontWeight = FontWeight.SemiBold)
                 }
             }
@@ -938,14 +944,12 @@ private fun UnlockDialog(model: ScreenModel) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    OutlinedTextField(
-                        value = password,
-                        onValueChange = { password = it },
+                    OutlinedSecureTextField(
+                        state = password,
                         label = { Text(stringResource(R.string.screen_password)) },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
+                        textObfuscationMode = TextObfuscationMode.Hidden,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Go),
-                        keyboardActions = KeyboardActions(onGo = { send() }),
+                        onKeyboardAction = { send() },
                         modifier = Modifier.weight(1f).focusRequester(focus),
                     )
                     Row(

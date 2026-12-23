@@ -9,6 +9,7 @@ val sherpaOnnxAbis = listOf("arm64-v8a", "x86_64")
 android {
     namespace = "dev.runode.mobile.speech"
     compileSdk = libs.versions.compile.sdk.get().toInt()
+    compileSdkMinor = libs.versions.compile.sdkMinor.get().toInt()
 
     defaultConfig {
         minSdk = libs.versions.min.sdk.get().toInt()

@@ -28,8 +28,11 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -466,12 +469,12 @@ private fun MachineSettingsView(
     val scope = rememberCoroutineScope()
     val machine = machines.machine(id)
     var confirmingDelete by remember { mutableStateOf(false) }
-    var name by remember(id) { mutableStateOf(machine?.name ?: "") }
+    val name = remember(id) { TextFieldState(machine?.name ?: "") }
     fun commit() {
-        val trimmed = name.trim()
+        val trimmed = name.text.trim().toString()
         val current = machines.machine(id) ?: return
         if (trimmed.isEmpty() || trimmed == current.name) {
-            name = current.name
+            name.setTextAndPlaceCursorAtEnd(current.name)
             return
         }
         rename(trimmed)
@@ -493,7 +496,7 @@ private fun MachineSettingsView(
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             section("name", R.string.name_field, R.string.machine_name_footer) {
-                PlainTextField(name, machine.hostName, stringResource(R.string.name_field), { name = it }) { commit() }
+                PlainTextField(name, machine.hostName, stringResource(R.string.name_field)) { commit() }
             }
             section("info", R.string.machine_pairing_info, null) {
                 ValueRow(stringResource(R.string.machine_host_name), machine.hostName)
@@ -756,21 +759,20 @@ private fun WarningRow(text: String, color: Color, onClick: (() -> Unit)? = null
 /** 一行输入框：按完成或离开输入框时交给 [onCommit]；[initial] 在第一次组合时填进去。 */
 @Composable
 private fun TextFieldRow(initial: String, placeholder: String, label: String, onCommit: (String) -> Unit) {
-    var text by rememberSaveable { mutableStateOf(initial) }
-    PlainTextField(text, placeholder, label, { text = it }) { onCommit(text) }
+    val state = rememberTextFieldState(initial)
+    PlainTextField(state, placeholder, label) { onCommit(state.text.toString()) }
 }
 
 @Composable
-private fun PlainTextField(value: String, placeholder: String, label: String, onChange: (String) -> Unit, onCommit: () -> Unit) {
+private fun PlainTextField(state: TextFieldState, placeholder: String, label: String, onCommit: () -> Unit) {
     val colors = themeColors
     val focus = LocalFocusManager.current
     var focused by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp).padding(horizontal = 16.dp, vertical = 14.dp)) {
-        if (value.isEmpty()) Text(placeholder, style = Type.body, color = colors.tertiary, maxLines = 1)
+        if (state.text.isEmpty()) Text(placeholder, style = Type.body, color = colors.tertiary, maxLines = 1)
         BasicTextField(
-            value = value,
-            onValueChange = onChange,
-            singleLine = true,
+            state = state,
+            lineLimits = TextFieldLineLimits.SingleLine,
             textStyle = Type.body.copy(color = colors.primary),
             cursorBrush = SolidColor(colors.primary),
             keyboardOptions = KeyboardOptions(
@@ -778,7 +780,7 @@ private fun PlainTextField(value: String, placeholder: String, label: String, on
                 autoCorrectEnabled = false,
                 imeAction = ImeAction.Done,
             ),
-            keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
+            onKeyboardAction = { focus.clearFocus() },
             modifier = Modifier
                 .fillMaxWidth()
                 .onFocusChanged {

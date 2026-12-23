@@ -1,5 +1,7 @@
 package dev.runode.mobile.features.model
 
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -53,8 +55,13 @@ class QuickReplyModel(
     private val onStale: (SessionId) -> Unit = {},
     private val onDelivered: (SessionId) -> Unit = {},
 ) {
+    /** 文本框的状态，交给输入框用。 */
+    val draftField = TextFieldState()
+
     /** 文本框里的字。 */
-    var draft by mutableStateOf("")
+    var draft: String
+        get() = draftField.text.toString()
+        set(value) = draftField.setTextAndPlaceCursorAtEnd(value)
 
     /** 连着电脑：断开时视图禁用回复栏，按键和发送也不发。 */
     var isConnected by mutableStateOf(connected)

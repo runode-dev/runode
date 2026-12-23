@@ -26,9 +26,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -535,10 +535,9 @@ private fun DraftField(model: QuickReplyModel, enabled: Boolean) {
                 Text(placeholder, style = Type.body, color = colors.tertiary, maxLines = 1)
             }
             BasicTextField(
-                value = model.draft,
-                onValueChange = { model.draft = it },
+                state = model.draftField,
                 enabled = enabled,
-                singleLine = true,
+                lineLimits = TextFieldLineLimits.SingleLine,
                 textStyle = Type.body.copy(color = colors.primary),
                 cursorBrush = SolidColor(colors.primary),
                 keyboardOptions = KeyboardOptions(
@@ -546,7 +545,7 @@ private fun DraftField(model: QuickReplyModel, enabled: Boolean) {
                     autoCorrectEnabled = false,
                     imeAction = ImeAction.Send,
                 ),
-                keyboardActions = KeyboardActions(onSend = { model.sendDraft() }),
+                onKeyboardAction = { model.sendDraft() },
                 modifier = Modifier.fillMaxWidth().semantics { contentDescription = placeholder },
             )
         }

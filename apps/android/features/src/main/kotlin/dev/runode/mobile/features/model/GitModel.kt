@@ -1,5 +1,7 @@
 package dev.runode.mobile.features.model
 
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -90,8 +92,13 @@ class GitModel(val sessionId: SessionId, private val link: HostLink) {
     var isReady by mutableStateOf(false)
         private set
 
-    /** 提交说明的输入框。 */
-    var commitMessage by mutableStateOf("")
+    /** 提交说明输入框的状态，交给输入框用。 */
+    val commitMessageField = TextFieldState()
+
+    /** 提交说明输入框里的字。 */
+    var commitMessage: String
+        get() = commitMessageField.text.toString()
+        set(value) = commitMessageField.setTextAndPlaceCursorAtEnd(value)
     var errorMessage by mutableStateOf<UiText?>(null)
 
     /** 分支列表，[loadBranches] 读来的。 */

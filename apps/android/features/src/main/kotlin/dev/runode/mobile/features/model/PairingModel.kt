@@ -1,5 +1,7 @@
 package dev.runode.mobile.features.model
 
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -41,7 +43,13 @@ class PairingModel(
         data class Failed(val message: UiText) : Phase()
     }
 
-    var linkText by mutableStateOf("")
+    /** 链接输入框的状态，交给输入框用。 */
+    val linkField = TextFieldState()
+
+    /** 链接输入框里的字。 */
+    var linkText: String
+        get() = linkField.text.toString()
+        set(value) = linkField.setTextAndPlaceCursorAtEnd(value)
 
     /** 扫不了码的原因（没有摄像头、没给权限）；为空时显示取景框。 */
     var scannerUnavailable by mutableStateOf<UiText?>(null)

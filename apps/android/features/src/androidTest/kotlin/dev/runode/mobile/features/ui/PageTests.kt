@@ -15,7 +15,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -74,6 +74,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Rule
 import org.junit.Test
@@ -174,7 +175,7 @@ class PageTests {
         onMain { app.showingSettings = true }
         compose.setContent { RunodeApp(app) }
         // 电脑那一段在设置页靠下，屏幕矮时还没组合出来，先滚过去。
-        compose.onNode(hasScrollAction()).performScrollToNode(hasText("Studio"))
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Studio"))
         compose.onNodeWithText("Studio").performClick()
         compose.onNodeWithText(context.getString(R.string.machine_delete)).performClick()
         compose.onNodeWithText(context.getString(R.string.home_delete_title)).assertIsDisplayed()
@@ -239,7 +240,7 @@ class PageTests {
             Box(Modifier.height(480.dp)) { DirectoryPickerView(picker, hasDesktopWindow = true, onCancel = {}, onChoose = { _, _ -> }) }
         }
         // 屏幕矮、字大时这一行还没组合出来，先滚过去。
-        compose.onNode(hasScrollAction()).performScrollToNode(hasText(context.getString(R.string.picker_empty)))
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(context.getString(R.string.picker_empty)))
         val parent = compose.onNodeWithText(context.getString(R.string.picker_parent)).getUnclippedBoundsInRoot()
         val note = compose.onNodeWithText(context.getString(R.string.picker_empty)).getUnclippedBoundsInRoot()
         assertTrue(note.top >= parent.bottom, "note $note, parent $parent")
@@ -259,7 +260,7 @@ class PageTests {
             }
             val layouts = mutableListOf<TextLayoutResult>()
             val shown = hasText(folder, substring = true) and SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult)
-            compose.onNode(shown, useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            compose.onNode(shown, useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { val _ = it(layouts) }
             val layout = layouts.single()
             assertEquals(layout.layoutInput.text.length, layout.getLineEnd(layout.lineCount - 1, visibleEnd = true))
         }
@@ -276,7 +277,7 @@ class PageTests {
         }
         val layouts = mutableListOf<TextLayoutResult>()
         val shown = hasText(name) and SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult)
-        compose.onNode(shown, useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        compose.onNode(shown, useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { val _ = it(layouts) }
         assertFalse(layouts.single().isLineEllipsized(0))
     }
 
@@ -295,21 +296,44 @@ class PageTests {
         onMain { model.close() }
     }
 
-    /** 按住 ⌘ 时在拼音键盘上打字母，输入法先拿去组字：照样当快捷键发，不留在组字里；组到一半才按住的不算。 */
+    /** 打开远程桌面页、弹出键盘，返回输入框交给输入法的请求。不接设备上的输入法：它会收掉测试起的组字，也会自己打字。 */
     @OptIn(ExperimentalComposeUiApi::class)
-    @Test fun aHeldModifierTakesTheLetterThatStartsAComposition() {
-        val transport = FakeScreenTransport(machine.deviceId)
-        val model = onMain { ScreenModel(machine, fakeScreenOpener(transport)) }
+    private fun openKeyboard(model: ScreenModel): PlatformTextInputMethodRequest {
         var input: PlatformTextInputMethodRequest? = null
         compose.setContent {
-            // 不接设备上的输入法：它没在组字，会把测试起的组字收掉。
             InterceptPlatformTextInput({ request, _ -> input = request; awaitCancellation() }) { RemoteDesktopPage(model) {} }
         }
         compose.waitUntil(TIMEOUT_MS) { onMain { model.phase } == ScreenModel.Phase.Live }
         compose.onNodeWithContentDescription(context.getString(R.string.screen_show_keyboard)).performClick()
         compose.waitUntil(TIMEOUT_MS) { onMain { input } != null }
+        return assertNotNull(onMain { input })
+    }
+
+    /** 输入法一口气连着送来的删除、字和回车，一下不少、按顺序发给电脑。 */
+    @Test fun keysThatArriveTogetherAllReachTheComputer() {
+        val transport = FakeScreenTransport(machine.deviceId)
+        val model = onMain { ScreenModel(machine, fakeScreenOpener(transport)) }
+        val input = openKeyboard(model)
+        onMain {
+            val connection = input.createInputConnection(EditorInfo())
+            repeat(2) { connection.deleteSurroundingText(1, 0) }
+            connection.commitText("ls", 1)
+            connection.commitText("\n", 1)
+        }
+        compose.waitUntil(TIMEOUT_MS) { transport.inputs("key").size >= 3 }
+        val sent = transport.received.mapNotNull { it["input"]?.jsonObject }
+            .mapNotNull { it["key"]?.jsonPrimitive?.content ?: it["text"]?.jsonPrimitive?.content }
+        assertEquals(listOf("Backspace", "Backspace", "ls", "Enter"), sent)
+        onMain { model.close() }
+    }
+
+    /** 按住 ⌘ 时在拼音键盘上打字母，输入法先拿去组字：照样当快捷键发，不留在组字里；组到一半才按住的不算。 */
+    @Test fun aHeldModifierTakesTheLetterThatStartsAComposition() {
+        val transport = FakeScreenTransport(machine.deviceId)
+        val model = onMain { ScreenModel(machine, fakeScreenOpener(transport)) }
+        val input = openKeyboard(model)
         fun mark(text: String) {
-            onMain { assertNotNull(input).createInputConnection(EditorInfo()).setComposingText(text, 1) }
+            onMain { input.createInputConnection(EditorInfo()).setComposingText(text, 1) }
             compose.waitForIdle()
         }
         onMain { model.stickyMods = ScreenMods(cmd = true) }

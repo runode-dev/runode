@@ -31,6 +31,7 @@ val pushRelay: String = (setting("RUNODE_PUSH_RELAY") ?: "https://push.runode.de
 android {
     namespace = "dev.runode.mobile"
     compileSdk = libs.versions.compile.sdk.get().toInt()
+    compileSdkMinor = libs.versions.compile.sdkMinor.get().toInt()
 
     defaultConfig {
         applicationId = "dev.runode.mobile"

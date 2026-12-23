@@ -138,7 +138,7 @@ class NsdDiscovery(context: Context) : HostDiscovery {
             override fun onStopDiscoveryFailed(serviceType: String?, errorCode: Int) {}
         }
         nsd.discoverServices(SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, listener)
-        awaitClose { runCatching { nsd.stopServiceDiscovery(listener) } }
+        awaitClose { val _ = runCatching { nsd.stopServiceDiscovery(listener) } }
     }
 
     /** 解析出地址和 TXT；一个服务解析不出来时跳过它，不耽误别的。 */
@@ -166,7 +166,7 @@ class NsdDiscovery(context: Context) : HostDiscovery {
         try {
             return result.await()
         } finally {
-            runCatching { nsd.unregisterServiceInfoCallback(callback) }
+            val _ = runCatching { nsd.unregisterServiceInfoCallback(callback) }
         }
     }
 
@@ -236,7 +236,7 @@ class NetworkChanges(context: Context) {
         try {
             changed.await()
         } finally {
-            runCatching { connectivity.unregisterNetworkCallback(callback) }
+            val _ = runCatching { connectivity.unregisterNetworkCallback(callback) }
         }
     }
 }
