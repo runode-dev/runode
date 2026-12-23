@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -25,6 +26,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.BasicTextField
@@ -43,6 +46,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -50,6 +54,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
@@ -768,6 +774,22 @@ private fun PlainTextField(state: TextFieldState, placeholder: String, label: St
     val colors = themeColors
     val focus = LocalFocusManager.current
     var focused by remember { mutableStateOf(false) }
+    val visible = remember { BringIntoViewRequester() }
+    val keyboard = WindowInsets.ime
+    val density = LocalDensity.current
+    // 键盘弹起来时，列表只跟着滚原来连留白都露着的框；焦点早就在框里、框又贴着屏幕底边时，由它自己要求滚上来。
+    LaunchedEffect(focused) {
+        if (!focused) return@LaunchedEffect
+        var height = 0
+        snapshotFlow { keyboard.getBottom(density) }.collect {
+            // 只在键盘升起时滚；这一帧排完版，列表才按键盘让出的高度算。
+            if (it > height) {
+                withFrameNanos {}
+                visible.bringIntoView()
+            }
+            height = it
+        }
+    }
     Box(Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp).padding(horizontal = 16.dp, vertical = 14.dp)) {
         if (state.text.isEmpty()) Text(placeholder, style = Type.body, color = colors.tertiary, maxLines = 1)
         BasicTextField(
@@ -783,6 +805,7 @@ private fun PlainTextField(state: TextFieldState, placeholder: String, label: St
             onKeyboardAction = { focus.clearFocus() },
             modifier = Modifier
                 .fillMaxWidth()
+                .bringIntoViewRequester(visible)
                 .onFocusChanged {
                     if (focused && !it.isFocused) onCommit()
                     focused = it.isFocused
