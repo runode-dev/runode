@@ -332,13 +332,23 @@ pub(crate) fn front_window(cx: &App) -> Option<WindowHandle<WindowView>> {
 /// 激活最前面那个窗口，在它里面办 `f`；一个窗口都没有时先开一个。`what` 是日志里 `f` 打开的东西的名字。GPUI 正借着
 /// 那个窗口派发事件时办不了，这时要先 `cx.defer`。
 pub(super) fn with_front_window(
-    what: &str,
+    what: &'static str,
     cx: &mut App,
-    f: impl FnOnce(&mut WindowView, &mut Window, &mut Context<WindowView>),
+    f: impl FnOnce(&mut WindowView, &mut Window, &mut Context<WindowView>) + 'static,
 ) {
     if windows(cx).is_empty() {
-        super::open_window(cx, None);
+        let opening = super::open_window(cx, None);
+        cx.spawn(async move |cx| {
+            opening.await;
+            cx.update(|cx| in_front_window(what, cx, f));
+        })
+        .detach();
+    } else {
+        in_front_window(what, cx, f);
     }
+}
+
+fn in_front_window(what: &str, cx: &mut App, f: impl FnOnce(&mut WindowView, &mut Window, &mut Context<WindowView>)) {
     let Some(handle) = front_window(cx) else { return };
     if let Err(err) = handle.update(cx, |view, window, cx| {
         window.activate_window();

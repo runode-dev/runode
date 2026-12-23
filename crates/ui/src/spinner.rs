@@ -345,14 +345,6 @@ struct Shape {
     owner: Entity<Spinner>,
 }
 
-impl IntoElement for Shape {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
-    }
-}
-
 impl Element for Shape {
     type RequestLayoutState = ();
     type PrepaintState = ();
@@ -414,14 +406,6 @@ impl Element for Shape {
 struct Countdown {
     until: Instant,
     owner: Entity<Spinner>,
-}
-
-impl IntoElement for Countdown {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
-    }
 }
 
 impl Element for Countdown {
@@ -520,14 +504,6 @@ impl SpinnerLayer {
 struct Scope {
     spins: Rc<RefCell<Vec<Spin>>>,
     child: AnyElement,
-}
-
-impl IntoElement for Scope {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
-    }
 }
 
 impl Element for Scope {

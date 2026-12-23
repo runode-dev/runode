@@ -23,7 +23,7 @@ use std::{
     time::Duration,
 };
 
-use gpui::{App, Global, PromptButton, PromptLevel};
+use gpui::{App, Global, PromptButton, PromptLevel, Task};
 use runode_update::{Error, Installation, Release, Staged};
 
 use crate::config::AppConfig;
@@ -178,11 +178,7 @@ enum Found {
 /// 开始定时查，退出时装上下好的新版本。要在配置装上之后调用。
 pub fn install(cx: &mut App) {
     cx.set_global(Updater::default());
-    cx.on_app_quit(|cx| {
-        on_quit(cx);
-        async {}
-    })
-    .detach();
+    cx.on_app_quit(on_quit).detach();
     cx.spawn(async move |cx| {
         // 这份 app 不能自己更新时后台不查，菜单里点了照样查、给下载页。
         let supported = cx
@@ -464,6 +460,8 @@ pub fn restart(cx: &mut App) {
         if cx.has_global::<Updater>() {
             cx.global_mut::<Updater>().relaunch = true;
         }
+        // 排在退出前面：通知由主线程的消息循环收回，退出时它已经停了。
+        cx.dismiss_system_notification(NOTIFICATION_TAG).detach();
         cx.quit();
     }
     #[cfg(not(windows))]
@@ -479,22 +477,31 @@ pub fn restart(cx: &mut App) {
 
 /// app 退出时：下好了就装上。重启以更新时随后打开装上的新版本。Windows 上安装程序会强行关掉单独跑的宿主，
 /// 连同里面的会话：这次退出后宿主还托管着会话时（`host_outlives_quit`）先不装，等重启以更新或者下次不留
-/// 会话的退出再装。
-fn on_quit(cx: &mut App) {
+/// 会话的退出再装。返回的任务等「有新版本」的通知收回了才完成，进程要等它完再结束；Windows 上不等，直接退出时
+/// 通知留在通知中心。
+fn on_quit(cx: &mut App) -> Task<()> {
     #[cfg(windows)]
     if !cx.global::<Updater>().relaunch && crate::window::host_outlives_quit() {
         tracing::info!("not installing the update: the host keeps its sessions after this quit");
-        return;
+        return Task::ready(());
     }
     let updater = cx.global_mut::<Updater>();
-    let Some(staged) = updater.phase.take_ready() else { return };
+    let Some(staged) = updater.phase.take_ready() else { return Task::ready(()) };
     #[cfg(windows)]
     let installed = staged.install(updater.relaunch);
     #[cfg(not(windows))]
     let installed = staged.install();
-    cx.dismiss_system_notification(NOTIFICATION_TAG);
     if let Err(err) = installed {
         tracing::error!("failed to install the update: {err}");
+    }
+    // Windows 上这时收不回通知：要主线程的消息循环来办，它正停着等这个任务。
+    #[cfg(windows)]
+    {
+        Task::ready(())
+    }
+    #[cfg(not(windows))]
+    {
+        cx.dismiss_system_notification(NOTIFICATION_TAG)
     }
 }
 

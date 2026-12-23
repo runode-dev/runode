@@ -69,19 +69,21 @@ pub(super) fn open(cx: &mut App) {
                 ns_window.orderFrontRegardless();
             }
             let settings = system_settings::wait(cx).await;
-            let placed = cx.update(|cx| match shown {
-                Some(handle) => move_target(handle, settings, cx).map(|(ns_window, to)| (ns_window, Some(to))),
-                None => {
-                    let handle = open_window(settings, cx);
-                    cx.default_global::<PermissionPanel>().window = handle;
-                    handle.and_then(|handle| ns_window_of(handle, cx)).map(|ns_window| (ns_window, None))
+            match shown {
+                Some(handle) => {
+                    if let Some((ns_window, to)) = cx.update(|cx| move_target(handle, settings, cx)) {
+                        ns_window.setFrameTopLeftPoint(to);
+                    }
                 }
-            });
-            match placed {
-                Some((ns_window, Some(to))) => ns_window.setFrameTopLeftPoint(to),
-                // 系统设置这时可能已经到了前台，app 不在前台时普通的 `orderFront` 不一定提得上来。
-                Some((ns_window, None)) => ns_window.orderFrontRegardless(),
-                None => {}
+                None => match cx.update(|cx| open_window(settings, cx)).await {
+                    // 系统设置这时可能已经到了前台，app 不在前台时普通的 `orderFront` 不一定提得上来。
+                    Ok(handle) => {
+                        if let Some(ns_window) = cx.update(|cx| ns_window_of(handle, cx)) {
+                            ns_window.orderFrontRegardless();
+                        }
+                    }
+                    Err(err) => tracing::warn!("failed to open the permissions panel: {err:#}"),
+                },
             }
         });
         cx.default_global::<PermissionPanel>().placing = Some(placing);
@@ -150,8 +152,9 @@ fn place(settings: Bounds<Pixels>, panel: Size<Pixels>, visible: Bounds<Pixels>)
     Bounds::new(point(x, y), panel)
 }
 
-/// 开浮窗：等到了系统设置的窗口 `settings` 时摆在它旁边，否则摆在主窗口那块屏的右侧、上下居中。
-fn open_window(settings: Option<SettingsWindow>, cx: &mut App) -> Option<WindowHandle<PanelView>> {
+/// 开浮窗：等到了系统设置的窗口 `settings` 时摆在它旁边，否则摆在主窗口那块屏的右侧、上下居中。窗口一建出来就记进
+/// `PermissionPanel`，等返回的任务时把它丢掉的（`close`）也关得到窗口。
+fn open_window(settings: Option<SettingsWindow>, cx: &mut App) -> Task<anyhow::Result<WindowHandle<PanelView>>> {
     let scale = font_size::scale(cx);
     let wanted = size(px(SIZE.0 * scale), px(SIZE.1 * scale));
     let beside = settings.and_then(|settings| Some((settings, cx.find_display(settings.display)?)));
@@ -190,12 +193,12 @@ fn open_window(settings: Option<SettingsWindow>, cx: &mut App) -> Option<WindowH
         tabbing_identifier: None,
         ..crate::window::base_options()
     };
-    let opened = cx.open_window(options, |window, cx| {
+    cx.open_window(options, |window, cx| {
+        cx.default_global::<PermissionPanel>().window = window.window_handle().downcast();
         window.set_window_title(&rust_i18n::t!("onboarding.permissions_manage_title"));
         float(window);
         cx.new(|cx| PanelView::new(window, cx))
-    });
-    opened.inspect_err(|err| tracing::warn!("failed to open the permissions panel: {err:#}")).ok()
+    })
 }
 
 /// 补上 GPUI 弹出窗口没有的几样：app 退到后台（用户去点系统设置）时不藏起来；浮在普通窗口上面，但不盖住

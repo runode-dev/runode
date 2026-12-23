@@ -2,9 +2,9 @@
 //! 视觉行和位置交回给 `TextareaState`，按键、鼠标和输入法换算位置都靠它们。
 
 use gpui::{
-    App, AvailableSpace, Bounds, ContentMask, DispatchPhase, Element, ElementId, Entity, GlobalElementId, IntoElement,
-    LayoutId, MouseButton, MouseMoveEvent, MouseUpEvent, PaintQuad, Pixels, Point, SharedString, Style, TextAlign,
-    TextRun, TextStyle, Window, WrappedLine, fill, point, px, relative, size,
+    App, AvailableSpace, Bounds, ContentMask, DispatchPhase, Element, ElementId, Entity, GlobalElementId, LayoutId,
+    MouseButton, MouseMoveEvent, MouseUpEvent, PaintQuad, Pixels, Point, SharedString, Style, TextAlign, TextRun,
+    TextStyle, Window, WrappedLine, fill, point, px, relative, size,
 };
 
 use super::{
@@ -58,14 +58,6 @@ pub(super) struct TextareaTextLayout {
     caret: Option<PaintQuad>,
     /// 文字占的区域。
     text_bounds: Bounds<Pixels>,
-}
-
-impl IntoElement for TextareaText {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
-    }
 }
 
 /// 一组排好的硬换行一共占几个视觉行。

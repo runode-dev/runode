@@ -64,7 +64,7 @@ pub(super) fn open(
         app_id: Some(runode_update::BUNDLE_ID.into()),
         ..crate::window::open::base_options()
     };
-    let opened = cx.open_window(options, |window, cx| {
+    let opened = cx.open_window(options, move |window, cx| {
         cx.new(|cx| {
             titlebar::keep_traffic_lights(window, cx);
             view.update(cx, |view, cx| view.attach_window(window, cx));
@@ -105,10 +105,13 @@ pub(super) fn open(
             PaneWindow { pane, view, owner, pinned: false, watched: true, _subscriptions: subscriptions }
         })
     });
-    if let Err(err) = opened {
-        tracing::warn!("failed to open the terminal window: {err:#}");
-        cx.defer(move |cx| put_back(owner, pane, cx));
-    }
+    cx.spawn(async move |cx| {
+        if let Err(err) = opened.await {
+            tracing::warn!("failed to open the terminal window: {err:#}");
+            cx.update(|cx| put_back(owner, pane, cx));
+        }
+    })
+    .detach();
 }
 
 /// 开着终端 `pane` 的单独窗口在前台、看得见。

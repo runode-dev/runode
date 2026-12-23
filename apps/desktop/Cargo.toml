@@ -53,7 +53,7 @@ image.workspace = true
 # 设置页里配对手机时画二维码。
 qrcode.workspace = true
 gpui.workspace = true
-# 不开 font-kit 时，gpui_macos 退回到空实现的文字系统，一个字形都画不出来。
+# 不开 font-kit 时，gpui_platform_macos 退回到空实现的文字系统，一个字形都画不出来。
 gpui_platform = { workspace = true, features = ["font-kit"] }
 gpui-component.workspace = true
 tree-sitter-dart.workspace = true
@@ -130,7 +130,7 @@ block2.workspace = true
 raw-window-handle.workspace = true
 
 [features]
-# Linux 的窗口后端。不开时 gpui_linux 只有无头平台，开不出窗口，可执行文件只依赖 libc，没有图形库的服务器上
+# Linux 的窗口后端。不开时 gpui_platform_linux 只有无头平台，开不出窗口，可执行文件只依赖 libc，没有图形库的服务器上
 # 也能跑命令行和宿主；开了启动时就要 libxcb、libxkbcommon、libxkbcommon-x11 和 libfreetype。
 # 录音（`runode-speech` 的 `recording`）也只在这时开：它要 ALSA 的 libasound。
 linux-desktop = ["gpui_platform/x11", "gpui_platform/wayland", "runode-speech/recording"]

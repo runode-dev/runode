@@ -179,7 +179,7 @@ pub(super) fn paint_frame(
 
     let mask = ContentMask { bounds: grid };
     window.with_content_mask(Some(mask), |window| {
-        window.paint_layer(grid, |window| {
+        window.paint_layer(|window| {
             paint_images(view, frame, ImageLayer::BelowBackground, origin, metrics, window);
             // 背景：每行把同色的相邻单元格合并成一块画。
             for (y, row) in rows() {
@@ -279,7 +279,7 @@ pub(super) fn paint_frame(
         cursor_bounds = Some(Bounds::new(position, size(width, ch)));
         let color = hsla(cursor.color);
         window.with_content_mask(Some(mask), |window| {
-            window.paint_layer(grid, |window| {
+            window.paint_layer(|window| {
                 if let Some(text) = view.marked_text.clone() {
                     let line = view.shape(&text, Attrs::default(), window);
                     let area = Bounds::new(position, size(line.width.max(cw), ch));

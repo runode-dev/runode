@@ -65,14 +65,6 @@ impl MdText {
     }
 }
 
-impl IntoElement for MdText {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
-    }
-}
-
 impl Element for MdText {
     type RequestLayoutState = ();
     type PrepaintState = ();

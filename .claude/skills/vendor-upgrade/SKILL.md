@@ -1,17 +1,17 @@
 ---
 name: vendor-upgrade
-description: runode 升级 vendor 依赖的流程：同步 ghostty 上游（vendor/ghostty 的 fork 变基、libghostty-rs 的 GHOSTTY_COMMIT 和绑定一起挪）、跟进 Uzaaft 的 libghostty-rs、升级 gpui-pre 并核对 desktop 里绕着 GPUI 平台层写的地方。核对上游的每个新提交：上游修了 runode 自己修过的问题就删掉我们的提交、改用上游的；上游加了新功能或改了行为要单独醒目地提醒用户。只要用户提到升级/同步/更新 vendor、子模块、ghostty、libghostty、libghostty-rs、gpui、gpui-pre，或者问上游有什么新东西、我们的 fork 补丁还要不要，都用这个 skill，哪怕没说"升级"二字。
+description: runode 升级 vendor 依赖的流程：同步 ghostty 上游（vendor/ghostty 的 fork 变基、libghostty-rs 的 GHOSTTY_COMMIT 和绑定一起挪）、跟进 Uzaaft 的 libghostty-rs、升级 gpui 并核对 desktop 里绕着 GPUI 平台层写的地方。核对上游的每个新提交：上游修了 runode 自己修过的问题就删掉我们的提交、改用上游的；上游加了新功能或改了行为要单独醒目地提醒用户。只要用户提到升级/同步/更新 vendor、子模块、ghostty、libghostty、libghostty-rs、gpui，或者问上游有什么新东西、我们的 fork 补丁还要不要，都用这个 skill，哪怕没说"升级"二字。
 ---
 
 # 升级 vendor 依赖
 
-runode 的 vendor 下有两个子模块，另外 GPUI 取自 crates.io，只有 macOS 平台层换成 `vendor/gpui-pre-macos` 里打了补丁的一份。各自的来历和不变量写在 `vendor/AGENTS.md`（"终端仿真用的 libghostty-vt…"、"同步 ghostty 上游时…"、"GPUI 取自…"三段），动手前先读那三段，这里不重复，只讲怎么升、怎么核对。
+runode 的 vendor 下有两个子模块，另外 GPUI 取自 crates.io，只有 macOS 平台层换成 `vendor/gpui_platform_macos` 里打了补丁的一份。各自的来历和不变量写在 `vendor/AGENTS.md`（"终端仿真用的 libghostty-vt…"、"同步 ghostty 上游时…"、"GPUI 取自…"三段），动手前先读那三段，这里不重复，只讲怎么升、怎么核对。
 
 | 目录 | 是什么 | 上游 | runode 的改动在哪 |
 | --- | --- | --- | --- |
 | `vendor/ghostty` | 子模块，runode-dev/ghostty 的 fork | `upstream` = ghostty-org/ghostty 的 `main` | fork `main` 上基于上游的几个修复提交，一处一个 |
 | `vendor/libghostty-rs` | 子模块，runode-dev/libghostty-rs 的 fork | `upstream` = Uzaaft/libghostty-rs 的 `master` | fork `main` 上的提交：新接口、修复、`GHOSTTY_COMMIT` 和重新生成的绑定 |
-| 根 `Cargo.toml` 的 gpui-pre | crates.io 上的包；macOS 平台层 gpui-pre-macos 换成 `vendor/gpui-pre-macos` 里打了补丁的一份 | crates.io 的 gpui-pre（Zed 的 gpui 快照） | `vendor/gpui-pre-macos` 里原样源码之后的修改提交，一处一个；`desktop` 里有几处经原生窗口绕着平台层做的事 |
+| 根 `Cargo.toml` 的 gpui | crates.io 上的包；macOS 平台层 gpui_platform_macos 换成 `vendor/gpui_platform_macos` 里打了补丁的一份 | crates.io 的 gpui（zed-industries/gpui） | `vendor/gpui_platform_macos` 里原样源码之后的修改提交，一处一个；`desktop` 里有几处经原生窗口绕着平台层做的事 |
 
 用户没说升哪个时，先跑摸底（下面第一步）看哪边有更新，把结果讲给用户再动手。ghostty 和 libghostty-rs 必须一起动，不能只挪一个：构建编的是 `vendor/ghostty` 的源码，绑定却是照 `GHOSTTY_COMMIT` 那版头文件生成的，两边不一致时编得过，运行时却读写错内存。
 
@@ -65,7 +65,7 @@ libghostty-rs 也是同一个道理，规矩在 `vendor/AGENTS.md`：Uzaaft 上�
 4. **快照格式版本变了**：宿主升级接手时，格式不同会退回重放（`a_different_snapshot_format_falls_back_to_a_replay` 测的就是这个），能用但接手更慢，值得一提。
 5. 构建要求变了：Zig 最低版本（要跟着改 `CONTRIBUTING.md` 里的 zig 版本、libghostty-rs 的 `AGENTS.md` 和 CI）。
 
-gpui 这边对应的是 gpui-pre 的公开接口变化和新能力，`desktop` 和 `ui` 可能要跟着改或者能用上。
+gpui 这边对应的是 gpui 的公开接口变化和新能力，`desktop` 和 `ui` 可能要跟着改或者能用上。
 
 ## 提交信息
 
@@ -78,7 +78,7 @@ runode 仓库里照用户的规范（`chore: 同步 ghostty 上游并更新 vend
 ## 报告格式
 
 ```markdown
-# vendor 升级：<ghostty 05dcf88 → 22fa134 / gpui-pre 0.3.9 → 0.3.10>
+# vendor 升级：<ghostty 05dcf88 → 22fa134 / gpui 0.3.0 → 0.4.0>
 
 ## ⚠️ 需要你看的新功能和行为变化
 （按上面五类排，每条：是什么、上游提交、libghostty-rs 有没有、对 runode 的影响和建议。没有就写"没有"。）

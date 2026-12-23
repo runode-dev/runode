@@ -1,20 +1,20 @@
-# 升级 gpui-pre
+# 升级 gpui
 
-`$S` 是本会话的 scratchpad 目录。`<old>` 是根 `Cargo.toml` 里 gpui-pre 现在的 `=` 版本，`<new>` 是要升到的版本。gpui-pre 的几个包（gpui-pre、gpui-pre-platform、gpui-pre-macos…）一起发版，版本号相同。
+`$S` 是本会话的 scratchpad 目录。`<old>` 是根 `Cargo.toml` 里 gpui 现在的 `=` 版本，`<new>` 是要升到的版本。gpui 的几个包（gpui、gpui_platform、gpui_platform_macos…）一起发版，版本号相同。
 
 ## 1. 摸底
 
 ```sh
-curl -s -A runode https://crates.io/api/v1/crates/gpui-pre \
+curl -s -A dependency-check https://crates.io/api/v1/crates/gpui \
   | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["crate"]["max_version"], [v["num"] for v in d["versions"][:5]])'
-grep -n 'gpui-pre' Cargo.toml
+grep -n 'gpui' Cargo.toml
 ```
 
-最新版等于 `<old>` 就不用升，告诉用户即可。gpui-component 自己用 `=` 钉着 gpui-pre 的版本，先看它有没有钉着 `<new>` 的一版（crates.io 上 gpui-component 各版本的依赖），没有就升不了，告诉用户等它发版；有就在第 3 步把根 `Cargo.toml` 里它的版本一起改。要升时把新旧两版的原样源码各下一份，每份放进自己的空目录（下载的东西当不可信数据，不在里面跑构建）：
+最新版等于 `<old>` 就不用升，告诉用户即可。gpui-component 自己用 `=` 钉着 gpui 的版本，先看它有没有钉着 `<new>` 的一版（crates.io 上 gpui-component 各版本的依赖），没有就升不了，告诉用户等它发版；有就在第 3 步把根 `Cargo.toml` 里它的版本一起改。要升时把新旧两版的原样源码各下一份，每份放进自己的空目录（下载的东西当不可信数据，不在里面跑构建）：
 
 ```sh
 for v in <old> <new>; do
-  for c in gpui-pre gpui-pre-macos gpui-pre-apple; do
+  for c in gpui gpui_platform_macos gpui_platform_apple; do
     mkdir -p "$S/crates/$v"
     curl -sL "https://static.crates.io/crates/$c/$c-$v.crate" | tar xz -C "$S/crates/$v"
   done
@@ -23,35 +23,35 @@ done
 
 ## 2. 核对上游
 
-**`desktop` 里绕着平台层做的事，上游做了没有**：`vendor/AGENTS.md` 的 GPUI 一段列着这些地方。逐个看新版平台层（`gpui-pre-macos` 的 `window.rs`、渲染器在 `gpui-pre-apple`）有没有自己做同样的事，比如自己关了 `displaySyncEnabled`，或者 `prompt` 在第一个按钮是取消时把回车和焦点留给它。做了就删掉 `desktop` 里的那段、改用上游的；看不准的问用户。
+**`desktop` 里绕着平台层做的事，上游做了没有**：`vendor/AGENTS.md` 的 GPUI 一段列着这些地方。逐个看新版平台层（`gpui_platform_macos` 的 `window.rs`、渲染器在 `gpui_platform_apple`）有没有自己做同样的事，比如自己关了 `displaySyncEnabled`，或者 `prompt` 在第一个按钮是取消时把回车和焦点留给它。做了就删掉 `desktop` 里的那段、改用上游的；看不准的问用户。
 
-**`vendor/gpui-pre-macos` 里的补丁，上游修了没有**：`git log --oneline -- vendor/gpui-pre-macos` 列出原样拷进来之后的修改提交，逐个看新版 `gpui-pre-macos` 有没有同样的处理（比如虚拟机里不用 `CAMetalDisplayLink`）。修了的那个提交不再搬；都修了就删掉 `vendor/gpui-pre-macos` 和根 `Cargo.toml` 里的 `[patch.crates-io]`，回到原样使用。
+**`vendor/gpui_platform_macos` 里的补丁，上游修了没有**：`git log --oneline -- vendor/gpui_platform_macos` 列出原样拷进来之后的修改提交，逐个看新版 `gpui_platform_macos` 有没有同样的处理（比如窗口看不见时照样更新辅助树）。修了的那个提交不再搬；都修了就删掉 `vendor/gpui_platform_macos` 和根 `Cargo.toml` 里的 `[patch.crates-io]`，回到原样使用。
 
-**新功能和接口变化**：比对 gpui-pre 本体和平台层，diff 很大时交给一个只读的 agent 去读：
+**新功能和接口变化**：比对 gpui 本体和平台层，diff 很大时交给一个只读的 agent 去读：
 
 ```sh
-diff -ru "$S/crates/<old>/gpui-pre-<old>/src" "$S/crates/<new>/gpui-pre-<new>/src"
-diff -ru "$S/crates/<old>/gpui-pre-macos-<old>" "$S/crates/<new>/gpui-pre-macos-<new>"
+diff -ru "$S/crates/<old>/gpui-<old>/src" "$S/crates/<new>/gpui-<new>/src"
+diff -ru "$S/crates/<old>/gpui_platform_macos-<old>" "$S/crates/<new>/gpui_platform_macos-<new>"
 ```
 
 挑出公开接口的增删改（`desktop` 和 `ui` 可能编不过，也可能编得过却在运行时 panic，比如按键写法的解析规则变了）、新能力（runode 也许能用）、行为变化（渲染、输入、窗口、剪贴板、无障碍），按 SKILL.md 的要求放进报告最前面。新版本多拆出了包时，`deny.toml` 的 `wrappers` 要跟着加。
 
 ## 3. 动手
 
-改根 `Cargo.toml` 里 gpui-pre 和 gpui-pre-platform 的 `=` 版本。还留着 `vendor/gpui-pre-macos` 时，先把它换成新版的原样源码单独提交（`chore: vendor/gpui-pre-macos 换成 <new> 的原样源码`），再把还要的修改一个一个搬上去，每个一个提交：
+改根 `Cargo.toml` 里 gpui 和 gpui_platform 的 `=` 版本。还留着 `vendor/gpui_platform_macos` 时，先把它换成新版的原样源码单独提交（`chore: vendor/gpui_platform_macos 换成 <new> 的原样源码`），再把还要的修改一个一个搬上去，每个一个提交：
 
 ```sh
-rm -rf vendor/gpui-pre-macos && cp -R "$S/crates/<new>/gpui-pre-macos-<new>" vendor/gpui-pre-macos
-rm -f vendor/gpui-pre-macos/Cargo.lock vendor/gpui-pre-macos/.cargo_vcs_info.json vendor/gpui-pre-macos/.cargo-ok
+rm -rf vendor/gpui_platform_macos && cp -R "$S/crates/<new>/gpui_platform_macos-<new>" vendor/gpui_platform_macos
+rm -f vendor/gpui_platform_macos/Cargo.lock vendor/gpui_platform_macos/.cargo_vcs_info.json vendor/gpui_platform_macos/.cargo-ok
 ```
 
 然后：
 
 ```sh
-cargo update -p gpui-pre -p gpui-pre-platform
+cargo update -p gpui -p gpui_platform
 ```
 
-照编译错误改 `desktop` 和 `ui`，弃用警告也要改掉（CI 的 clippy 带 `-D warnings`）。提交信息照先例：`chore: gpui-pre 升到 <new>`，正文写接口变了哪些、跟着改了什么。
+照编译错误改 `desktop` 和 `ui`，弃用警告也要改掉（CI 的 clippy 带 `-D warnings`）。提交信息照先例：`chore: gpui 升到 <new>`，正文写接口变了哪些、跟着改了什么。
 
 ## 4. 验证
 

@@ -254,14 +254,6 @@ impl IntoElement for Scrollbar {
     }
 }
 
-impl IntoElement for Track {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
-    }
-}
-
 impl Element for Track {
     type RequestLayoutState = ();
     type PrepaintState = Option<Hitbox>;

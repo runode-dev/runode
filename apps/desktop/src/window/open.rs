@@ -1,6 +1,6 @@
 //! 打开窗口：新窗口的默认选项，以及按存档或从零建一个 `WindowView` 窗口。
 
-use gpui::{App, AppContext as _, Bounds, Window, WindowBounds, WindowOptions, px, size};
+use gpui::{App, AppContext as _, Bounds, Task, Window, WindowBounds, WindowOptions, px, size};
 
 use super::{
     WindowView,
@@ -34,18 +34,20 @@ pub(crate) fn base_options() -> WindowOptions {
     WindowOptions { low_power_frame_interval: None, ..Default::default() }
 }
 
-/// 打开一个新窗口，里面一个终端；`shell` 是启动时提前拉起的 shell，没有时现启动一个。
-pub(crate) fn open_window(cx: &mut App, shell: Option<Prespawned>) {
+/// 打开一个新窗口，里面一个终端；`shell` 是启动时提前拉起的 shell，没有时现启动一个。返回的任务在窗口开出来、画过
+/// 第一帧（或者开不出来）以后完成，丢掉它就不开了。
+pub(crate) fn open_window(cx: &mut App, shell: Option<Prespawned>) -> Task<()> {
     let options = window_options(cx);
-    open_window_with(cx, options, None, shell);
+    open_window_with(cx, options, None, shell)
 }
 
+/// 照 `options` 开一个窗口，`saved` 是要恢复的存档，没有时里面是一个新终端；`shell` 和返回的任务与 `open_window` 的相同。
 pub(crate) fn open_window_with(
     cx: &mut App,
     options: WindowOptions,
     saved: Option<SavedWindow>,
     shell: Option<Prespawned>,
-) {
+) -> Task<()> {
     let opened = cx.open_window(options, |window, cx| {
         window.on_window_should_close(cx, should_close);
         disable_display_sync(window);
@@ -57,9 +59,11 @@ pub(crate) fn open_window_with(
             }
         })
     });
-    if let Err(err) = opened {
-        tracing::error!("failed to open window: {err:#}");
-    }
+    cx.spawn(async move |_| {
+        if let Err(err) = opened.await {
+            tracing::error!("failed to open window: {err:#}");
+        }
+    })
 }
 
 /// 关掉 Metal 图层的 `displaySyncEnabled`：画完就交出去，由窗口服务器在下一次合成时用上。开着时 drawable

@@ -63,6 +63,9 @@ rust_i18n::i18n!("locales", fallback = "en");
 // 共用的界面部件，各模块照旧写 `crate::ui::…`。
 use runode_ui as ui;
 
+use std::path::PathBuf;
+
+use futures::channel::mpsc::UnboundedReceiver;
 use gpui::App;
 use gpui_platform::application;
 
@@ -244,7 +247,6 @@ fn main() {
         startup::mark("menus_install");
         window::install(cx);
         startup::mark("workspace_install");
-        window::serve_requests(cx);
         remote_hosts::install(cx);
         cx.on_window_closed(|cx, _| {
             if window::terminal_windows(cx) == 0 {
@@ -261,46 +263,58 @@ fn main() {
         // 引导页靠窗口存档在不在认出全新安装，要在开窗口之前看。
         let first = onboarding::first_launch();
         let saved = window::saved_window_options(cx);
-        if saved.is_empty() {
-            open_window(cx, shell.take());
-        }
         host_client::hosts::hold_new_hosts(!cx.global::<config::AppConfig>().0.ssh_restore_on_launch);
-        for (saved, options) in saved {
-            open_window_with(cx, options, Some(saved), shell.take());
-        }
-        host_client::hosts::hold_new_hosts(false);
-        startup::mark("open_window");
-        let dirs = runode_paths::Dirs::from_env();
-        let skill_env = runode_agent_skill::Env::from_dirs(&dirs, |key| std::env::var_os(key));
-        let scripts_dir = dirs.schedule_scripts_dir();
-        cx.background_executor()
-            .spawn(async move {
-                match runode_agent_skill::refresh(&skill_env) {
-                    Ok(true) => tracing::info!("updated the agent skill to this version"),
-                    Ok(false) => {}
-                    Err(err) => tracing::warn!("failed to update the agent skill: {err}"),
-                }
-                if let Some(dir) = scripts_dir
-                    && let Err(err) = kanban::install_scripts(&dir)
-                {
-                    tracing::warn!("failed to write the schedule scripts: {err}");
-                }
-            })
-            .detach();
-        if first {
-            window::show_onboarding(cx);
-        }
-        // 先结束没用上的 shell，再看宿主里有没有没在窗口里显示的会话，免得把它也列进去。
-        drop(shell);
-        window::watch_background(cx);
-        git_view::check_git_installed(cx, |_| {});
-        window::watch_devices(cx);
-        window::watch_todos(cx);
-        window::watch_status(cx);
-        window::serve_open_paths(open_paths, cx);
-        cx.activate(true);
-        host_client::show_notice(cx);
-        // 窗口先出来；未打包运行时才需要的图标解码放到最后。
-        about::install_icon();
+        // 窗口在主线程的队列里一个个开。几个窗口要一起排进去、中间不等：别的任务插进来时窗口还没开全，会把缺了
+        // 窗口的布局报给宿主、写进存档。
+        let opening: Vec<_> = if saved.is_empty() {
+            vec![open_window(cx, shell.take())]
+        } else {
+            saved.into_iter().map(|(saved, options)| open_window_with(cx, options, Some(saved), shell.take())).collect()
+        };
+        // 排在窗口后面：办宿主转来的请求时要找得到窗口。
+        window::serve_requests(cx);
+        cx.spawn(async move |cx| {
+            for window in opening {
+                window.await;
+            }
+            host_client::hosts::hold_new_hosts(false);
+            startup::mark("open_window");
+            cx.update(|cx| windows_opened(first, open_paths, cx));
+        })
+        .detach();
     });
+}
+
+/// 启动时的窗口都开出来以后做剩下的事。`first` 是全新安装后第一次启动，`open_paths` 收系统交来的要打开的文件和文件夹。
+fn windows_opened(first: bool, open_paths: UnboundedReceiver<Vec<PathBuf>>, cx: &mut App) {
+    let dirs = runode_paths::Dirs::from_env();
+    let skill_env = runode_agent_skill::Env::from_dirs(&dirs, |key| std::env::var_os(key));
+    let scripts_dir = dirs.schedule_scripts_dir();
+    cx.background_executor()
+        .spawn(async move {
+            match runode_agent_skill::refresh(&skill_env) {
+                Ok(true) => tracing::info!("updated the agent skill to this version"),
+                Ok(false) => {}
+                Err(err) => tracing::warn!("failed to update the agent skill: {err}"),
+            }
+            if let Some(dir) = scripts_dir
+                && let Err(err) = kanban::install_scripts(&dir)
+            {
+                tracing::warn!("failed to write the schedule scripts: {err}");
+            }
+        })
+        .detach();
+    if first {
+        window::show_onboarding(cx);
+    }
+    window::watch_background(cx);
+    git_view::check_git_installed(cx, |_| {});
+    window::watch_devices(cx);
+    window::watch_todos(cx);
+    window::watch_status(cx);
+    window::serve_open_paths(open_paths, cx);
+    cx.activate(true);
+    host_client::show_notice(cx);
+    // 窗口先出来；未打包运行时才需要的图标解码放到最后。
+    about::install_icon();
 }

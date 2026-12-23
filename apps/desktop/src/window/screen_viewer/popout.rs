@@ -69,9 +69,12 @@ pub(super) fn open(
             ScreenWindow { viewer, dark: None, _events: events, _config: config }
         })
     });
-    if let Err(err) = opened {
-        tracing::warn!("failed to open the remote desktop window: {err:#}");
-    }
+    cx.spawn(async move |_| {
+        if let Err(err) = opened.await {
+            tracing::warn!("failed to open the remote desktop window: {err:#}");
+        }
+    })
+    .detach();
 }
 
 /// 放着 `viewer` 的窗口的标题：看的是哪台主机。

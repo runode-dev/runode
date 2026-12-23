@@ -42,11 +42,11 @@ runode-speech = { path = "crates/speech", default-features = false }
 # libghostty-rs 的 fork 的 main 分支。它自成一个 workspace，不是本 workspace 的成员。
 # 它的 C 接口绑定 libghostty-vt-sys 只经 libghostty-vt 间接用到，不列在这里。
 libghostty-vt = { path = "vendor/libghostty-rs/crates/libghostty-vt" }
-gpui = { package = "gpui-pre", version = "=0.3.12" }
-gpui_platform = { package = "gpui-pre-platform", version = "=0.3.12" }
-# 预览栏的代码编辑器（Apache-2.0）。它自己用 `=` 钉着 gpui-pre 的版本，两边一起改；语法包各是一个特性，
+gpui = "=0.3.0"
+gpui_platform = "=0.3.0"
+# 预览栏的代码编辑器（Apache-2.0）。它自己用 `=` 钉着 gpui 的版本，两边一起改；语法包各是一个特性，
 # JSON 的含在 tree-sitter 里。
-gpui-component = { version = "=0.10.0", features = [
+gpui-component = { version = "=1.1.0", features = [
     "tree-sitter-bash",
     "tree-sitter-c",
     "tree-sitter-cpp",
@@ -178,9 +178,8 @@ libloading = "0.9"
 openh264 = "0.9"
 
 [patch.crates-io]
-# GPUI 的 macOS 平台层换成 vendor 下打了补丁的一份（虚拟机里的窗口不用 CAMetalDisplayLink 出帧，
-# `use_metal_frames`），版本和 gpui-pre 一起改。
-gpui-pre-macos = { path = "vendor/gpui-pre-macos" }
+# GPUI 的 macOS 平台层换成 vendor 下打了补丁的一份，版本和 gpui 一起改。
+gpui_platform_macos = { path = "vendor/gpui_platform_macos" }
 
 [profile.dev.package."*"]
 opt-level = 2

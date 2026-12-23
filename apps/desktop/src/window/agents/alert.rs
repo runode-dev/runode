@@ -84,7 +84,7 @@ pub fn posted(tag: &str, cx: &App) -> bool {
 pub fn dismiss(tag: &str, cx: &mut App) {
     if posted(tag, cx) {
         cx.global_mut::<Notified>().posted.remove(tag);
-        cx.dismiss_system_notification(tag);
+        cx.dismiss_system_notification(tag).detach();
     }
 }
 

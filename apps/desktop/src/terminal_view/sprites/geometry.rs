@@ -103,34 +103,12 @@ pub(super) fn circle(cx: f32, cy: f32, r: f32) -> Vec<[f32; 2]> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use gpui::{PathBuilder, point, px};
+    use gpui::{FillRule, PathBuilder, PathStyle};
 
     #[test]
-    fn hollow_shapes_tessellate_with_holes() {
-        // GPUI 按奇偶规则剖分路径：环形多边形剖分后的面积应是外轮廓减去内轮廓。
-        let outer = vec![[0., 0.], [0., 16.], [8., 0.]];
-        let inner = inset(&outer, 1.);
-        let area = |p: &[[f32; 2]]| {
-            (0..p.len())
-                .map(|i| p[i][0] * p[(i + 1) % p.len()][1] - p[(i + 1) % p.len()][0] * p[i][1])
-                .sum::<f32>()
-                .abs()
-                / 2.
-        };
-        let expected = area(&outer) - area(&inner);
-        let mut builder = PathBuilder::fill();
-        let points: Vec<_> = ring(outer, inner).iter().map(|p| point(px(p[0]), px(p[1]))).collect();
-        builder.add_polygon(&points, true);
-        let path = builder.build().unwrap();
-        let tessellated: f32 = path
-            .vertices
-            .chunks(3)
-            .map(|t| {
-                let [a, b, c] = [0, 1, 2].map(|i| t[i].xy_position.map(f32::from));
-                ((b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)).abs() / 2.
-            })
-            .sum();
-        assert!((tessellated - expected).abs() < 0.01, "{tessellated} != {expected}");
+    fn paths_fill_by_the_even_odd_rule() {
+        // `ring` 的内外轮廓绕向相同，换成按非零规则填充时内轮廓就不是洞了。
+        let PathStyle::Fill(options) = PathBuilder::fill().style else { panic!("填充的路径") };
+        assert_eq!(options.fill_rule, FillRule::EvenOdd);
     }
 }

@@ -11,8 +11,7 @@ updates:
         update-types: [minor, patch]
     ignore:
       # GPUI 和代码编辑器互相用 `=` 钉着版本，升级要核对平台层的补丁，照 vendor-upgrade 的流程手动做。
-      - dependency-name: "gpui-pre*"
-      - dependency-name: "gpui-component"
+      - dependency-name: "gpui*"
   - package-ecosystem: github-actions
     directories:
       - /
