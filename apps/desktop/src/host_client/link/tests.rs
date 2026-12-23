@@ -1003,7 +1003,9 @@ mod bench {
     /// 拉起 `runode --host`，家目录换成临时目录、socket 放在它的 `.runode` 里，经 socket 连上。
     fn process(name: &str) -> (Where, Link) {
         let exe = std::env::current_exe().unwrap();
-        let runode = exe.parent().unwrap().parent().unwrap().join("runode");
+        // 测试程序编在 cargo 的 <profile>/build 下面，runode 在 <profile> 里。
+        let build = exe.ancestors().find(|dir| dir.ends_with("build")).unwrap();
+        let runode = build.with_file_name("runode");
         assert!(runode.exists(), "build runode first: {}", runode.display());
         let config = PathBuf::from(format!("/tmp/rnb-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&config);

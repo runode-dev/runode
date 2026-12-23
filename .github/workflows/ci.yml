@@ -202,7 +202,7 @@ jobs:
           cargo clippy --workspace --locked -- -D warnings
         env:
           CARGO_BUILD_WARNINGS: deny
-      # 先编 runode：它的构建脚本把 ConPTY 的运行库放到测试程序旁边，终端的测试才开得出会话。
+      # 先编 runode：它的构建脚本把 ConPTY 的运行库放进 target/debug，终端的测试才开得出会话。
       - name: 测试
         run: |
           cargo build -p runode --locked

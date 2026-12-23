@@ -29,7 +29,7 @@ cargo run -p runode
 Codex、pi 等程序收不到滚轮。单独测试终端 crate 前，先准备测试程序用的运行库：
 
 ```powershell
-powershell -NoProfile -File scripts/windows/setup-conpty.ps1 -Destination target/debug -IncludeTests
+powershell -NoProfile -File scripts/windows/setup-conpty.ps1 -Destination target/debug
 cargo test -p runode-terminal
 ```
 

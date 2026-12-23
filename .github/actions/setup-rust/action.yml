@@ -54,12 +54,12 @@ runs:
     - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       if: inputs.cache == 'true'
       with:
-        path: target/*/build/libghostty-vt-sys-*
+        path: target/*/build/libghostty-vt-sys
         key: libghostty-${{ github.job }}-${{ runner.os }}-${{ runner.arch }}-${{ env.LIBGHOSTTY_VT_SYS_OPTIMIZE }}-${{ steps.libghostty.outputs.commits }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
     # rust-cache 存缓存前清理 target，会删掉 sherpa-onnx-sys 下到 target/sherpa-onnx-prebuilt 的静态库，它构建脚本的
     # 输出却留着、不再重跑，链接时找不到库；构建脚本重跑时只要 lib 目录在就当库下好了，不再下载。库不在时
-    # 整个删掉 target/sherpa-onnx-prebuilt，再按名字删掉它各份构建输出和 fingerprint（cargo clean -p 只清当前
-    # 算出的那几份），构建脚本才一定重新下载。
+    # 整个删掉 target/sherpa-onnx-prebuilt，再按名字删掉它的构建目录（cargo clean -p 只清当前算出的那几份），
+    # 构建脚本才一定重新下载。
     - name: 缓存里没有 sherpa-onnx 的预编译库时重新下载
       shell: bash
       run: |
@@ -69,5 +69,4 @@ runs:
           find target/sherpa-onnx-prebuilt -maxdepth 3 | head -20 || true
           rm -rf target/sherpa-onnx-prebuilt
         fi
-        find target -maxdepth 4 -type d \( -path '*/build/sherpa-onnx-sys-*' -o -path '*/.fingerprint/sherpa-onnx-sys-*' \) \
-          -prune -print -exec rm -rf {} +
+        find target -maxdepth 4 -type d -path '*/build/sherpa-onnx-sys' -prune -print -exec rm -rf {} +

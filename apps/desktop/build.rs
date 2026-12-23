@@ -100,15 +100,16 @@ fn prepare_conpty() {
         "x86" => "x86",
         other => panic!("unsupported ConPTY architecture: {other}"),
     };
-    // OUT_DIR 是 <profile>/build/<package>/out；cargo 的自定义 target-dir 和 profile 也适用。
+    // OUT_DIR 在 <profile>/build 下面，隔几层由 cargo 定；自定义的 target-dir 和 profile 也适用。
     let out = PathBuf::from(env::var("OUT_DIR").unwrap());
-    let destination = out.ancestors().nth(3).expect("cargo profile directory");
+    let build = out.ancestors().find(|dir| dir.ends_with("build")).expect("cargo build directory");
+    let destination = build.parent().expect("cargo profile directory");
     let status = Command::new("powershell.exe")
         .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
         .arg(script)
         .arg("-Destination")
         .arg(destination)
-        .args(["-Architecture", architecture, "-IncludeTests"])
+        .args(["-Architecture", architecture])
         .status()
         .expect("prepare the bundled ConPTY runtime");
     assert!(status.success(), "cannot prepare the bundled ConPTY runtime");

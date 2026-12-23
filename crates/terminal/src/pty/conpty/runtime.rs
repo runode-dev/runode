@@ -23,6 +23,9 @@ pub(super) fn load() -> Result<()> {
 fn load_bundled() -> Result<()> {
     let executable = std::env::current_exe().context("cannot locate the executable for the bundled ConPTY runtime")?;
     let directory = executable.parent().context("the executable has no parent directory")?;
+    // 运行库只放在 cargo 的 profile 目录里，测试程序编在它下面几层；发布版只认可执行文件旁边的。
+    #[cfg(debug_assertions)]
+    let directory = directory.ancestors().find(|dir| dir.join("OpenConsole.exe").is_file()).unwrap_or(directory);
     let console = directory.join("OpenConsole.exe");
     if !console.is_file() {
         bail!("bundled ConPTY runtime is incomplete: {} is missing; reinstall Runode", console.display());

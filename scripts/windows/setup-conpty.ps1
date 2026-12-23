@@ -4,8 +4,7 @@ param(
     [Parameter(Mandatory = $true)]
     [string]$Destination,
     [ValidateSet('x64', 'arm64', 'x86')]
-    [string]$Architecture = 'x64',
-    [switch]$IncludeTests
+    [string]$Architecture = 'x64'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -33,19 +32,14 @@ $files = @{
     'OpenConsole.exe' = Join-Path $package "build/native/runtimes/$Architecture/OpenConsole.exe"
     'conpty-LICENSE.txt' = Join-Path $PSScriptRoot 'conpty-LICENSE.txt'
 }
-# Cargo test executables and examples must use the same runtime as the application.
-$directories = @($Destination)
-if ($IncludeTests) { $directories += @((Join-Path $Destination 'deps'), (Join-Path $Destination 'examples')) }
-foreach ($directory in $directories) {
-    New-Item -ItemType Directory -Force -Path $directory | Out-Null
-    foreach ($name in $files.Keys) {
-        $source = $files[$name]
-        $target = Join-Path $directory $name
-        # Do not overwrite identical files: a running application may have loaded the DLL.
-        if (!(Test-Path -LiteralPath $target) -or
-            (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash) {
-            Copy-Item -LiteralPath $source -Destination $target -Force
-        }
+New-Item -ItemType Directory -Force -Path $Destination | Out-Null
+foreach ($name in $files.Keys) {
+    $source = $files[$name]
+    $target = Join-Path $Destination $name
+    # Do not overwrite identical files: a running application may have loaded the DLL.
+    if (!(Test-Path -LiteralPath $target) -or
+        (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash) {
+        Copy-Item -LiteralPath $source -Destination $target -Force
     }
 }
 Write-Output "ConPTY $version ($Architecture) ready in $Destination"
