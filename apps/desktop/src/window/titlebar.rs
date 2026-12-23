@@ -4,7 +4,7 @@
 use crate::ui::a11y::RevealOnHover;
 use std::borrow::Cow;
 
-use crate::ui::theme::ActiveTheme as _;
+use crate::ui::theme::{ActiveTheme as _, Theme};
 
 use gpui::{
     Action, AnyElement, App, Axis, Context, CursorStyle, Decorations, Div, ElementId, Focusable as _, FontWeight, Hsla,
@@ -82,6 +82,31 @@ pub fn titlebar_options() -> TitlebarOptions {
     }
 }
 
+/// 系统画标题栏的那块视图，红绿灯在它里面；全屏时它挪到系统另开的窗口里，指针移到屏幕顶端才滑下来。
+#[cfg(target_os = "macos")]
+fn system_titlebar(window: &Window) -> Option<objc2::rc::Retained<objc2_app_kit::NSView>> {
+    let close = super::ns_window(window)?.standardWindowButton(objc2_app_kit::NSWindowButton::CloseButton)?;
+    // SAFETY: 在主线程上读 AppKit 的视图。
+    unsafe { close.superview()?.superview() }
+}
+
+/// 让系统标题栏的外观和 `theme` 的深浅一致：全屏时标题栏的底色由系统按这个外观画。
+/// 只设标题栏，窗口自己的外观必须一直跟着系统。
+#[cfg(target_os = "macos")]
+pub(super) fn match_appearance(window: &Window, theme: &Theme) {
+    use objc2_app_kit::{NSAppearance, NSAppearanceCustomization as _, NSAppearanceNameAqua, NSAppearanceNameDarkAqua};
+
+    let Some(titlebar) = system_titlebar(window) else { return };
+    // SAFETY: 两个名字是 AppKit 导出的常量。
+    let name = unsafe { if theme.background.l < 0.5 { NSAppearanceNameDarkAqua } else { NSAppearanceNameAqua } };
+    if titlebar.appearance().is_none_or(|appearance| *appearance.name() != *name) {
+        titlebar.setAppearance(NSAppearance::appearanceNamed(name).as_deref());
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(super) fn match_appearance(_: &Window, _: &Theme) {}
+
 /// 让窗口的红绿灯一直待在 `titlebar_options` 定的位置，到视图 `V` 释放为止。别的程序单独采集这个窗口（开会时共享它、只录
 /// 它）时，开始和结束 AppKit 都重排标题栏，把红绿灯摆回系统默认的位置；GPUI 只在改标题、改尺寸这些经它手的变化以后补。
 #[cfg(target_os = "macos")]
@@ -90,13 +115,11 @@ pub(super) fn keep_traffic_lights<V: 'static>(window: &Window, cx: &mut Context<
 
     use block2::RcBlock;
     use futures::{StreamExt as _, channel::mpsc::unbounded};
-    use objc2_app_kit::{NSViewFrameDidChangeNotification, NSWindowButton};
+    use objc2_app_kit::NSViewFrameDidChangeNotification;
     use objc2_foundation::{NSNotification, NSNotificationCenter};
 
     let Some(origin) = titlebar_options().traffic_light_position else { return };
-    let close = super::ns_window(window).and_then(|window| window.standardWindowButton(NSWindowButton::CloseButton));
-    // SAFETY: 在主线程上读 AppKit 的视图。
-    let Some(container) = close.and_then(|close| unsafe { close.superview()?.superview() }) else { return };
+    let Some(container) = system_titlebar(window) else { return };
     // GPUI 摆红绿灯时把标题栏的容器改成这么高，AppKit 重排时先把它改回系统默认的。
     let height = container.frame().size.height;
 

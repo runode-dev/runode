@@ -19,8 +19,6 @@ const MIN_SIZE: (f32, f32) = (360., 240.);
 /// 单独窗口的根视图。
 struct ScreenWindow {
     viewer: Entity<ScreenViewer>,
-    /// 窗口外观上次按深色还是浅色设的。
-    dark: Option<bool>,
     _events: Subscription,
     /// 配置（连同主题的颜色）、界面字号和语言变了时换标题、重画：远程桌面页是缓存的视图，画面静止时没人叫它重画。
     _config: Subscription,
@@ -66,7 +64,7 @@ pub(super) fn open(
                 this.viewer.update(cx, |_, cx| cx.notify());
                 cx.notify();
             });
-            ScreenWindow { viewer, dark: None, _events: events, _config: config }
+            ScreenWindow { viewer, _events: events, _config: config }
         })
     });
     cx.spawn(async move |_| {
@@ -133,11 +131,7 @@ impl Render for ScreenWindow {
             let config = &cx.global::<AppConfig>().0;
             (config.foreground, config.background)
         };
-        let dark = install_theme(fg, bg, cx).background.l < 0.5;
-        if self.dark != Some(dark) {
-            self.dark = Some(dark);
-            match_appearance(window, dark);
-        }
+        titlebar::match_appearance(window, &install_theme(fg, bg, cx));
         // 工具条两头给窗口按钮让地方：全屏时红绿灯和 Windows 的按钮都不画，工具条也收起来。
         let fullscreen = window.is_fullscreen();
         let lights = cfg!(target_os = "macos") && !fullscreen;
@@ -164,23 +158,3 @@ impl Render for ScreenWindow {
             .children(titlebar::resize_edges(window))
     }
 }
-
-/// 窗口的外观跟着界面的深浅走：全屏时系统滑下来的标题栏照它画底色，不然深色界面上露出一条白的。
-#[cfg(target_os = "macos")]
-fn match_appearance(window: &Window, dark: bool) {
-    use objc2::{class, msg_send, runtime::AnyObject};
-    use objc2_foundation::NSString;
-
-    let Some(ns_window) = crate::window::ns_window(window) else { return };
-    let name = NSString::from_str(if dark { "NSAppearanceNameDarkAqua" } else { "NSAppearanceNameAqua" });
-    // SAFETY: 在主线程上给窗口发消息，`setAppearance:` 的参数是刚取来的 NSAppearance。
-    unsafe {
-        let appearance: *mut AnyObject = msg_send![class!(NSAppearance), appearanceNamed: &*name];
-        if !appearance.is_null() {
-            let _: () = msg_send![&*ns_window, setAppearance: appearance];
-        }
-    }
-}
-
-#[cfg(not(target_os = "macos"))]
-fn match_appearance(_: &Window, _: bool) {}

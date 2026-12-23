@@ -670,11 +670,12 @@ impl WindowView {
     /// 窗口的配色跟着有焦点的终端当前的配色走，程序用 OSC 10/11 改了默认色、配置改了调色板时没有谁
     /// 通知缓存的几块（连同 `cached_views`），它们会停在旧颜色上：主题一变就叫它们重画。这时正在画窗口，
     /// 画的时候发的通知不会再要一帧，所以等这一帧画完再通知。
-    fn follow_colors(&mut self, fg: Rgb, bg: Rgb, cx: &mut Context<Self>) {
+    fn follow_colors(&mut self, fg: Rgb, bg: Rgb, window: &Window, cx: &mut Context<Self>) {
         let theme = install_theme(fg, bg, cx);
         if self.slot_theme.as_ref() == Some(&theme) {
             return;
         }
+        titlebar::match_appearance(window, &theme);
         self.slot_theme = Some(theme);
         if let Some(slots) = self.slots.clone() {
             cx.defer(move |cx| slots.notify_all(cx));
@@ -942,7 +943,7 @@ impl Render for WindowView {
             self.file_tab_drop = None;
         }
         let (fg, bg) = self.colors(cx);
-        self.follow_colors(fg, bg, cx);
+        self.follow_colors(fg, bg, window, cx);
         self.begin_screen_frame();
         // 主题刚按这个窗口的配色换上，下面都从它读。
         let theme = cx.theme().clone();

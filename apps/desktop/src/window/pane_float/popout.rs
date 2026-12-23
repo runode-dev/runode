@@ -184,7 +184,7 @@ impl Render for PaneWindow {
         window.set_rem_size(crate::ui::font_size::rem_size(cx));
         // 主题跟着这个终端的配色；终端改了配色会通知它自己，这个窗口跟着重画。
         let (fg, bg) = self.view.update(cx, |view, _| view.colors());
-        install_theme(fg, bg, cx);
+        titlebar::match_appearance(window, &install_theme(fg, bg, cx));
         let (name, dir) = titlebar::pane_label(self.view.read(cx));
         window.set_window_title(&name);
         // 标题栏两头给窗口按钮让地方：全屏时红绿灯和 Windows 的按钮都不画。
