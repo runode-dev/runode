@@ -1555,6 +1555,10 @@ preview:
   show_source: 顯示原始碼
   show_rendered: 顯示排版
   go_to_line: 跳到行號
+  replace: 取代
+  replace_all: 全部取代
+  replace_with: 取代為
+  show_replace: 顯示取代
   save_failed: 檔案沒有存下來
   modified_tab: "%{name}（已修改）"
   unsaved_title: "捨棄 %{count} 個檔案裡沒儲存的修改？"
@@ -1961,9 +1965,6 @@ a11y:
   separator: "，"
 gpui_component:
   Input:
-    Replace: "取代"
-    Replace All: "全部取代"
-    Whole Word: "全字相符"
     Go to Definition: "跳到定義"
     Show Code Actions: "顯示程式碼動作"
     Cut: "剪下"

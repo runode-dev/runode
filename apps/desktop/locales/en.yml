@@ -1555,6 +1555,10 @@ preview:
   show_source: Show Source
   show_rendered: Show Formatted
   go_to_line: Go to Line
+  replace: Replace
+  replace_all: Replace All
+  replace_with: Replace with
+  show_replace: Show Replace
   save_failed: "Couldn't save the file"
   modified_tab: "%{name} (modified)"
   unsaved_title: "Discard unsaved changes in %{count} file(s)?"
@@ -1884,9 +1888,6 @@ a11y:
   separator: ", "
 gpui_component:
   Input:
-    Replace: Replace
-    Replace All: Replace All
-    Whole Word: Whole Word
     Go to Definition: Go to Definition
     Show Code Actions: Show Code Actions
     Cut: Cut

@@ -200,6 +200,10 @@ fn fixed_bindings() -> Vec<KeyBinding> {
     bindings.push(KeyBinding::new("ctrl-g", crate::preview_panel::GoToLine, Some("Preview")));
     // 和 Zed、VS Code 选下一处相同文字的键一样。
     bindings.push(KeyBinding::new(secondary!("d"), crate::preview_panel::SelectNextOccurrence, Some("Preview")));
+    // 编辑器里打开查找、替换的键，焦点在查找栏里时照样管用。
+    let replace = if cfg!(target_os = "macos") { "cmd-shift-f" } else { "ctrl-h" };
+    bindings.push(KeyBinding::new(secondary!("f"), gpui_component::input::Search, Some("FindBar")));
+    bindings.push(KeyBinding::new(replace, gpui_component::input::Replace, Some("FindBar")));
     bindings.extend(FOCUS_TERMINAL.iter().map(|c| KeyBinding::new("escape", FocusTerminal, *c)));
     // macOS 各个 app 通用的全屏快捷键 🌐F。
     if cfg!(target_os = "macos") {

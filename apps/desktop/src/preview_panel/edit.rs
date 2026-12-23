@@ -1,9 +1,10 @@
 //! 预览栏的编辑器：普通标签里读全了的文本文件，正文是代码编辑器（gpui-component 的 `EditorState`），打开就能改，
 //! ⌘S 存回磁盘。改过没存的标签名后面带一个圆点，关掉它之前先问一句；文件在磁盘上被别人改过时存之前也先问。
-//! 语法高亮、查找替换、折叠和缩进由编辑器自己做，配色经 `theme` 跟着窗口的主题。
+//! 语法高亮、折叠和缩进由编辑器自己做，查找替换的界面是 `find`，配色经 `theme` 跟着窗口的主题。
 //!
 //! 从 Dock 退出、注销、关机这类系统发起的退出弹不了框，没存的修改会丢。
 
+mod find;
 mod theme;
 
 use std::{
@@ -65,6 +66,8 @@ pub(super) struct Editor {
     pub(super) center: Option<usize>,
     /// 开着的「跳到行号」输入条。
     go_to_line: Option<(Entity<InputState>, Subscription)>,
+    /// 开着的查找栏。
+    find: Option<find::Find>,
     /// 这个文件在语言服务器上开着的文档；没有可用的服务器时为空。
     pub(super) lsp: Option<super::lsp::Document>,
     _changed: Subscription,
@@ -277,8 +280,12 @@ impl PreviewPanel {
         // 语言按扩展名认，认不出的当纯文本。
         let language = language_of(path);
         let area = cx.new(|cx| {
-            let mut area =
-                EditorState::new(window, cx).language(language).line_number(true).folding(true).soft_wrap(wrap);
+            let mut area = EditorState::new(window, cx)
+                .language(language)
+                .line_number(true)
+                .folding(true)
+                .soft_wrap(wrap)
+                .searchable(false);
             area.set_value(source.text.clone(), window, cx);
             match (hit, selected.clone()) {
                 (Some((line, range)), _) => select_in_line(&mut area, line, range, cx),
@@ -314,6 +321,7 @@ impl PreviewPanel {
             occurrence: None,
             center: selected.map(|lines| lines.start),
             go_to_line: None,
+            find: None,
             lsp: None,
             _changed: changed,
         });
@@ -540,12 +548,16 @@ impl PreviewPanel {
                 .text_size(FontSize::Medium)
                 .child(Input::new(field).h(scaled(26.)).px(px(8.)).rounded(px(6.)))
         });
+        let find = editor.find.as_ref().map(|find| self.render_find(editor, find, cx));
         div()
             .flex_1()
             .min_h_0()
             .flex()
             .flex_col()
+            .on_action(cx.listener(Self::find))
+            .on_action(cx.listener(Self::find_and_replace))
             .children(go_to_line)
+            .children(find)
             .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
                 if event.keystroke.key == "s" && event.keystroke.modifiers == Modifiers::secondary_key(cx) {
                     this.save(area.clone(), window, cx).detach();
@@ -678,24 +690,6 @@ mod tests {
         highlighter.update(None, &Rope::from("class A { void f() {} }"), None);
         // 查询编译不过时编辑器退回不解析的纯文本，没有语法树。
         assert!(highlighter.tree().is_some());
-    }
-
-    /// 编辑器的查找栏按 gpui-component 的路径要图标，app 的资源里没有的画出来是空白的按钮。
-    #[test]
-    fn the_search_bar_icons_are_bundled() {
-        use gpui::AssetSource as _;
-        use gpui_component::{IconName, IconNamed as _};
-        for icon in [
-            IconName::CaseSensitive,
-            IconName::WholeWord,
-            IconName::Replace,
-            IconName::ChevronLeft,
-            IconName::ChevronRight,
-            IconName::Close,
-        ] {
-            let path = icon.path();
-            assert!(crate::ui::icons::Assets.load(&path).unwrap().is_some(), "{path}");
-        }
     }
 
     #[test]

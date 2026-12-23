@@ -1555,6 +1555,10 @@ preview:
   show_source: 显示源码
   show_rendered: 显示排版
   go_to_line: 跳到行号
+  replace: 替换
+  replace_all: 全部替换
+  replace_with: 替换为
+  show_replace: 显示替换
   save_failed: 文件没有存下来
   modified_tab: "%{name}（已修改）"
   unsaved_title: "放弃 %{count} 个文件里没保存的修改？"
@@ -1961,9 +1965,6 @@ a11y:
   separator: "，"
 gpui_component:
   Input:
-    Replace: "替换"
-    Replace All: "全部替换"
-    Whole Word: "全字匹配"
     Go to Definition: "跳到定义"
     Show Code Actions: "显示代码操作"
     Cut: "剪切"
