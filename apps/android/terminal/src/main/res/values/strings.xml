@@ -2,7 +2,6 @@
 <resources>
     <string name="terminal_label">Terminal</string>
     <string name="terminal_hint">Double-tap to open the keyboard</string>
-    <string name="terminal_key_control">Ctrl (latched)</string>
     <string name="terminal_key_left">Left</string>
     <string name="terminal_key_down">Down</string>
     <string name="terminal_key_up">Up</string>

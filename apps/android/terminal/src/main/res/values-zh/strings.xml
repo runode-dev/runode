@@ -2,7 +2,6 @@
 <resources>
     <string name="terminal_label">终端</string>
     <string name="terminal_hint">轻点两下打开键盘</string>
-    <string name="terminal_key_control">Ctrl（粘住）</string>
     <string name="terminal_key_left">左</string>
     <string name="terminal_key_down">下</string>
     <string name="terminal_key_up">上</string>

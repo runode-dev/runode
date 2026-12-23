@@ -59,9 +59,7 @@ fun KeyboardAccessoryBar(view: TerminalView, modifier: Modifier = Modifier, pale
         },
     ) {
         KeyBarKey(title = "esc", label = "Esc") { view.press(TerminalKey.Escape) }
-        KeyBarKey(
-            title = "ctrl", label = stringResource(R.string.terminal_key_control), selected = view.controlLatched,
-        ) { view.controlLatched = !view.controlLatched }
+        KeyBarKey(title = "ctrl", label = "Ctrl", selected = view.controlLatched) { view.controlLatched = !view.controlLatched }
         KeyBarKey(title = "tab", label = "Tab") { view.press(TerminalKey.Tab) }
         KeyBarKey(title = "←", icon = KeyIcons.left, label = stringResource(R.string.terminal_key_left)) {
             view.press(TerminalKey.Left)

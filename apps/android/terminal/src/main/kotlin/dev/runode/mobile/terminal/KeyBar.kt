@@ -128,7 +128,7 @@ private val FadeWidth = 28.dp
 /**
  * 按键栏上的一个键：[title] 是键上的字，给了 [icon] 时画图标、不写字；[label] 报给读屏。按下时响一声按键音再做
  * [onClick]；[onClick] 为空时不接点按，给要自己接按下、松开的键用（经 [modifier] 加手势）。[selected] 为真时画成
- * 按下去的样子。
+ * 按下去的样子，按一下只办一件事、没有按下状态的键为空。
  */
 @Composable
 fun KeyBarKey(
@@ -136,17 +136,17 @@ fun KeyBarKey(
     label: String,
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
-    selected: Boolean = false,
+    selected: Boolean? = null,
     stateDescription: String? = null,
     onClick: (() -> Unit)? = null,
 ) {
     val palette = LocalKeyBarPalette.current
     val colors = MaterialTheme.colorScheme
-    val keyColor = palette?.let { if (selected) it.selectedKey else it.key }
-        ?: if (selected) colors.onSurface else colors.surfaceVariant
-    val labelColor = palette?.let { if (selected) it.selectedLabel else it.label }
-        ?: if (selected) colors.surface else colors.onSurface
-    val border = palette?.let { BorderStroke(1.dp, if (selected) it.selectedKey else it.border) }
+    val keyColor = palette?.let { if (selected == true) it.selectedKey else it.key }
+        ?: if (selected == true) colors.onSurface else colors.surfaceVariant
+    val labelColor = palette?.let { if (selected == true) it.selectedLabel else it.label }
+        ?: if (selected == true) colors.surface else colors.onSurface
+    val border = palette?.let { BorderStroke(1.dp, if (selected == true) it.selectedKey else it.border) }
     val shape = RoundedCornerShape(10.dp)
     val view = LocalView.current
     var key = modifier
@@ -164,7 +164,7 @@ fun KeyBarKey(
     key = key.semantics(mergeDescendants = onClick == null) {
         contentDescription = label
         if (onClick == null) role = Role.Button
-        this.selected = selected
+        if (selected != null) this.selected = selected
         if (stateDescription != null) this.stateDescription = stateDescription
     }
     Box(

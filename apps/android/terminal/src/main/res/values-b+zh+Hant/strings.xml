@@ -2,7 +2,6 @@
 <resources>
     <string name="terminal_label">終端機</string>
     <string name="terminal_hint">輕點兩下開啟鍵盤</string>
-    <string name="terminal_key_control">Ctrl（黏住）</string>
     <string name="terminal_key_left">左</string>
     <string name="terminal_key_down">下</string>
     <string name="terminal_key_up">上</string>

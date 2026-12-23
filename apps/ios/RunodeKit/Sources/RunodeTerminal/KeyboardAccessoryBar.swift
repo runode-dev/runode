@@ -29,7 +29,7 @@
 
             // 修饰键和 Tab 写终端里的原文，不用 SF Symbol：`escape` 画成带箭头的圆圈，看着像撤销。
             keys.addArrangedSubview(button("esc", label: "Esc") { $0.press(.escape) })
-            let control = button("ctrl", label: String(localized: "Ctrl（粘住）")) { $0.controlLatched.toggle() }
+            let control = button("ctrl", label: "Ctrl") { $0.controlLatched.toggle() }
             controlButton = control
             keys.addArrangedSubview(control)
             keys.addArrangedSubview(button("tab", label: "Tab") { $0.press(.tab) })
