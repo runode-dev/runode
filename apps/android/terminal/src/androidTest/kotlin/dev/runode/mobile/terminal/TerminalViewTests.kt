@@ -446,6 +446,24 @@ class TerminalViewTests {
         }
     }
 
+    /** 双下划线的两条线都在这一行里：一行只画到自己的行高为止，出了界的看不见。 */
+    @Test
+    fun bothLinesOfADoubleUnderlineAreDrawn() = onMain {
+        VTerminal(size, TermSettings.default).use { vt ->
+            val view = view()
+            view.terminalSizeModeDidChange(fitsPhone = true)
+            vt.feed("\u001b[38;2;255;0;0;4:2m  \u001b[0m".encodeToByteArray())
+            view.terminalDidReset(vt, TermSettings.default)
+            view.layoutAt(600, 400)
+            val bitmap = Bitmap.createBitmap(600, 400, Bitmap.Config.ARGB_8888)
+            view.draw(Canvas(bitmap))
+            val cellWidth = view.fitSize.cellWidthPx.toInt()
+            val x = (600 - 20 * cellWidth) / 2 + cellWidth
+            val red = (0 until view.fitSize.cellHeightPx.toInt()).map { bitmap.getPixel(x, it) == 0xFFFF0000.toInt() }
+            assertEquals(2, red.zipWithNext().count { (above, below) -> !above && below })
+        }
+    }
+
     /** `⏺` 系统字体里只有彩色 emoji 字形，按前景色画成实心圆：格子中心是前景色，格子的角上是背景。 */
     @Test
     fun recordSymbolIsDrawnInTheForegroundColor() = onMain {

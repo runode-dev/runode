@@ -4,13 +4,25 @@ use std::time::Duration;
 
 use crate::color::Rgb;
 
+/// 下划线的样式，对应 SGR 4:x。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Underline {
+    #[default]
+    None,
+    Single,
+    Double,
+    Curly,
+    Dotted,
+    Dashed,
+}
+
 /// 影响字形排版或装饰的文字属性。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Attrs {
     pub bold: bool,
     pub italic: bool,
     pub faint: bool,
-    pub underline: bool,
+    pub underline: Underline,
     pub strikethrough: bool,
 }
 

@@ -8,12 +8,15 @@ pub(super) fn metrics(width: u32, height: u32, thickness: u32) -> Metrics {
 
 /// 在每个像素中心采样，把图元画进 `width × height` 的覆盖度网格（0–255）。
 pub(super) fn raster(c: char, m: Metrics) -> Vec<Vec<u8>> {
-    let shapes = shapes(&c.to_string(), m).expect("应当是自绘字符");
+    cover(&shapes(&c.to_string(), m).expect("应当是自绘字符"), m)
+}
+
+fn cover(shapes: &[Shape], m: Metrics) -> Vec<Vec<u8>> {
     let mut grid = vec![vec![0u8; m.width as usize]; m.height as usize];
     for (y, row) in grid.iter_mut().enumerate() {
         for (x, v) in row.iter_mut().enumerate() {
             let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
-            for shape in &shapes {
+            for shape in shapes {
                 let a = match shape {
                     Shape::Rect { x0, y0, x1, y1, alpha } => {
                         let inside = (*x0..*x1).contains(&(x as i32)) && (*y0..*y1).contains(&(y as i32));
@@ -39,7 +42,11 @@ pub(super) fn raster(c: char, m: Metrics) -> Vec<Vec<u8>> {
 }
 
 pub(super) fn art(c: char, m: Metrics) -> String {
-    raster(c, m)
+    art_of(&shapes(&c.to_string(), m).expect("应当是自绘字符"), m)
+}
+
+pub(super) fn art_of(shapes: &[Shape], m: Metrics) -> String {
+    cover(shapes, m)
         .iter()
         .map(|row| row.iter().map(|&v| if v == 0 { '.' } else { '#' }).collect::<String>())
         .collect::<Vec<_>>()

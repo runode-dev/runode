@@ -13,7 +13,7 @@ use gpui::{
 use runode_config::CellHeight;
 use runode_types::{
     color::Rgb,
-    frame::{Attrs, CursorShape, Frame, ImageLayer},
+    frame::{Attrs, CursorShape, Frame, ImageLayer, Underline},
 };
 
 use super::{Metrics, TerminalView, sprites};
@@ -165,6 +165,8 @@ pub(super) fn paint_frame(
     let scale = window.scale_factor();
     let sprite_metrics =
         sprites::Metrics::new(f32::from(cw), f32::from(ch), f32::from(view.font_size) * UNDERLINE_THICKNESS_EM, scale);
+    // 和一条直线的下划线一样粗：一个逻辑像素。
+    let underline_metrics = sprites::Metrics { thickness: scale.round().max(1.) as u32, ..sprite_metrics };
 
     // 闪烁到灭的一半时不画光标；没有焦点时光标不闪，总画空心框。光标落在选区里时也不画，
     // 免得盖住那一格的选区颜色。
@@ -221,8 +223,9 @@ pub(super) fn paint_frame(
                     let mut attrs = cell.attrs;
                     if let (Some(link), Ok(y)) = (&view.hovered_link, u16::try_from(y))
                         && link.contains(x, y)
+                        && attrs.underline == Underline::None
                     {
-                        attrs.underline = true;
+                        attrs.underline = Underline::Single;
                     }
                     // 方框线、块元素、Powerline 等符号自绘，铺满单元格，不用字体字形。
                     let sprite = if cell.wide { None } else { sprites::shapes(&cell.text, sprite_metrics) };
@@ -235,11 +238,19 @@ pub(super) fn paint_frame(
                     }
                     let position = cell_origin(x, y);
                     let width = if cell.wide { cw * 2. } else { cw };
-                    if attrs.underline {
-                        window.paint_quad(fill(
+                    match attrs.underline {
+                        Underline::None => {}
+                        Underline::Single => window.paint_quad(fill(
                             Bounds::new(position + point(px(0.), ch - px(2.)), size(width, px(1.))),
                             hsla(fg),
-                        ));
+                        )),
+                        style => {
+                            let shapes = sprites::underline(style, underline_metrics);
+                            for part in 0..=u8::from(cell.wide) {
+                                let position = position + point(cw * f32::from(part), px(0.));
+                                sprites::paint(&shapes, position, scale, hsla(fg), window);
+                            }
+                        }
                     }
                     if cell.attrs.strikethrough {
                         window.paint_quad(fill(

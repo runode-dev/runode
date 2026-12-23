@@ -6,6 +6,7 @@ use common::{REPEAT, at, idle_session, row_text};
 use runode_terminal::session::Session;
 use runode_types::{
     color::{Rgb, TerminalColor},
+    frame::Underline,
     settings::TermSettings,
     theme,
 };
@@ -57,6 +58,16 @@ fn selection_color_change_redraws_without_new_output() {
         ..TermSettings::default()
     });
     assert_eq!(session.frame().row(0)[0].bg, Some(Rgb(4, 5, 6)));
+}
+
+#[test]
+fn underline_styles_reach_the_frame() {
+    let mut session = idle_session();
+    session.feed(b"\x1b[4ma\x1b[4:2mb\x1b[4:3mc\x1b[4:4md\x1b[4:5me\x1b[4:0mf");
+    let frame = session.frame();
+    let styles: Vec<_> = frame.row(0)[..6].iter().map(|cell| cell.attrs.underline).collect();
+    use Underline::{Curly, Dashed, Dotted, Double, None, Single};
+    assert_eq!(styles, [Single, Double, Curly, Dotted, Dashed, None]);
 }
 
 #[test]

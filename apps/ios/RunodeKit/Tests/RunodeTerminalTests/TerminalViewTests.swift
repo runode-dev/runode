@@ -229,6 +229,31 @@
             #expect(!view.isFirstResponder)
         }
 
+        /// 双下划线的两条线都在自己那一行里：一行变了只重画这一行，画到下一行里的看不见。
+        @Test func bothLinesOfADoubleUnderlineAreDrawnWithTheirRow() throws {
+            let terminal = try VTerminal(
+                size: GridSize(cols: 20, rows: 6, cellWidthPx: 8, cellHeightPx: 16), settings: .default)
+            terminal.feed(Array("\u{1b}[38;2;255;0;0;4:2m  ".utf8))
+            let grid = TerminalGridView(frame: CGRect(x: 0, y: 0, width: 200, height: 100))
+            _ = terminal.refresh(&grid.screen)
+            // 只画第一行，取两格交界处一个像素宽的一列。
+            let scale = 3
+            let height = Int(grid.font.cellHeight) * scale
+            let context = try #require(
+                CGContext(
+                    data: nil, width: 1, height: height, bitsPerComponent: 8, bytesPerRow: 4,
+                    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.translateBy(x: 0, y: CGFloat(height))
+            context.scaleBy(x: CGFloat(scale), y: -CGFloat(scale))
+            context.translateBy(x: -grid.font.cellWidth, y: 0)
+            UIGraphicsPushContext(context)
+            grid.draw(grid.rect(forRow: 0))
+            UIGraphicsPopContext()
+            let pixels = try #require(context.data).assumingMemoryBound(to: UInt8.self)
+            let red = (0..<height).map { pixels[$0 * 4] > 128 && pixels[$0 * 4 + 1] < 64 }
+            #expect(zip(red, red.dropFirst()).count { !$0 && $1 } == 2)
+        }
+
         /// 换一份 VT 就退出选中，原来那份的选区也清掉。
         @Test func resettingTheTerminalEndsTheSelection() throws {
             let (view, terminal, _) = try selectionView("hello world")

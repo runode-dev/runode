@@ -214,7 +214,13 @@ internal class TerminalRenderer(var font: TerminalFont) {
 
     private fun drawUnderline(canvas: Canvas, style: UnderlineStyle, x: Float, width: Float, ink: Int) {
         val thickness = font.thickness
-        val y = font.ascent + max(1f, font.size * 0.12f)
+        // 一行只画到自己的行高为止，比较高的样式往上收，整条都落在里面。
+        val height = thickness * when (style) {
+            UnderlineStyle.Double -> 3
+            UnderlineStyle.Curly -> 2
+            else -> 1
+        }
+        val y = min(font.ascent + max(1f, font.size * 0.12f), font.cellHeight - height)
         fill.color = ink
         when (style) {
             UnderlineStyle.None -> Unit

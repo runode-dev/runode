@@ -13,13 +13,13 @@ use libghostty_vt::{
         RowIterator, Snapshot, keys,
     },
     screen::CellWide,
-    style::{StyleColor, Underline},
+    style::{self, StyleColor},
     terminal::{CursorStyle, Terminal},
     value::MultiSource,
 };
 use runode_types::{
     color::{Rgb, TerminalColor},
-    frame::{Attrs, Cell, Cursor, CursorShape, Frame, FrameImage, ImageLayer},
+    frame::{Attrs, Cell, Cursor, CursorShape, Frame, FrameImage, ImageLayer, Underline},
     theme,
 };
 
@@ -255,7 +255,7 @@ impl Renderer {
                             bold: style.bold,
                             italic: style.italic,
                             faint: style.faint,
-                            underline: style.underline != Underline::None,
+                            underline: underline(style.underline),
                             strikethrough: style.strikethrough,
                         };
                         if style.inverse {
@@ -386,6 +386,17 @@ fn resolve(color: TerminalColor, fg: Rgb, bg: Rgb) -> Rgb {
         TerminalColor::Rgb(color) => color,
         TerminalColor::CellForeground => fg,
         TerminalColor::CellBackground => bg,
+    }
+}
+
+fn underline(style: style::Underline) -> Underline {
+    match style {
+        style::Underline::None => Underline::None,
+        style::Underline::Double => Underline::Double,
+        style::Underline::Curly => Underline::Curly,
+        style::Underline::Dotted => Underline::Dotted,
+        style::Underline::Dashed => Underline::Dashed,
+        _ => Underline::Single,
     }
 }
 

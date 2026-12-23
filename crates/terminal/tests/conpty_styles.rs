@@ -12,7 +12,7 @@ use runode_terminal::{
     pty::{Pty, PtyEvent},
     session::Session,
 };
-use runode_types::{color::Rgb, grid::GridSize, settings::TermSettings, shell::IntegrationMode};
+use runode_types::{color::Rgb, frame::Underline, grid::GridSize, settings::TermSettings, shell::IntegrationMode};
 
 #[test]
 #[ignore = "helper process for application_styles_survive_conpty"]
@@ -76,7 +76,7 @@ fn application_styles_survive_conpty() {
         assert!(cell("BOLD").attrs.bold, "bold lost: {output:?}");
         assert!(cell("FAINT").attrs.faint, "faint lost: {output:?}");
         assert!(cell("ITALIC").attrs.italic, "italic lost: {output:?}");
-        assert!(cell("UNDERLINE").attrs.underline, "underline lost: {output:?}");
+        assert_eq!(cell("UNDERLINE").attrs.underline, Underline::Single, "underline lost: {output:?}");
         writer.write(b"q");
         return;
     }

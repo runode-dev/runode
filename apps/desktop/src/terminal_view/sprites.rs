@@ -4,7 +4,7 @@
 //! 几何层（`shapes` 及其下的函数）不依赖 GPUI：按设备像素算出单元格内的图元，
 //! 坐标原点在单元格左上角。绘制层 `paint` 把图元换算回逻辑像素交给 GPUI。
 //! 各类字符的几何分在子模块里：方框线（`box_drawing`）、块元素和盲文等（`blocks`）、
-//! Powerline（`powerline`）、git 分支符号（`branch`），它们共用的路径运算在 `geometry`。
+//! Powerline（`powerline`）、git 分支符号（`branch`）、下划线（`underline`），它们共用的路径运算在 `geometry`。
 
 mod blocks;
 mod box_drawing;
@@ -13,6 +13,7 @@ mod geometry;
 mod powerline;
 #[cfg(test)]
 mod testing;
+mod underline;
 
 use gpui::{Bounds, Hsla, PathBuilder, Pixels, Point, Window, fill, point, px};
 
@@ -20,6 +21,7 @@ use blocks::{block, braille, corner_triangle, mosaic};
 use box_drawing::box_drawing;
 use branch::branch;
 use powerline::powerline;
+pub use underline::underline;
 
 /// 单元格尺寸和线宽，单位都是设备像素。
 #[derive(Clone, Copy, Debug, PartialEq)]

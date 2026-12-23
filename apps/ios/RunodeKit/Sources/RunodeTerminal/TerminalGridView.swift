@@ -262,17 +262,60 @@
                     }
                 }
                 if cell.underline != .none {
-                    context.setFillColor(ink)
-                    let y = baseline + max(1, font.size * 0.12)
-                    context.fill(CGRect(x: x, y: y, width: width, height: font.thickness))
-                    if cell.underline == .double {
-                        context.fill(CGRect(x: x, y: y + 2, width: width, height: font.thickness))
-                    }
+                    drawUnderline(
+                        cell.underline, x: x, baseline: baseline, bottom: top + font.cellHeight, width: width, color: ink,
+                        in: context)
                 }
                 if cell.attributes.contains(.strikethrough) {
                     context.setFillColor(ink)
                     context.fill(CGRect(x: x, y: top + font.cellHeight / 2, width: width, height: font.thickness))
                 }
+            }
+        }
+
+        /// 画在基线下面，不越过这一行的底边 `bottom`：一行变了只重画这一行，画到下一行里的部分会缺掉或残留。
+        private func drawUnderline(
+            _ style: UnderlineStyle, x: CGFloat, baseline: CGFloat, bottom: CGFloat, width: CGFloat, color: CGColor,
+            in context: CGContext
+        ) {
+            let thickness = font.thickness
+            let height =
+                switch style {
+                case .double: thickness * 3
+                case .curly: thickness * 2
+                case .none, .single, .dotted, .dashed: thickness
+                }
+            let y = min(baseline + max(1, font.size * 0.12), bottom - height)
+            context.setFillColor(color)
+            func line(_ start: CGFloat, _ length: CGFloat, y: CGFloat) {
+                context.fill(CGRect(x: x + start, y: y, width: length, height: thickness))
+            }
+            switch style {
+            case .none: break
+            case .single: line(0, width, y: y)
+            case .double:
+                line(0, width, y: y)
+                line(0, width, y: y + thickness * 2)
+            case .curly:
+                // 一格一个整波，从波峰画到波峰，相邻格子接得上。
+                let (crest, trough) = (y - thickness / 2, y + thickness * 1.5)
+                context.move(to: CGPoint(x: x, y: crest))
+                context.addCurve(
+                    to: CGPoint(x: x + width / 2, y: trough), control1: CGPoint(x: x + width / 4, y: crest),
+                    control2: CGPoint(x: x + width / 4, y: trough))
+                context.addCurve(
+                    to: CGPoint(x: x + width, y: crest), control1: CGPoint(x: x + width * 3 / 4, y: trough),
+                    control2: CGPoint(x: x + width * 3 / 4, y: crest))
+                context.setStrokeColor(color)
+                context.setLineWidth(thickness)
+                context.strokePath()
+            case .dotted:
+                let dots = max(1, (width / (thickness * 2)).rounded(.down))
+                for dot in 0..<Int(dots) { line(CGFloat(dot) * width / dots, thickness, y: y) }
+            case .dashed:
+                // 两头各三分之一，和邻格的连成一段。
+                line(0, width / 3, y: y)
+                line(width * 2 / 3, width / 3, y: y)
             }
         }
 
