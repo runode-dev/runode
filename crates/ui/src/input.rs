@@ -795,7 +795,7 @@ impl<T: Focusable> Frame<T> {
         let theme = cx.theme();
         let border = frame_border(theme, invalid, state.focus_handle(cx).is_focused(window));
         let user = std::mem::take(div.style());
-        // 留白和边框在管编辑的 entity 外面，点到那里也要把焦点交给它。
+        // 留白和边框在管编辑的 entity 外面，点到那里也要把焦点交给它，不再往外交给能拿焦点的容器。
         let focus = state.focus_handle(cx);
         let mut div = own(div)
             .px(px(8.))
@@ -804,7 +804,10 @@ impl<T: Focusable> Frame<T> {
             .border_1()
             .border_color(border)
             .text_color(theme.foreground)
-            .on_mouse_down(MouseButton::Left, move |_, window, cx| window.focus(&focus, cx));
+            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                window.focus(&focus, cx);
+                window.prevent_default();
+            });
         div.style().refine(&user);
         (div, state, children)
     }
@@ -1184,5 +1187,22 @@ mod tests {
         assert_eq!(frame_border(&theme, true, true), theme.destructive);
         assert_eq!(frame_border(&theme, false, true), theme.ring);
         assert_eq!(frame_border(&theme, false, false), theme.input);
+    }
+
+    /// 外面的容器自己也能拿焦点时，点输入框边上的留白，焦点照样在输入框里。
+    #[test]
+    fn clicking_the_padding_focuses_the_field() {
+        struct Panel(FocusHandle, Entity<InputState>);
+        impl Render for Panel {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().size_full().track_focus(&self.0).child(Input::new(&self.1))
+            }
+        }
+        let mut cx = gpui::TestAppContext::single();
+        cx.update(|cx| cx.set_global(crate::theme::tests::dark()));
+        let (panel, cx) =
+            cx.add_window_view(|_, cx| Panel(cx.focus_handle(), cx.new(|cx| InputState::new(String::new(), cx))));
+        cx.simulate_click(point(px(4.), px(14.)), gpui::Modifiers::default());
+        assert!(panel.update_in(cx, |panel, window, cx| panel.1.focus_handle(cx).is_focused(window)));
     }
 }
