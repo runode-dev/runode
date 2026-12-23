@@ -28,7 +28,8 @@ pub struct Watch {
     _watcher: notify::RecommendedWatcher,
 }
 
-/// 递归地监听 `dirs`，每批改动交给 `events`（只是读了文件的不交）；监听不了时为空，由调用方退回定时重读。
+/// 递归地监听 `dirs`，每批改动交给 `events`（只是读了文件的不交），里面的路径在 macOS 上解析过符号链接，别的系统上
+/// 照着 `dirs` 的写法；监听不了时为空，由调用方退回定时重读。
 pub fn watch(dirs: Vec<PathBuf>, events: impl Fn(Changes) + Send + 'static) -> Option<Watch> {
     let everything = dirs.clone();
     let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
@@ -39,6 +40,9 @@ pub fn watch(dirs: Vec<PathBuf>, events: impl Fn(Changes) + Send + 'static) -> O
     .inspect_err(|err| tracing::warn!("监听 {:?} 失败：{err}", dirs.first()))
     .ok()?;
     for dir in &dirs {
+        // 事件里的路径照着这里给的写法。FSEvents 不跟进里面的符号链接，解析了根，整条路径就是真实路径。
+        #[cfg(target_os = "macos")]
+        let dir = &std::fs::canonicalize(dir).unwrap_or_else(|_| dir.clone());
         if let Err(err) = watcher.watch(dir, notify::RecursiveMode::Recursive) {
             tracing::warn!("监听 {} 失败：{err}", dir.display());
             return None;
@@ -70,6 +74,27 @@ mod tests {
     };
 
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn events_carry_real_paths() {
+        let dir = std::env::temp_dir().join(format!("runode-watch-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("real")).unwrap();
+        std::os::unix::fs::symlink(dir.join("real"), dir.join("link")).unwrap();
+        let file = std::fs::canonicalize(dir.join("real")).unwrap().join("a.txt");
+        let (events, changed) = std::sync::mpsc::channel();
+        let _watch = watch(vec![dir.join("link")], move |changes| {
+            events.send(changes.paths).ok();
+        })
+        .unwrap();
+        std::fs::write(&file, "a").unwrap();
+        // 目录自己的事件可能先到。
+        let found = std::iter::from_fn(|| changed.recv_timeout(std::time::Duration::from_secs(10)).ok())
+            .flatten()
+            .any(|path| path == file);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(found);
+    }
 
     /// 丢了事件、要求重扫时不会因为没有路径就什么都不读。
     #[test]
