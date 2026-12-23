@@ -63,6 +63,7 @@ pub(super) fn open(cx: &mut App) {
             return;
         }
         let shown = cx.default_global::<PermissionPanel>().window;
+        let shown = shown.filter(|handle| handle.update(cx, |_, _, _| ()).is_ok());
         // 提到最前、挪窗口时 AppKit 会当场回调 GPUI，回调要借 App，所以这些都在 `cx.update` 外面做。
         let placing = cx.spawn(async move |cx| {
             if let Some(ns_window) = shown.and_then(|handle| cx.update(|cx| ns_window_of(handle, cx))) {
