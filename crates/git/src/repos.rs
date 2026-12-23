@@ -20,6 +20,7 @@ use crate::{
     FileStatus, Repo, Result, Snapshot, UntrackedCache,
     exec::run,
     find_repo, git,
+    graph::refs_changed,
     snapshot::{Found, read_repo},
 };
 
@@ -51,6 +52,8 @@ pub enum RepoKind {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Repos {
     pub main: Snapshot,
+    /// 主仓库的根目录解析过符号链接的写法，git 给的 git 目录（`Snapshot::git_dir`）照这个写。
+    pub real_root: PathBuf,
     /// 按 `Snapshot::prefix` 排，外层的总在它里面的子仓库前面。
     pub subs: Vec<Snapshot>,
     /// 同一个仓库的其他工作树，按根目录排；`Snapshot::prefix` 是它的根目录（绝对路径）。
@@ -61,7 +64,7 @@ pub struct Repos {
 impl Repos {
     /// 只有主仓库。
     pub fn new(main: Snapshot) -> Self {
-        Self { main, subs: Vec::new(), worktrees: Vec::new() }
+        Self { real_root: main.root.clone(), main, subs: Vec::new(), worktrees: Vec::new() }
     }
 
     /// 主仓库在前，然后是各个子仓库，最后是其他工作树。
@@ -97,6 +100,15 @@ impl Repos {
             .rev()
             .find_map(|sub| Some((sub, rel.strip_prefix(&sub.prefix).ok()?)))
             .unwrap_or((&self.main, rel))
+    }
+
+    /// 监听到变了的 `path` 是不是 `repo`（这里面的一个）的引用。主仓库根下面的路径照根的写法给，根里有
+    /// 符号链接时和 git 目录的写法不同，两种都比。
+    pub fn refs_changed(&self, repo: &Snapshot, path: &Path) -> bool {
+        let real = path.strip_prefix(&self.main.root).ok().map(|rel| self.real_root.join(rel));
+        std::iter::once(path)
+            .chain(real.as_deref())
+            .any(|path| refs_changed(&repo.git_dir, repo.common_git_dir(), path))
     }
 
     /// `rel` 相对主仓库根，它或者它所在的目录被所在的仓库忽略。
@@ -283,7 +295,8 @@ pub fn snapshot_repos(dir: &Path, cache: &mut UntrackedCache, worktrees: bool) -
     *cache = seen;
     subs.sort_by(|a, b| a.prefix.cmp(&b.prefix));
     worktrees.sort_by(|a, b| a.root.cmp(&b.root));
-    Some(Repos { main, subs, worktrees })
+    let real_root = fs::canonicalize(&main.root).unwrap_or_else(|_| main.root.clone());
+    Some(Repos { main, real_root, subs, worktrees })
 }
 
 /// 读 `repos`（根目录、`Snapshot::prefix` 和来历）这些仓库，每批同时读 `PARALLEL` 个；读不了的

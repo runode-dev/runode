@@ -305,6 +305,38 @@ fn tells_ref_changes_from_other_files() {
     assert!(!refs_changed(&remote_wt, remote, &remote.join("HEAD")));
 }
 
+/// 仓库是经符号链接打开的：改动的路径照链接的写法和照真实路径都认得出，子模块和别的工作树也一样。
+#[cfg(unix)]
+#[test]
+fn tells_ref_changes_in_a_repo_opened_through_a_symlink() {
+    use runode_git::RepoKind;
+
+    let lib = TestRepo::new("graph-link-lib");
+    lib.commit_file("lib.txt", "one\n", "init");
+    let repo = TestRepo::new("graph-link");
+    repo.commit_file("a.txt", "one\n", "init");
+    repo.add_submodule(&lib, "lib");
+    repo.git(&["worktree", "add", "-q", "-b", "wt", "wt"]);
+    let real = std::fs::canonicalize(repo.path()).unwrap();
+    let link = repo.path().with_extension("link");
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    let repos = runode_git::snapshot_repos(&link, &mut Default::default(), true).unwrap();
+    let kinds: Vec<_> = repos.iter().map(|repo| repo.kind).collect();
+    let mut missed = Vec::new();
+    for (repo, git_dir) in repos.iter().zip([".git", ".git/modules/lib", ".git/worktrees/wt"]) {
+        for path in [&link, &real].map(|root| root.join(git_dir).join("HEAD")) {
+            if !repos.refs_changed(repo, &path) {
+                missed.push(path);
+            }
+        }
+    }
+    std::fs::remove_file(&link).unwrap();
+    assert_eq!(kinds, [RepoKind::Main, RepoKind::Submodule, RepoKind::Nested]);
+    assert!(missed.is_empty(), "{missed:?}");
+    // 不管从哪个写法打开，同一个仓库的 git 目录都一样。
+    assert_eq!(repos.main.git_dir, real.join(".git"));
+}
+
 /// 上游的名字不是 UTF-8（只能在 packed-refs 里，macOS 上建不出这样的文件）：照样读得出历史，不因为它整条报错。
 #[cfg(unix)]
 #[test]

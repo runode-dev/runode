@@ -160,7 +160,7 @@ fn sendable(path: &Path) -> bool {
 fn drop_unsendable_repos(repos: &mut runode_git::Repos) -> bool {
     repos.subs.retain_mut(drop_unsendable_snapshot);
     repos.worktrees.retain_mut(drop_unsendable_snapshot);
-    drop_unsendable_snapshot(&mut repos.main)
+    sendable(&repos.real_root) && drop_unsendable_snapshot(&mut repos.main)
 }
 
 /// 仓库自己的目录写不出时返回 `false`。
