@@ -33,8 +33,12 @@ import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.buffer
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.produceIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.runInterruptible
@@ -400,11 +404,10 @@ class HostConnectionTests {
         // 电脑回来了：公布服务，连接马上再试。
         val transport = FakeTransport()
         supply.add(transport)
-        val started = TimeSource.Monotonic.markNow()
         discovery.appear()
+        // 用例限时比兜底的重试短，连得上就是公布叫醒的。
         admit(FakeHost(transport))
         assertNotNull(events.waitReady())
-        assertTrue(started.elapsedNow() < 2.seconds)
         link.stop()
     }
 
@@ -459,18 +462,17 @@ class HostConnectionTests {
             discovery = published,
         )
         val events = link.subscribe(scope)
+        val started = TimeSource.Monotonic.markNow()
         link.start()
         val waiting = events.waitState { it is LinkState.Waiting } as? LinkState.Waiting
         assertEquals(true, waiting?.offline)
-        val attempts = supply.requestedTargets.size
-        delay(300.milliseconds)
-        assertEquals(attempts, supply.requestedTargets.size)
         val transport = FakeTransport()
         supply.add(transport)
-        val started = TimeSource.Monotonic.markNow()
+        // 用例限时比兜底的重试短，连得上就不是它。
         admit(FakeHost(transport))
         assertNotNull(events.waitReady())
-        assertTrue(started.elapsedNow() < 5.seconds)
+        // 从第一次连之前起算，不短于离上次失败的时间，机器再慢也不误报。
+        assertTrue(started.elapsedNow() >= 800.milliseconds)
         link.stop()
     }
 
@@ -491,11 +493,11 @@ class HostConnectionTests {
         assertEquals(attempts, supply.requestedTargets.size)
         val transport = FakeTransport()
         supply.add(transport)
-        val started = TimeSource.Monotonic.markNow()
+        network.awaitWaiter()
         network.change()
+        // 用例限时比兜底的重试短，连得上就是网络变化叫醒的。
         admit(FakeHost(transport))
         assertNotNull(events.waitReady())
-        assertTrue(started.elapsedNow() < 2.seconds)
         link.stop()
     }
 
@@ -508,21 +510,19 @@ class HostConnectionTests {
             networkChange = { network.await() },
         )
         val events = link.subscribe(scope)
+        val started = TimeSource.Monotonic.markNow()
         link.start()
         val waiting = events.waitState { it is LinkState.Waiting } as? LinkState.Waiting
         assertEquals(true, waiting?.offline)
-        val attempts = supply.requestedTargets.size
-        delay(20.milliseconds)
-        val started = TimeSource.Monotonic.markNow()
-        network.change()
-        delay(200.milliseconds)
-        assertEquals(attempts, supply.requestedTargets.size)
         val transport = FakeTransport()
         supply.add(transport)
+        network.awaitWaiter()
+        network.change()
+        // 用例限时比兜底的重试短，连得上就是网络变化叫醒的。
         admit(FakeHost(transport))
         assertNotNull(events.waitReady())
-        // 是那次网络变化在退避过后叫醒的，不是兜底的重试。
-        assertTrue(started.elapsedNow() < 2.seconds)
+        // 从第一次连之前起算，不短于离上次失败的时间，机器再慢也不误报。
+        assertTrue(started.elapsedNow() >= 600.milliseconds)
         link.stop()
     }
 
@@ -776,18 +776,20 @@ class MachineTests {
 
 /** 测试代替本机网络监听：[change] 叫醒正在等的。 */
 class NetworkSignal {
-    private val waiters = mutableListOf<CompletableDeferred<Unit>>()
+    private val waiters = MutableStateFlow(emptyList<CompletableDeferred<Unit>>())
 
     suspend fun await() {
         val waiter = CompletableDeferred<Unit>()
-        synchronized(waiters) { waiters += waiter }
+        waiters.update { it + waiter }
         waiter.await()
     }
 
-    fun change() {
-        val woken = synchronized(waiters) { waiters.toList().also { waiters.clear() } }
-        woken.forEach { it.complete(Unit) }
+    /** 等到有人在等网络变化：早于它的 [change] 谁也叫不醒。 */
+    suspend fun awaitWaiter() {
+        waiters.first { it.isNotEmpty() }
     }
+
+    fun change() = waiters.getAndUpdate { emptyList() }.forEach { it.complete(Unit) }
 }
 
 /** 找不到电脑，直到测试调 [appear]：那之后 [awaitPresence] 立刻返回。 */

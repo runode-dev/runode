@@ -354,7 +354,8 @@ import Testing
         var host = FakeHost(transport)
         _ = try await admit(&host)
         #expect(await waitReady(&events) != nil)
-        #expect(ContinuousClock.now - started < .seconds(2))
+        // 兜底的重试在 30 秒以后，早于它连上就是公布叫醒的。
+        #expect(ContinuousClock.now - started < .seconds(20))
         await link.stop()
     }
 
@@ -372,6 +373,7 @@ import Testing
                 base: .milliseconds(10), maximum: .milliseconds(20), idleMaximum: .milliseconds(800),
                 offlineRetry: .seconds(30)))
         var events = await link.events().makeAsyncIterator()
+        let started = ContinuousClock.now
         await link.start()
         while let event = await events.next() {
             if case .state(.waiting(_, _, let offline)) = event {
@@ -379,16 +381,14 @@ import Testing
                 break
             }
         }
-        let attempts = supply.requestedTargets.count
-        try await Task.sleep(for: .milliseconds(300))
-        #expect(supply.requestedTargets.count == attempts)
         let transport = FakeTransport()
         supply.add(transport)
-        let started = ContinuousClock.now
         var host = FakeHost(transport)
         _ = try await admit(&host)
         #expect(await waitReady(&events) != nil)
-        #expect(ContinuousClock.now - started < .seconds(5))
+        // 从第一次连之前起算，不短于离上次失败的时间，机器再慢也不误报；兜底的重试在 30 秒以后。
+        let elapsed = ContinuousClock.now - started
+        #expect(elapsed >= .milliseconds(800) && elapsed < .seconds(20))
         await link.stop()
     }
 
@@ -412,11 +412,13 @@ import Testing
         let transport = FakeTransport()
         supply.add(transport)
         let started = ContinuousClock.now
+        await network.waitForWaiter()
         await network.change()
         var host = FakeHost(transport)
         _ = try await admit(&host)
         #expect(await waitReady(&events) != nil)
-        #expect(ContinuousClock.now - started < .seconds(2))
+        // 兜底的重试在 30 秒以后，早于它连上就是网络变化叫醒的。
+        #expect(ContinuousClock.now - started < .seconds(20))
         await link.stop()
     }
 
@@ -427,6 +429,7 @@ import Testing
             policy: ReconnectPolicy(base: .milliseconds(600), maximum: .milliseconds(600), offlineRetry: .seconds(30)),
             networkChange: { await network.wait() })
         var events = await link.events().makeAsyncIterator()
+        let started = ContinuousClock.now
         await link.start()
         while let event = await events.next() {
             if case .state(.waiting(_, _, let offline)) = event {
@@ -434,19 +437,16 @@ import Testing
                 break
             }
         }
-        let attempts = supply.requestedTargets.count
-        try await Task.sleep(for: .milliseconds(20))
-        let started = ContinuousClock.now
-        await network.change()
-        try await Task.sleep(for: .milliseconds(200))
-        #expect(supply.requestedTargets.count == attempts)
         let transport = FakeTransport()
         supply.add(transport)
+        await network.waitForWaiter()
+        await network.change()
         var host = FakeHost(transport)
         _ = try await admit(&host)
         #expect(await waitReady(&events) != nil)
-        // 是那次网络变化在退避过后叫醒的，不是兜底的重试。
-        #expect(ContinuousClock.now - started < .seconds(2))
+        // 从第一次连之前起算，不短于离上次失败的时间，机器再慢也不误报；兜底的重试在 30 秒以后，早于它连上就是网络变化叫醒的。
+        let elapsed = ContinuousClock.now - started
+        #expect(elapsed >= .milliseconds(600) && elapsed < .seconds(20))
         await link.stop()
     }
 
@@ -643,9 +643,19 @@ import Testing
 /// 测试代替本机网络监听：`change` 叫醒正在等的。
 actor NetworkSignal {
     private var waiters: [CheckedContinuation<Void, Never>] = []
+    private var watchers: [CheckedContinuation<Void, Never>] = []
 
     func wait() async {
-        await withCheckedContinuation { waiters.append($0) }
+        await withCheckedContinuation {
+            waiters.append($0)
+            for watcher in watchers { watcher.resume() }
+            watchers.removeAll()
+        }
+    }
+
+    /// 等到有人在等网络变化：早于它的 `change` 谁也叫不醒。
+    func waitForWaiter() async {
+        if waiters.isEmpty { await withCheckedContinuation { watchers.append($0) } }
     }
 
     func change() {
