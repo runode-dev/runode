@@ -366,11 +366,16 @@ impl WindowView {
             .with_size(ButtonSize::IconXs)
             .text_size(px(14.))
             .child("×")
-            // 紧凑时平时宽度为零，悬停时才撑开，标题让出位置，两者不重叠。不能用 display 切换：悬停状态在 prepaint
-            // 和 paint 之间可能变化，prepaint 时隐藏、paint 时显示会让 gpui 去画没 prepaint 过的子元素而 panic。
+            // 紧凑时平时宽度为零，悬停时才撑开，标题让出位置，两者不重叠；按钮的边框仍占着宽度，所以平时还要全透明。
+            // 不能用 display 切换：悬停状态在 prepaint 和 paint 之间可能变化，prepaint 时隐藏、paint 时显示会让 gpui
+            // 去画没 prepaint 过的子元素而 panic。
             .map(|close| {
                 if compact {
-                    close.w_0().overflow_hidden().group_hover(group.clone(), |close| close.w(px(TAB_CLOSE_SIZE)))
+                    close
+                        .w_0()
+                        .overflow_hidden()
+                        .opacity(0.)
+                        .group_hover(group.clone(), |close| close.w(px(TAB_CLOSE_SIZE)).opacity(1.))
                 } else {
                     close.reveal_on_hover(group.clone())
                 }
