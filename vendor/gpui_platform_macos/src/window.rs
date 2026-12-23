@@ -657,6 +657,49 @@ enum FrameSource {
     DisplayLink(Option<WindowFrameSource>),
 }
 
+/// How long a window that is not on screen waits before drawing, so that a burst
+/// of changes takes one frame.
+const HIDDEN_FRAME_DELAY: Duration = Duration::from_millis(100);
+
+/// Frames for a window that is not on screen, where no display link runs.
+///
+/// GPUI sends assistive technology an updated tree only when it draws, and
+/// such a window can still be read and acted on (GUI automation does so in the
+/// background). Once assistive technology has asked for the tree, frame demand
+/// draws the window without presenting it.
+struct HiddenFrames {
+    window: Weak<Mutex<MacWindowState>>,
+    foreground_executor: ForegroundExecutor,
+    background_executor: BackgroundExecutor,
+    hidden: Cell<bool>,
+    a11y_active: Cell<bool>,
+    pending: Cell<bool>,
+}
+
+impl HiddenFrames {
+    fn wake(self: &Rc<Self>) {
+        if !self.hidden.get() || !self.a11y_active.get() || self.pending.replace(true) {
+            return;
+        }
+        let delay = self.background_executor.timer(HIDDEN_FRAME_DELAY);
+        let this = Rc::downgrade(self);
+        self.foreground_executor
+            .spawn(async move {
+                delay.await;
+                let Some(this) = this.upgrade() else {
+                    return;
+                };
+                this.pending.set(false);
+                if this.a11y_active.get()
+                    && let Some(window_state) = this.window.upgrade()
+                {
+                    hidden_frame(&window_state);
+                }
+            })
+            .detach();
+    }
+}
+
 struct MacWindowState {
     handle: AnyWindowHandle,
     foreground_executor: ForegroundExecutor,
@@ -668,6 +711,12 @@ struct MacWindowState {
     cursor_style: CursorStyle,
     cursor_visible: Arc<AtomicBool>,
     frame_source: FrameSource,
+    hidden_frames: Rc<HiddenFrames>,
+    // Set while `hidden_frame` draws: a layer that is not on screen can block for
+    // a second handing out a drawable.
+    skips_present: bool,
+    // Whether the last frame was drawn but not presented, so the next one must be.
+    missed_present: bool,
     renderer: renderer::Renderer,
     request_frame_callback: Option<Box<dyn FnMut(RequestFrameOptions)>>,
     event_callback: Option<Box<dyn FnMut(PlatformInput) -> gpui::DispatchEventResult>>,
@@ -1016,6 +1065,8 @@ pub(crate) struct MacWindow(
     /// The view link's frame waker, kept outside the lock so waking never
     /// waits on it. `None` when a `CVDisplayLink` paces frames.
     Option<Rc<DisplayLinkFrames>>,
+    /// Kept outside the lock for the same reason.
+    Rc<HiddenFrames>,
 );
 
 impl MacWindow {
@@ -1178,6 +1229,14 @@ impl MacWindow {
                 };
                 view_link = frames;
                 Mutex::new(MacWindowState {
+                    hidden_frames: Rc::new(HiddenFrames {
+                        window: weak_state.clone(),
+                        foreground_executor: foreground_executor.clone(),
+                        background_executor: background_executor.clone(),
+                        hidden: Cell::new(true),
+                        a11y_active: Cell::new(false),
+                        pending: Cell::new(false),
+                    }),
                     handle,
                     foreground_executor,
                     background_executor,
@@ -1188,6 +1247,8 @@ impl MacWindow {
                     cursor_style: CursorStyle::Arrow,
                     cursor_visible,
                     frame_source,
+                    skips_present: false,
+                    missed_present: false,
                     renderer,
                     request_frame_callback: None,
                     event_callback: None,
@@ -1235,7 +1296,8 @@ impl MacWindow {
                     native_views: native_views::NativeViews::default(),
                 })
             });
-            let mut window = Self(state, marker, view_link);
+            let hidden_frames = state.lock().hidden_frames.clone();
+            let mut window = Self(state, marker, view_link, hidden_frames);
 
             (*native_window)
                 .class()
@@ -1492,6 +1554,8 @@ impl Drop for MacWindow {
         // A delivery task queued by `report_visibility` may still run after the
         // GPUI window is gone; without a callback it has nothing to notify.
         this.visibility_callback.take();
+        // Likewise for a frame queued by `HiddenFrames`.
+        this.hidden_frames.a11y_active.set(false);
         this.foreground_executor
             .spawn(async move {
                 unsafe {
@@ -2254,10 +2318,14 @@ impl PlatformWindow for MacWindow {
     }
 
     fn draw(&self, scene: &gpui::Scene) {
+        let mut this = self.0.lock();
+        this.missed_present = this.skips_present;
+        if this.skips_present {
+            return;
+        }
         if let Some(view_link) = &self.2 {
             view_link.did_present();
         }
-        let mut this = self.0.lock();
         let native_view_layout = native_views::plan_layout(&this, scene);
         native_views::update_background(&mut this, scene);
         native_views::scene_drawn(&mut this, scene);
@@ -2301,13 +2369,18 @@ impl PlatformWindow for MacWindow {
         if let Some(view_link) = &self.2 {
             view_link.wake();
         }
+        self.3.wake();
     }
 
     fn frame_waker(&self) -> Option<Rc<dyn Fn()>> {
-        let view_link = Rc::downgrade(self.2.as_ref()?);
+        let view_link = self.2.as_ref().map(Rc::downgrade);
+        let hidden_frames = Rc::downgrade(&self.3);
         Some(Rc::new(move || {
-            if let Some(view_link) = view_link.upgrade() {
+            if let Some(view_link) = view_link.as_ref().and_then(Weak::upgrade) {
                 view_link.wake();
+            }
+            if let Some(hidden_frames) = hidden_frames.upgrade() {
+                hidden_frames.wake();
             }
         }))
     }
@@ -2636,6 +2709,7 @@ impl PlatformWindow for MacWindow {
 
         let activation_handler = A11yActivationHandler {
             callback: callbacks.activation,
+            hidden_frames: Rc::downgrade(&self.3),
         };
         let action_handler = A11yActionHandler(callbacks.action);
 
@@ -2669,10 +2743,17 @@ impl PlatformWindow for MacWindow {
 
 struct A11yActivationHandler {
     callback: Box<dyn Fn() -> Option<accesskit::TreeUpdate> + Send + 'static>,
+    hidden_frames: Weak<HiddenFrames>,
 }
 
 impl accesskit::ActivationHandler for A11yActivationHandler {
     fn request_initial_tree(&mut self) -> Option<accesskit::TreeUpdate> {
+        if let Some(hidden_frames) = self.hidden_frames.upgrade() {
+            hidden_frames.a11y_active.set(true);
+            // The window may already be waiting to draw, in which case GPUI does
+            // not wake the frame waker again.
+            hidden_frames.wake();
+        }
         (self.callback)()
     }
 }
@@ -3414,6 +3495,7 @@ extern "C" fn window_did_change_occlusion_state(this: &AnyObject, _: Sel, _: *mu
         .occlusionState()
         .contains(NSWindowOcclusionState::Visible)
     {
+        lock.hidden_frames.hidden.set(false);
         if let FrameSource::View(frames) = &lock.frame_source {
             let frames = frames.clone();
             let native_view = lock.native_view.cast::<NSView>();
@@ -3426,6 +3508,8 @@ extern "C" fn window_did_change_occlusion_state(this: &AnyObject, _: Sel, _: *mu
         lock.start_display_link();
     } else {
         lock.stop_display_link();
+        lock.hidden_frames.hidden.set(true);
+        lock.hidden_frames.wake();
     }
     drop(lock);
     // The only visibility source: AppKit posts this for covering, minimizing,
@@ -3697,8 +3781,10 @@ extern "C" fn window_did_change_key_status(this: &AnyObject, selector: Sel, _: *
             if let Some(mut callback) = lock.request_frame_callback.take() {
                 lock.renderer.set_presents_with_transaction(true);
                 lock.stop_display_link();
+                let require_presentation = lock.missed_present;
                 drop(lock);
                 callback(RequestFrameOptions {
+                    require_presentation,
                     signal_at,
                     signal_source: FrameRequestSource::NativeCallback,
                     ..Default::default()
@@ -3827,8 +3913,10 @@ extern "C" fn display_layer(this: &AnyObject, _: Sel, _: *mut AnyObject) {
     if let Some(mut callback) = lock.request_frame_callback.take() {
         lock.renderer.set_presents_with_transaction(true);
         lock.stop_display_link();
+        let require_presentation = lock.missed_present;
         drop(lock);
         callback(RequestFrameOptions {
+            require_presentation,
             signal_at,
             signal_source: FrameRequestSource::NativeCallback,
             ..Default::default()
@@ -3857,8 +3945,10 @@ extern "C" fn step(view: *mut c_void) {
             (None, FrameRequestSource::NativeCallback),
             |(at, source)| (Some(at), source),
         );
+        let require_presentation = lock.missed_present;
         drop(lock);
         callback(RequestFrameOptions {
+            require_presentation,
             signal_at,
             signal_source,
             ..Default::default()
@@ -3866,6 +3956,24 @@ extern "C" fn step(view: *mut c_void) {
         window_state.lock().request_frame_callback = Some(callback);
         native_views::check_pointer_after_frame(&window_state);
     }
+}
+
+/// Draws a window without presenting the frame, unless the window is on screen,
+/// where the display link draws it.
+fn hidden_frame(window_state: &Rc<Mutex<MacWindowState>>) {
+    let mut lock = window_state.lock();
+    if visibility(&lock) == WindowVisibility::Visible {
+        return;
+    }
+    let Some(mut callback) = lock.request_frame_callback.take() else {
+        return;
+    };
+    lock.skips_present = true;
+    drop(lock);
+    callback(RequestFrameOptions::default());
+    let mut lock = window_state.lock();
+    lock.request_frame_callback = Some(callback);
+    lock.skips_present = false;
 }
 
 fn display_link_frame(window_state: &Rc<Mutex<MacWindowState>>) {
@@ -3878,9 +3986,11 @@ fn display_link_frame(window_state: &Rc<Mutex<MacWindowState>>) {
     let Some(mut callback) = lock.request_frame_callback.take() else {
         return;
     };
+    let require_presentation = lock.missed_present;
     drop(lock);
     frames.begin_frame();
     callback(RequestFrameOptions {
+        require_presentation,
         signal_at,
         signal_source: FrameRequestSource::NativeCallback,
         ..Default::default()
@@ -3907,9 +4017,11 @@ fn draw_after_input(this: &AnyObject) {
     let Some(mut callback) = lock.request_frame_callback.take() else {
         return;
     };
+    let require_presentation = lock.missed_present;
     drop(lock);
     view_link.clear_pending_wake();
     callback(RequestFrameOptions {
+        require_presentation,
         signal_at,
         signal_source: FrameRequestSource::LocalSchedule,
         ..Default::default()
