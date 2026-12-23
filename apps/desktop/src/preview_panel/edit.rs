@@ -680,6 +680,24 @@ mod tests {
         assert!(highlighter.tree().is_some());
     }
 
+    /// 编辑器的查找栏按 gpui-component 的路径要图标，app 的资源里没有的画出来是空白的按钮。
+    #[test]
+    fn the_search_bar_icons_are_bundled() {
+        use gpui::AssetSource as _;
+        use gpui_component::{IconName, IconNamed as _};
+        for icon in [
+            IconName::CaseSensitive,
+            IconName::WholeWord,
+            IconName::Replace,
+            IconName::ChevronLeft,
+            IconName::ChevronRight,
+            IconName::Close,
+        ] {
+            let path = icon.path();
+            assert!(crate::ui::icons::Assets.load(&path).unwrap().is_some(), "{path}");
+        }
+    }
+
     #[test]
     fn next_occurrence_wraps_and_skips_the_selection_itself() {
         let text = "ab 中 ab x ab";

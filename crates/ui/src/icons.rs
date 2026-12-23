@@ -107,6 +107,11 @@ crate::icons! {
     pub MONITOR_ICON = "monitor",
     /// 试听提示音。
     pub VOLUME_ICON = "volume",
+    /// 代码编辑器的查找栏用的：区分大小写、整词、替换和上一个匹配。文件名是 gpui-component 定的。
+    pub CASE_SENSITIVE_ICON = "case-sensitive",
+    pub WHOLE_WORD_ICON = "whole-word",
+    pub REPLACE_ICON = "replace",
+    pub CHEVRON_LEFT_ICON = "chevron-left",
 }
 
 /// GitHub Actions 页的标签和工作流的图标，运行和 step 各种状态的图标（出自 vscode-github-actions，MIT，
