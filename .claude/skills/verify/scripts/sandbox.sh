@@ -7,7 +7,7 @@
 # 用法：sandbox.sh host|app|rn ARGS...|smoke|status|logs|stop
 #   host    只起宿主（`runode --host --stay`），给它一个空工作区，等到命令行连得上
 #   app     起桌面 app（它自己拉起宿主），等到宿主连得上、窗口开出来；ONBOARDING=1 时第一次启动打开引导页；
-#           接着副屏时窗口开在副屏上，不挡主屏
+#           接着副屏时窗口开在副屏上，不挡主屏（验引导页时除外）
 #   rn      在沙盒里跑一条 runode 命令行，比如 `sandbox.sh rn list --json`
 #   smoke   用命令行走一遍主流程：开终端、打命令、等它跑完、读输出、看板加删任务、关终端
 #   status  沙盒目录和里面在跑什么
@@ -198,7 +198,8 @@ cmd_app() {
         mkdir -p "$(dirname "$ONBOARDING_FILE")"
         echo "done" >"$ONBOARDING_FILE"
     fi
-    place_on_secondary
+    # 有窗口存档时 app 当成升级上来的老用户，不打开引导页。
+    [ "${ONBOARDING:-0}" = 1 ] || place_on_secondary
     # runode::startup 的计时点里有 open_window：窗口开出来、画过第一帧以后才打。
     "${SANDBOX_ENV[@]}" RUST_LOG="${RUST_LOG:-info,runode::startup=info}" nohup "$BIN" </dev/null >"$APP_LOG" 2>&1 &
     pid=$!
