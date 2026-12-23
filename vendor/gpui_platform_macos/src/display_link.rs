@@ -1,8 +1,9 @@
 //! Frame pacing for macOS windows.
 //!
 //! On macOS 14 and later a window is paced by its view's `CADisplayLink`
-//! ([`gpui_platform_apple::display_link::DisplayLink`]). Earlier systems use the shared
-//! `CVDisplayLink` registry described below ([`WindowFrameSource`]).
+//! ([`gpui_platform_apple::display_link::DisplayLink`]). Earlier systems and
+//! virtual machines use the shared `CVDisplayLink` registry described below
+//! ([`WindowFrameSource`]).
 //!
 //! CVDisplayLink has no safe teardown: `CVDisplayLinkStop` merely flags the
 //! link's io thread to exit "soon" and returns immediately, and there is no
@@ -290,6 +291,38 @@ fn unsubscribe(display_id: CGDirectDisplayID, subscriber_id: SubscriberId) {
         // no subscribers for this display and does nothing.
         unsafe { link.stop().log_err() };
     }
+}
+
+/// Whether macOS runs in a virtual machine. Core Animation's `CAMetalDisplayLink`
+/// often delivers nothing there for hundreds of milliseconds after a frame is
+/// requested, while the display-paced `WindowFrameSource` keeps time, so windows
+/// there use the latter.
+/// shortcut: the view's `CADisplayLink` has not been measured in a virtual machine;
+/// drop this once it is known to keep time there.
+pub(crate) fn in_virtual_machine() -> bool {
+    unsafe extern "C" {
+        fn sysctlbyname(
+            name: *const std::ffi::c_char,
+            oldp: *mut c_void,
+            oldlenp: *mut usize,
+            newp: *mut c_void,
+            newlen: usize,
+        ) -> std::ffi::c_int;
+    }
+    let mut present: std::ffi::c_int = 0;
+    let mut len = size_of::<std::ffi::c_int>();
+    // SAFETY: `kern.hv_vmm_present` is an int, and `present` and `len` are
+    // valid for writes of one.
+    let status = unsafe {
+        sysctlbyname(
+            c"kern.hv_vmm_present".as_ptr(),
+            (&raw mut present).cast(),
+            &mut len,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    status == 0 && present == 1
 }
 
 /// A per-window source of frame requests, paced by the display the window is
