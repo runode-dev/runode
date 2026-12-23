@@ -236,6 +236,8 @@ fn main() {
             cx.set_app_identity(runode_update::BUNDLE_ID, "Runode");
         }
         assets::install_fonts(cx);
+        // 它自带的中文译文不认 `zh-Hans`、`zh-Hant`，编辑器里露得出的文字由 locales 的 `gpui_component` 给。
+        rust_i18n::extend!(gpui_component);
         gpui_component::init(cx);
         preview_panel::register_languages();
         startup::mark("fonts_install");

@@ -1882,3 +1882,16 @@ a11y:
   context_menu: "Context Menu"
   action_for: "%{action}: %{title}"
   separator: ", "
+gpui_component:
+  Input:
+    Replace: Replace
+    Replace All: Replace All
+    Whole Word: Whole Word
+    Go to Definition: Go to Definition
+    Show Code Actions: Show Code Actions
+    Cut: Cut
+    Copy: Copy
+    Paste: Paste
+    Select All: Select All
+    Fold: Fold
+    Unfold: Unfold

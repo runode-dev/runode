@@ -1959,3 +1959,16 @@ a11y:
   context_menu: "右键菜单"
   action_for: "%{action}：%{title}"
   separator: "，"
+gpui_component:
+  Input:
+    Replace: "替换"
+    Replace All: "全部替换"
+    Whole Word: "全字匹配"
+    Go to Definition: "跳到定义"
+    Show Code Actions: "显示代码操作"
+    Cut: "剪切"
+    Copy: "拷贝"
+    Paste: "粘贴"
+    Select All: "全选"
+    Fold: "折叠"
+    Unfold: "展开"

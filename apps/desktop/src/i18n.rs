@@ -193,6 +193,21 @@ mod tests {
         assert!(english.iter().all(|k| !k.starts_with("action.")), "English action docs belong in ACTIONS");
     }
 
+    /// 代码编辑器的查找栏和右键菜单跟着界面语言，键名和 gpui-component 的对得上。
+    #[test]
+    fn the_code_editor_speaks_the_interface_language() {
+        rust_i18n::extend!(gpui_component);
+        let text = |locale: &str, key: &'static str| gpui_component::_rust_i18n_translate(locale, key).into_owned();
+        assert_eq!(text("zh-Hans", "Input.Replace All"), "全部替换");
+        assert_eq!(text("zh-Hant", "Input.Go to Definition"), "跳到定義");
+        let library = gpui_component::_rust_i18n_backend();
+        for (key, _) in crate::_rust_i18n_backend().messages_for_locale(FALLBACK).unwrap_or_default() {
+            if let Some(key) = key.strip_prefix("gpui_component.") {
+                assert!(library.translate(FALLBACK, key).is_some(), "{key}");
+            }
+        }
+    }
+
     /// `os_key` 取的键三个系统都要写，漏了的系统上界面会露出键名。
     #[test]
     fn os_keys_cover_every_system() {
