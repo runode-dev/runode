@@ -72,7 +72,7 @@ portable-pty = "0.9"
 # socket 选项的跨平台写法：keepalive、IPV6_V6ONLY，以及绑定前设选项。
 socket2 = { version = "0.6", features = ["all"] }
 # Windows 的系统接口，只在 Windows 上用。各 crate 按用到的接口自己开特性。
-windows-sys = "0.61"
+windows-sys = "0.101"
 # Windows 10 起有的 AF_UNIX socket，接口照着标准库的 `UnixStream`、`UnixListener`；宿主的 socket 用它。
 uds_windows = "1.2"
 # Windows 的 COM 接口（D3D11、DXGI、Media Foundation、IFileOperation），远程桌面的采集和编码、移到回收站用；版本跟 GPUI 用的一致。
