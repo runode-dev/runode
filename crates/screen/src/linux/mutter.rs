@@ -21,10 +21,7 @@ use futures::{
 };
 
 use runode_types::{input::MouseButton, screen::ScreenInput};
-use zbus::{
-    blocking::{Connection, Proxy},
-    zvariant::{OwnedObjectPath, OwnedValue, Value},
-};
+use zbus::{Connection, OwnedObjectPath, OwnedVariant, Proxy, Variant, fdo, proxy::SignalStream};
 
 use super::{
     pipewire,
@@ -48,8 +45,8 @@ static DENIED: AtomicBool = AtomicBool::new(false);
 
 /// D-Bus 的错误换成 `io::Error`；Mutter 不许调（`AccessDenied`）时记下，错误是 `io::ErrorKind::PermissionDenied`。
 fn other(err: zbus::Error) -> io::Error {
-    if let zbus::Error::MethodError(name, ..) = &err
-        && name.as_str() == "org.freedesktop.DBus.Error.AccessDenied"
+    if let zbus::Error::FDO(denied) = &err
+        && matches!(**denied, fdo::Error::AccessDenied(_))
     {
         DENIED.store(true, Ordering::Relaxed);
         return io::Error::new(io::ErrorKind::PermissionDenied, err.to_string());
@@ -58,7 +55,7 @@ fn other(err: zbus::Error) -> io::Error {
 }
 
 fn connection() -> io::Result<Connection> {
-    Connection::session().map_err(|err| io::Error::other(format!("cannot reach the session bus: {err}")))
+    block_on(Connection::session()).map_err(|err| io::Error::other(format!("cannot reach the session bus: {err}")))
 }
 
 /// 会话总线上有 Mutter 的远程桌面接口（GNOME 的 Wayland 会话），而且它没拒绝过这个进程。总线答过一次有没有就记着：
@@ -72,8 +69,8 @@ pub(crate) fn available() -> bool {
         return *present;
     }
     let asked = connection().ok().and_then(|conn| {
-        let bus = zbus::blocking::fdo::DBusProxy::new(&conn).ok()?;
-        bus.name_has_owner(zbus::names::BusName::try_from(REMOTE_DESKTOP).ok()?).ok()
+        let bus = block_on(fdo::DBusProxy::new(&conn)).ok()?;
+        block_on(bus.name_has_owner(zbus::names::BusName::try_from(REMOTE_DESKTOP).ok()?)).ok()
     });
     asked.is_some_and(|present| *PRESENT.get_or_init(|| present))
 }
@@ -101,22 +98,24 @@ fn connector_id(connector: &str) -> u32 {
 }
 
 type MonitorSpec = (String, String, String, String);
-type Mode = (String, i32, i32, f64, f64, Vec<f64>, HashMap<String, OwnedValue>);
-type PhysicalMonitor = (MonitorSpec, Vec<Mode>, HashMap<String, OwnedValue>);
-type LogicalMonitor = (i32, i32, f64, u32, bool, Vec<MonitorSpec>, HashMap<String, OwnedValue>);
-type CurrentState = (u32, Vec<PhysicalMonitor>, Vec<LogicalMonitor>, HashMap<String, OwnedValue>);
+type Mode = (String, i32, i32, f64, f64, Vec<f64>, HashMap<String, OwnedVariant>);
+type PhysicalMonitor = (MonitorSpec, Vec<Mode>, HashMap<String, OwnedVariant>);
+type LogicalMonitor = (i32, i32, f64, u32, bool, Vec<MonitorSpec>, HashMap<String, OwnedVariant>);
+type CurrentState = (u32, Vec<PhysicalMonitor>, Vec<LogicalMonitor>, HashMap<String, OwnedVariant>);
 
 /// 开着的屏幕，主屏排第一。
 fn monitors(conn: &Connection) -> io::Result<Vec<Monitor>> {
-    let proxy = Proxy::new(conn, DISPLAY_CONFIG, "/org/gnome/Mutter/DisplayConfig", DISPLAY_CONFIG).map_err(other)?;
-    let (_, physical, logical, properties): CurrentState = proxy.call("GetCurrentState", &()).map_err(other)?;
+    let proxy =
+        block_on(Proxy::new(conn, DISPLAY_CONFIG, "/org/gnome/Mutter/DisplayConfig", DISPLAY_CONFIG)).map_err(other)?;
+    let (_, physical, logical, properties): CurrentState =
+        block_on(proxy.call("GetCurrentState", &())).map_err(other)?;
     Ok(arrange(&physical, &logical, &properties))
 }
 
 fn arrange(
     physical: &[PhysicalMonitor],
     logical: &[LogicalMonitor],
-    properties: &HashMap<String, OwnedValue>,
+    properties: &HashMap<String, OwnedVariant>,
 ) -> Vec<Monitor> {
     // `layout-mode` 为 1 时按缩放过的点数排版，为 2 时按像素排版；没有这项时是按点数。
     let logical_layout =
@@ -176,7 +175,7 @@ pub(crate) struct Session {
     /// 指针画进了画面。录屏流开了就改不了，要换就另开一个会话。
     cursor: bool,
     /// 会话的 `Closed` 信号：屏幕拔掉、本机改了分辨率或缩放时 Mutter 关掉会话，录屏流跟着没了。
-    closed_signal: Mutex<zbus::proxy::SignalStream<'static>>,
+    closed_signal: Mutex<SignalStream<'static>>,
     closed: AtomicBool,
 }
 
@@ -213,25 +212,8 @@ impl Session {
             .find(|monitor| monitor.id() == display)
             .or(monitors.first())
             .ok_or_else(|| io::Error::other("Mutter lists no monitor"))?;
-        let manager =
-            Proxy::new(&conn, REMOTE_DESKTOP, "/org/gnome/Mutter/RemoteDesktop", REMOTE_DESKTOP).map_err(other)?;
-        let path: OwnedObjectPath = manager.call("CreateSession", &()).map_err(other)?;
-        let remote = Proxy::new(&conn, REMOTE_DESKTOP, path, format!("{REMOTE_DESKTOP}.Session")).map_err(other)?;
-        let session_id: String = remote.get_property("SessionId").map_err(other)?;
-        let cast = Proxy::new(&conn, SCREEN_CAST, "/org/gnome/Mutter/ScreenCast", SCREEN_CAST).map_err(other)?;
-        let options = HashMap::from([("remote-desktop-session-id", Value::from(session_id))]);
-        let cast_path: OwnedObjectPath = cast.call("CreateSession", &(options,)).map_err(other)?;
-        let cast_session =
-            Proxy::new(&conn, SCREEN_CAST, cast_path, format!("{SCREEN_CAST}.Session")).map_err(other)?;
-        let mode = if cursor { CURSOR_EMBEDDED } else { CURSOR_HIDDEN };
-        let record = HashMap::from([("cursor-mode", Value::from(mode))]);
-        let stream_path: OwnedObjectPath =
-            cast_session.call("RecordMonitor", &(monitor.connector.as_str(), record)).map_err(other)?;
-        let stream =
-            Proxy::new(&conn, SCREEN_CAST, stream_path.clone(), format!("{SCREEN_CAST}.Stream")).map_err(other)?;
-        // 信号要在开始之前订上，开始以后 Mutter 才报节点。
-        let mut added = block_on(stream.inner().receive_signal("PipeWireStreamAdded")).map_err(other)?;
-        let closed_signal = block_on(remote.inner().receive_signal("Closed")).map_err(other)?;
+        let (remote, stream_path, mut added, closed_signal) =
+            block_on(Self::prepare(&conn, &monitor.connector, cursor)).map_err(other)?;
         // 开始以后就要停：先放进 `Session`，下面出错时由它的 `Drop` 停掉。
         let mut this = Self {
             remote,
@@ -243,7 +225,7 @@ impl Session {
             closed_signal: Mutex::new(closed_signal),
             closed: AtomicBool::new(false),
         };
-        this.remote.call::<_, _, ()>("Start", &()).map_err(other)?;
+        block_on(this.remote.call::<_, _, ()>("Start", &())).map_err(other)?;
         let node = block_on(async {
             match select(pin!(added.next()), pin!(remote_input::sleep(STREAM_TIMEOUT))).await {
                 Either::Left((Some(message), _)) => message.body().deserialize::<u32>().ok(),
@@ -254,6 +236,30 @@ impl Session {
         tracing::info!("Mutter screen cast of {} on PipeWire node {node}", monitor.connector);
         this.node = node;
         Ok(this)
+    }
+
+    /// 在 Mutter 里建好会话和 `connector` 那块屏幕的录屏流，还没开始。依次是会话、录屏流的对象路径，它们的
+    /// `PipeWireStreamAdded` 和 `Closed` 信号：要在开始之前订上，开始以后 Mutter 才报节点。
+    async fn prepare(
+        conn: &Connection,
+        connector: &str,
+        cursor: bool,
+    ) -> zbus::Result<(Proxy<'static>, OwnedObjectPath, SignalStream<'static>, SignalStream<'static>)> {
+        let manager = Proxy::new(conn, REMOTE_DESKTOP, "/org/gnome/Mutter/RemoteDesktop", REMOTE_DESKTOP).await?;
+        let path: OwnedObjectPath = manager.call("CreateSession", &()).await?;
+        let remote = Proxy::new(conn, REMOTE_DESKTOP, path, format!("{REMOTE_DESKTOP}.Session")).await?;
+        let session_id: String = remote.get_property("SessionId").await?;
+        let cast = Proxy::new(conn, SCREEN_CAST, "/org/gnome/Mutter/ScreenCast", SCREEN_CAST).await?;
+        let options = HashMap::from([("remote-desktop-session-id", Variant::from(session_id))]);
+        let cast_path: OwnedObjectPath = cast.call("CreateSession", &(options,)).await?;
+        let cast_session = Proxy::new(conn, SCREEN_CAST, cast_path, format!("{SCREEN_CAST}.Session")).await?;
+        let mode = if cursor { CURSOR_EMBEDDED } else { CURSOR_HIDDEN };
+        let record = HashMap::from([("cursor-mode", Variant::from(mode))]);
+        let stream_path: OwnedObjectPath = cast_session.call("RecordMonitor", &(connector, record)).await?;
+        let stream = Proxy::new(conn, SCREEN_CAST, stream_path.clone(), format!("{SCREEN_CAST}.Stream")).await?;
+        let added = stream.receive_signal("PipeWireStreamAdded").await?;
+        let closed_signal = remote.receive_signal("Closed").await?;
+        Ok((remote, stream_path, added, closed_signal))
     }
 
     /// Mutter 关掉了这个会话，要重开一个。
@@ -290,25 +296,25 @@ impl RemoteInput for Session {
     }
 
     fn pointer_to(&self, x: f64, y: f64) -> zbus::Result<()> {
-        self.remote.call("NotifyPointerMotionAbsolute", &(self.stream_path.as_str(), x, y))
+        block_on(self.remote.call("NotifyPointerMotionAbsolute", &(self.stream_path.as_str(), x, y)))
     }
 
     fn button(&self, code: i32, down: bool) -> zbus::Result<()> {
-        self.remote.call("NotifyPointerButton", &(code, down))
+        block_on(self.remote.call("NotifyPointerButton", &(code, down)))
     }
 
     fn scroll(&self, vertical: bool, steps: i32) -> zbus::Result<()> {
-        self.remote.call("NotifyPointerAxisDiscrete", &(u32::from(!vertical), steps))
+        block_on(self.remote.call("NotifyPointerAxisDiscrete", &(u32::from(!vertical), steps)))
     }
 
     fn keysym(&self, keysym: u32, down: bool) -> zbus::Result<()> {
-        self.remote.call("NotifyKeyboardKeysym", &(keysym, down))
+        block_on(self.remote.call("NotifyKeyboardKeysym", &(keysym, down)))
     }
 }
 
 impl Drop for Session {
     fn drop(&mut self) {
-        if let Err(err) = self.remote.call::<_, _, ()>("Stop", &()) {
+        if let Err(err) = block_on(self.remote.call::<_, _, ()>("Stop", &())) {
             tracing::debug!("cannot stop the Mutter remote desktop session: {err}");
         }
     }
@@ -376,8 +382,17 @@ impl super::capture::Source for Source {
 mod tests {
     use super::*;
 
-    fn value<T: Into<Value<'static>>>(value: T) -> OwnedValue {
-        OwnedValue::try_from(value.into()).unwrap()
+    fn value<T: Into<Variant<'static>>>(value: T) -> OwnedVariant {
+        OwnedVariant::try_from(value.into()).unwrap()
+    }
+
+    /// Mutter 不许调时要认出来，之后才改走 portal。
+    #[test]
+    fn a_denied_call_is_a_permission_error() {
+        let call = zbus::Message::method_call("/", "CreateSession").build(&()).unwrap();
+        let reply = zbus::Message::error(&call.header(), "org.freedesktop.DBus.Error.AccessDenied");
+        let denied = zbus::Error::from(reply.build(&"not allowed").unwrap());
+        assert_eq!(other(denied).kind(), io::ErrorKind::PermissionDenied);
     }
 
     #[test]

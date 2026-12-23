@@ -5,7 +5,8 @@ use std::{
     sync::{Mutex, PoisonError},
 };
 
-use zbus::{blocking::Connection, zvariant::OwnedObjectPath};
+use futures::executor::block_on;
+use zbus::{Connection, OwnedObjectPath, Proxy};
 
 const LOGIN1: &str = "org.freedesktop.login1";
 
@@ -19,8 +20,10 @@ pub(crate) fn locked() -> bool {
         *session = find_session();
     }
     let Some((conn, path)) = session.as_ref() else { return false };
-    let locked = zbus::blocking::Proxy::new(conn, LOGIN1, path.as_ref(), "org.freedesktop.login1.Session")
-        .and_then(|proxy| proxy.get_property::<bool>("LockedHint"));
+    let locked = block_on(async {
+        let proxy = Proxy::new(conn, LOGIN1, path.as_ref(), "org.freedesktop.login1.Session").await?;
+        proxy.get_property::<bool>("LockedHint").await
+    });
     match locked {
         Ok(locked) => locked,
         Err(err) => {
@@ -33,16 +36,15 @@ pub(crate) fn locked() -> bool {
 
 fn find_session() -> Option<(Connection, OwnedObjectPath)> {
     let id = std::env::var("XDG_SESSION_ID").ok()?;
-    let conn = Connection::system().ok()?;
-    let reply = conn
-        .call_method(
-            Some(LOGIN1),
-            "/org/freedesktop/login1",
-            Some("org.freedesktop.login1.Manager"),
-            "GetSession",
-            &(id,),
-        )
-        .ok()?;
+    let conn = block_on(Connection::system()).ok()?;
+    let reply = block_on(conn.call_method(
+        Some(LOGIN1),
+        "/org/freedesktop/login1",
+        Some("org.freedesktop.login1.Manager"),
+        "GetSession",
+        &(id,),
+    ))
+    .ok()?;
     let path: OwnedObjectPath = reply.body().deserialize().ok()?;
     Some((conn, path))
 }
@@ -57,33 +59,33 @@ pub(crate) struct Inhibitor {
 
 impl Inhibitor {
     pub(crate) fn acquire() -> Self {
-        let logind = Connection::system()
-            .and_then(|conn| {
-                let reply = conn.call_method(
+        let logind: zbus::Result<OwnedFd> = block_on(async {
+            let conn = Connection::system().await?;
+            let reply = conn
+                .call_method(
                     Some(LOGIN1),
                     "/org/freedesktop/login1",
                     Some("org.freedesktop.login1.Manager"),
                     "Inhibit",
                     &("sleep:idle", "runode", "Someone is viewing this screen remotely", "block"),
-                )?;
-                let fd: zbus::zvariant::OwnedFd = reply.body().deserialize()?;
-                Ok(OwnedFd::from(fd))
-            })
-            .inspect_err(|err| tracing::debug!("cannot inhibit sleep through logind: {err}"))
-            .ok();
-        let screensaver = Connection::session()
-            .and_then(|conn| {
-                conn.call_method(
-                    Some("org.freedesktop.ScreenSaver"),
-                    "/org/freedesktop/ScreenSaver",
-                    Some("org.freedesktop.ScreenSaver"),
-                    "Inhibit",
-                    &("runode", "Someone is viewing this screen remotely"),
-                )?;
-                Ok(conn)
-            })
-            .inspect_err(|err| tracing::debug!("cannot inhibit the screen saver: {err}"))
-            .ok();
+                )
+                .await?;
+            Ok(reply.body().deserialize::<zbus::OwnedFd>()?.into())
+        });
+        let logind = logind.inspect_err(|err| tracing::debug!("cannot inhibit sleep through logind: {err}")).ok();
+        let screensaver: zbus::Result<Connection> = block_on(async {
+            let conn = Connection::session().await?;
+            conn.call_method(
+                Some("org.freedesktop.ScreenSaver"),
+                "/org/freedesktop/ScreenSaver",
+                Some("org.freedesktop.ScreenSaver"),
+                "Inhibit",
+                &("runode", "Someone is viewing this screen remotely"),
+            )
+            .await?;
+            Ok(conn)
+        });
+        let screensaver = screensaver.inspect_err(|err| tracing::debug!("cannot inhibit the screen saver: {err}")).ok();
         Self { _logind: logind, _screensaver: screensaver }
     }
 }

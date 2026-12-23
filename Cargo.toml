@@ -90,7 +90,7 @@ serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 # 语言服务器协议的类型。gpui-component 的编辑器收的是这一版的类型，版本跟着它改。
 lsp-types = "0.97"
-notify = "8"
+notify = "9"
 # agent 识别规则的格式（TOML）和规则里的正则。
 regex = "1"
 toml = "1"
@@ -142,13 +142,13 @@ ring = "0.17"
 # 远程访问跨网络时的连接：iroh 按公钥拨号，先打洞直连，打不通走中继。密码学后端和 rustls 一样用 ring。
 iroh = { version = "1.4", default-features = false, features = ["tls-ring", "portmapper", "fast-apple-datapath"] }
 # 查别的电脑公布的远程访问；非 macOS 上还用它公布这台的 mDNS 服务（macOS 交给系统的 mDNSResponder）。
-mdns-sd = { version = "0.22", default-features = false }
+mdns-sd = { version = "0.23", default-features = false }
 tokio = { version = "1", default-features = false, features = ["rt", "net", "io-util", "macros", "time"] }
 # Android 端经 JNI 调 Rust（iroh 拨号）。
 jni = "0.22"
 # 看板的库（MIT）：任务和定时存在一个 SQLite 文件里。编进 SQLite 的源码（bundled），不依赖系统的
 # libsqlite3，单独跑的宿主在没装它的 Linux 上也能用。只许 runode-todo 直接依赖。
-rusqlite = { version = "0.43.0", default-features = false, features = ["bundled"] }
+rusqlite = { version = "0.44.0", default-features = false, features = ["bundled"] }
 # 语音转文字（Apache-2.0）：sherpa-onnx 的 Rust 封装，构建时下载它预编译的静态库（连同 onnxruntime）
 # 链进来；只许 runode-speech 直接依赖。
 sherpa-onnx = "2"
@@ -162,13 +162,13 @@ sonora = { version = "0.3", default-features = false }
 sha2 = "0.11"
 # 读装到 Windows 远端的便携包，算出里面各个文件的摘要；只开发布包用的 deflate，不要别的压缩格式和加密。
 zip = { version = "9", default-features = false, features = ["deflate"] }
-# 配对的二维码：`runode remote pair` 画在终端里，设置页画在界面上；不要默认特性（画成图片、SVG 用不上）。
-qrcode = { version = "0.14", default-features = false }
+# 配对的二维码：`runode remote pair` 画在终端里，设置页画在界面上；不要画成图片、SVG 这些默认特性。
+qrcode = { version = "0.15", default-features = false, features = ["std"] }
 # Linux 上远程桌面采集 X11 的屏幕、注入键鼠（MIT 或 Apache-2.0）：纯 Rust 的 X 协议，不开 `allow-unsafe-code`，
 # 不链 libxcb，没装图形库的服务器上可执行文件照样跑。
-x11rb = { version = "0.13", features = ["shm", "xtest", "randr", "xfixes"] }
+x11rb = { version = "0.14", features = ["shm", "xtest", "randr", "xfixes"] }
 # Linux 上远程桌面经会话总线找 GNOME 的 Mutter 和 logind（MIT）。
-zbus = "5"
+zbus = "6"
 # Linux 上远程桌面经 xdg-desktop-portal 采集 Wayland 的屏幕、注入键鼠（MIT）；PipeWire 不经它的 `pipewire`
 # 特性链，由 runode-screen 运行时 dlopen。
 ashpd = { version = "0.14", default-features = false, features = ["async-io", "screencast", "remote_desktop"] }

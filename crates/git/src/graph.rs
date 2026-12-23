@@ -261,7 +261,7 @@ pub fn refs_changed(git_dir: &Path, common_git_dir: &Path, path: &Path) -> bool 
     if !maybe_ref || path.extension().is_some_and(|ext| ext == "lock") {
         return false;
     }
-    // 事件里的路径解析过符号链接，按原样和真实路径各比一次。
+    // 事件里的路径照着监听时给的目录写，不一定和 git 目录同一种写法：按原样和真实路径各比一次。
     let under = |dir: &Path, head: bool| {
         let real = fs::canonicalize(dir).ok();
         std::iter::once(dir.to_path_buf()).chain(real).any(|dir| {
