@@ -41,6 +41,8 @@ public struct ScreenCell: Sendable, Hashable {
     public var background: Rgb?
     public var attributes: CellAttributes
     public var underline: UnderlineStyle
+    /// 解析过调色板的下划线颜色（SGR 58）；`nil` 时和文字同色。
+    public var underlineColor: Rgb?
     public var width: CellWidth
 
     public static let blank = ScreenCell(
@@ -48,13 +50,14 @@ public struct ScreenCell: Sendable, Hashable {
 
     public init(
         text: String, foreground: Rgb?, background: Rgb?, attributes: CellAttributes, underline: UnderlineStyle,
-        width: CellWidth
+        underlineColor: Rgb? = nil, width: CellWidth
     ) {
         self.text = text
         self.foreground = foreground
         self.background = background
         self.attributes = attributes
         self.underline = underline
+        self.underlineColor = underlineColor
         self.width = width
     }
 }

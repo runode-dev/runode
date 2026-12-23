@@ -229,11 +229,13 @@
             #expect(!view.isFirstResponder)
         }
 
-        /// 双下划线的两条线都在自己那一行里：一行变了只重画这一行，画到下一行里的看不见。
-        @Test func bothLinesOfADoubleUnderlineAreDrawnWithTheirRow() throws {
+        /// 双下划线的两条线都在自己那一行里：一行变了只重画这一行，画到下一行里的看不见。颜色跟文字，单设了
+        /// 就用单设的。
+        @Test(arguments: ["38;2;255;0;0", "38;2;0;255;0;58;2;255;0;0"])
+        func bothLinesOfADoubleUnderlineAreDrawnWithTheirRow(colors: String) throws {
             let terminal = try VTerminal(
                 size: GridSize(cols: 20, rows: 6, cellWidthPx: 8, cellHeightPx: 16), settings: .default)
-            terminal.feed(Array("\u{1b}[38;2;255;0;0;4:2m  ".utf8))
+            terminal.feed(Array("\u{1b}[\(colors);4:2m  ".utf8))
             let grid = TerminalGridView(frame: CGRect(x: 0, y: 0, width: 200, height: 100))
             _ = terminal.refresh(&grid.screen)
             // 只画第一行，取两格交界处一个像素宽的一列。

@@ -263,8 +263,8 @@
                 }
                 if cell.underline != .none {
                     drawUnderline(
-                        cell.underline, x: x, baseline: baseline, bottom: top + font.cellHeight, width: width, color: ink,
-                        in: context)
+                        cell.underline, x: x, baseline: baseline, bottom: top + font.cellHeight, width: width,
+                        color: cell.underlineColor.map { color($0, alpha: alpha(of: cell)) } ?? ink, in: context)
                 }
                 if cell.attributes.contains(.strikethrough) {
                     context.setFillColor(ink)
@@ -324,7 +324,12 @@
         }
 
         private func ink(of cell: ScreenCell, row: Int, column: Int) -> CGColor {
-            color(colors(of: cell, row: row, column: column).foreground, alpha: cell.attributes.contains(.faint) ? 0.6 : 1)
+            color(colors(of: cell, row: row, column: column).foreground, alpha: alpha(of: cell))
+        }
+
+        /// 淡色（SGR 2）的字和下划线画得半透明。
+        private func alpha(of cell: ScreenCell) -> CGFloat {
+            cell.attributes.contains(.faint) ? 0.6 : 1
         }
 
         /// 有直接字形的格子按同字体、同颜色攒成一段，一次 `CTFontDrawGlyphs` 画完，省掉逐格的状态保存、

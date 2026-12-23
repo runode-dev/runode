@@ -385,6 +385,7 @@ class VTerminal(size: GridSize, settings: TermSettings) : AutoCloseable {
             background = cellColor(background),
             attributes = CellAttributes(attributes),
             underline = UnderlineStyle.entries[underline],
+            underlineColor = cellColor(buffer.getInt(at + SnapshotLayout.CELL_UNDERLINE_COLOR)),
             width = CellWidth.entries[width],
         )
     }

@@ -34,6 +34,8 @@ pub struct Cell {
     pub fg: Rgb,
     /// `None` 表示不画背景，透出帧背景色。
     pub bg: Option<Rgb>,
+    /// 下划线单设的颜色（SGR 58）；`None` 时和文字同色。
+    pub underline_color: Option<Rgb>,
     pub attrs: Attrs,
     /// 宽字符，同时占用下一个单元格。
     pub wide: bool,

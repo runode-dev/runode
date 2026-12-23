@@ -245,12 +245,15 @@ impl Renderer {
                     let mut fg = foreground;
                     let mut bg = cell.bg_color()?.map(rgb);
                     out.attrs = Attrs::default();
+                    out.underline_color = None;
                     if has_styling {
-                        fg = match style.fg_color {
-                            StyleColor::None => foreground,
-                            StyleColor::Palette(index) => rgb(colors.palette[usize::from(index.0)]),
-                            StyleColor::Rgb(color) => rgb(color),
+                        let lookup = |color| match color {
+                            StyleColor::None => None,
+                            StyleColor::Palette(index) => Some(rgb(colors.palette[usize::from(index.0)])),
+                            StyleColor::Rgb(color) => Some(rgb(color)),
                         };
+                        fg = lookup(style.fg_color).unwrap_or(foreground);
+                        out.underline_color = lookup(style.underline_color);
                         out.attrs = Attrs {
                             bold: style.bold,
                             italic: style.italic,

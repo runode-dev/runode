@@ -56,6 +56,8 @@ data class ScreenCell(
     val background: Rgb?,
     val attributes: CellAttributes,
     val underline: UnderlineStyle,
+    /** 解析过调色板的下划线颜色（SGR 58）；为空时和文字同色。 */
+    val underlineColor: Rgb? = null,
     val width: CellWidth,
 ) {
     companion object {

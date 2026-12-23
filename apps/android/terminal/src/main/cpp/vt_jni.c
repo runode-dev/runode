@@ -439,6 +439,20 @@ static uint8_t underline_of(int underline) {
     }
 }
 
+// 样式里的颜色按当前调色板解成带 SNAPSHOT_COLOR_SET 的 0xRRGGBB；没设时为 0。
+static int32_t resolve_color(Vt *vt, GhosttyStyleColor color) {
+    if (color.tag == GHOSTTY_STYLE_COLOR_RGB) {
+        return SNAPSHOT_COLOR_SET | rgb_of(color.value.rgb);
+    }
+    GhosttyColorRgb palette[256];
+    if (color.tag != GHOSTTY_STYLE_COLOR_PALETTE ||
+        ghostty_render_state_get(vt->render_state, GHOSTTY_RENDER_STATE_DATA_COLOR_PALETTE, palette) !=
+            GHOSTTY_SUCCESS) {
+        return 0;
+    }
+    return SNAPSHOT_COLOR_SET | rgb_of(palette[color.value.palette]);
+}
+
 static const GhosttyCellData cell_keys[] = {
     GHOSTTY_CELL_DATA_CONTENT_TAG, GHOSTTY_CELL_DATA_WIDE, GHOSTTY_CELL_DATA_HAS_TEXT, GHOSTTY_CELL_DATA_HAS_STYLING,
 };
@@ -503,6 +517,7 @@ static bool write_cell(Vt *vt, Out *out, size_t at) {
         if (flags & GHOSTTY_STYLE_FLAG_BLINK) attributes |= SNAPSHOT_ATTRIBUTE_BLINK;
         put8(out, at + SNAPSHOT_CELL_ATTRIBUTES, attributes);
         put8(out, at + SNAPSHOT_CELL_UNDERLINE, underline_of(GHOSTTY_STYLE_UNDERLINE(style)));
+        put32(out, at + SNAPSHOT_CELL_UNDERLINE_COLOR, resolve_color(vt, style.underline_color));
     }
     return true;
 }
@@ -1163,6 +1178,7 @@ static const jint layout_signature[] = {
     SNAPSHOT_CELL_ATTRIBUTES,
     SNAPSHOT_CELL_UNDERLINE,
     SNAPSHOT_CELL_WIDTH,
+    SNAPSHOT_CELL_UNDERLINE_COLOR,
     SNAPSHOT_CELL_SIZE,
     SNAPSHOT_CELL_TEXT_GRAPHEME,
     SNAPSHOT_COLOR_SET,

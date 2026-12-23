@@ -233,8 +233,14 @@ pub(super) fn paint_frame(
                     if sprite.is_none() {
                         fg = with_contrast(fg, bg, view.config.minimum_contrast);
                     }
+                    let mut line = match cell.underline_color {
+                        Some(color) if cell.attrs.faint => faint(color, bg),
+                        Some(color) => color,
+                        None => fg,
+                    };
                     if let Some(cursor) = filled_cursor.filter(|c| c.x == x && i32::from(c.y) == y) {
                         fg = cursor.text;
+                        line = fg;
                     }
                     let position = cell_origin(x, y);
                     let width = if cell.wide { cw * 2. } else { cw };
@@ -242,13 +248,13 @@ pub(super) fn paint_frame(
                         Underline::None => {}
                         Underline::Single => window.paint_quad(fill(
                             Bounds::new(position + point(px(0.), ch - px(2.)), size(width, px(1.))),
-                            hsla(fg),
+                            hsla(line),
                         )),
                         style => {
                             let shapes = sprites::underline(style, underline_metrics);
                             for part in 0..=u8::from(cell.wide) {
                                 let position = position + point(cw * f32::from(part), px(0.));
-                                sprites::paint(&shapes, position, scale, hsla(fg), window);
+                                sprites::paint(&shapes, position, scale, hsla(line), window);
                             }
                         }
                     }
@@ -265,8 +271,8 @@ pub(super) fn paint_frame(
                         sprites::paint(&shapes, position, scale, hsla(fg), window);
                         continue;
                     }
-                    let line = view.shape(&cell.text, attrs, window);
-                    paint_glyphs(&line, position + point(px(0.), baseline), hsla(fg), window);
+                    let glyphs = view.shape(&cell.text, attrs, window);
+                    paint_glyphs(&glyphs, position + point(px(0.), baseline), hsla(fg), window);
                 }
             }
             paint_images(view, frame, ImageLayer::AboveText, origin, metrics, window);

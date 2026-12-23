@@ -70,6 +70,19 @@ fn underline_styles_reach_the_frame() {
     assert_eq!(styles, [Single, Double, Curly, Dotted, Dashed, None]);
 }
 
+/// 下划线单设的颜色按调色板或真彩色解出来，反色和选中时不跟着文字换；SGR 59 清掉后和文字同色。
+#[test]
+fn underline_colors_reach_the_frame() {
+    let mut session = idle_session();
+    session.feed(b"\x1b[4;58:5:1ma\x1b[58:2::1:2:3mb\x1b[7mc\x1b[59md\x1b[0me");
+    session.select_press(at(0.2, 0.5), REPEAT);
+    session.select_drag(at(1.8, 0.5), false);
+    let frame = session.frame();
+    let colors: Vec<_> = frame.row(0)[..5].iter().map(|cell| cell.underline_color).collect();
+    let own = Some(Rgb(1, 2, 3));
+    assert_eq!(colors, [Some(theme::ANSI[1]), own, own, None, None]);
+}
+
 #[test]
 fn default_colors_come_from_the_theme() {
     let mut session = idle_session();

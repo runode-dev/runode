@@ -70,7 +70,17 @@ import Testing
         var frame = ScreenFrame()
         _ = vt.refresh(&frame)
         #expect(frame.cells[0][0].underline == underline)
+        #expect(frame.cells[0][0].underlineColor == nil)
         #expect(frame.cells[0][0].attributes == [])
+    }
+
+    /// 下划线单设的颜色按调色板或真彩色解出来，SGR 59 清掉。
+    @Test func underlineColorsAreRead() throws {
+        let vt = try terminal()
+        vt.feed(Array("\u{1b}[4;58:5:1ma\u{1b}[58:2::1:2:3mb\u{1b}[59mc".utf8))
+        var frame = ScreenFrame()
+        _ = vt.refresh(&frame)
+        #expect(frame.cells[0][..<3].map(\.underlineColor) == [Rgb(hex: 0xFF1261), Rgb(1, 2, 3), nil])
     }
 
     /// 不带样式的字和空白格不读颜色；只有背景色的格子（带背景色擦掉的）仍读得到背景。

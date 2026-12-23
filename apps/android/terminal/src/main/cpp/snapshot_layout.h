@@ -6,12 +6,12 @@
 // 字素簇池。行记录是行号（视口上面那一行是 -1）、本行选中的起止列（int16，含两端，本行没有选中时都是 -1）
 // 加上 COLUMNS 个格子。格子的 CELL_TEXT 为 0 是没有字；
 // 不带 CELL_TEXT_GRAPHEME 时是唯一的码点，带着时低 31 位是字素簇池里的下标（以 int32 计），那里先是码点个数、
-// 再是各个码点。颜色带着 COLOR_SET 时低 24 位是 0xRRGGBB，没带是用默认色。
+// 再是各个码点。颜色带着 COLOR_SET 时低 24 位是 0xRRGGBB，没带是用默认色（下划线是和文字同色）。
 
 #ifndef RUNODE_SNAPSHOT_LAYOUT_H
 #define RUNODE_SNAPSHOT_LAYOUT_H
 
-#define SNAPSHOT_VERSION 2
+#define SNAPSHOT_VERSION 3
 
 #define SNAPSHOT_FLAGS 0
 #define SNAPSHOT_COLUMNS 4
@@ -50,7 +50,8 @@
 #define SNAPSHOT_CELL_ATTRIBUTES 12
 #define SNAPSHOT_CELL_UNDERLINE 13
 #define SNAPSHOT_CELL_WIDTH 14
-#define SNAPSHOT_CELL_SIZE 16
+#define SNAPSHOT_CELL_UNDERLINE_COLOR 16
+#define SNAPSHOT_CELL_SIZE 20
 
 #define SNAPSHOT_CELL_TEXT_GRAPHEME ((int32_t)0x80000000u)
 #define SNAPSHOT_COLOR_SET 0x01000000

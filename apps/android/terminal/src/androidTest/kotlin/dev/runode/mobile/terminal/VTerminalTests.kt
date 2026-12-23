@@ -108,7 +108,18 @@ class VTerminalTests {
                 val cell = vt.frame().cells[0][0]
                 assertEquals(underline, cell.underline, "SGR $sgr")
                 assertEquals(CellAttributes.none, cell.attributes, "SGR $sgr")
+                assertNull(cell.underlineColor, "SGR $sgr")
             }
+        }
+    }
+
+    /** 下划线单设的颜色按调色板或真彩色解出来，SGR 59 清掉。 */
+    @Test
+    fun underlineColorsAreRead() = onMain {
+        terminal().use { vt ->
+            vt.feed("\u001b[4;58:5:1ma\u001b[58:2::1:2:3mb\u001b[59mc")
+            val colors = vt.frame().cells[0].take(3).map { it.underlineColor }
+            assertEquals(listOf(Rgb(0xFF1261u), Rgb(1u, 2u, 3u), null), colors)
         }
     }
 

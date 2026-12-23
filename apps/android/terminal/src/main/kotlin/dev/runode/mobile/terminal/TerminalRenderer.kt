@@ -199,7 +199,10 @@ internal class TerminalRenderer(var font: TerminalFont) {
                 flush()
                 drawCell(canvas, cells, column, x, 0f, width, ink, bold, italic)
             }
-            if (cell.underline != UnderlineStyle.None) drawUnderline(canvas, cell.underline, x, width, ink)
+            if (cell.underline != UnderlineStyle.None) {
+                val line = cell.underlineColor?.let { faded(argb(it), cell) } ?: ink
+                drawUnderline(canvas, cell.underline, x, width, line)
+            }
             if (CellAttributes.strikethrough in cell.attributes) {
                 fill.color = ink
                 val y = font.cellHeight / 2
@@ -506,11 +509,15 @@ internal class TerminalRenderer(var font: TerminalFont) {
     /** 字实际画的颜色；[selected] 时用选区的字色。 */
     private fun ink(frame: ScreenFrame, cell: ScreenCell, selected: Boolean): Int {
         val color = argb(if (selected) selectionColors(frame, cell).foreground else foreground(frame, cell))
-        return if (CellAttributes.faint in cell.attributes) withAlpha(color, FAINT_ALPHA) else color
+        return faded(color, cell)
     }
 
+    /** 淡色的格子里 [color] 画得半透明。 */
+    private fun faded(color: Int, cell: ScreenCell): Int =
+        if (CellAttributes.faint in cell.attributes) withAlpha(color, FAINT_ALPHA) else color
+
     companion object {
-        /** 淡色（SGR 2）的字的不透明度。 */
+        /** 淡色（SGR 2）的字和下划线的不透明度。 */
         private const val FAINT_ALPHA = 0.6f
 
         private const val CACHE_LIMIT = 20_000

@@ -734,9 +734,23 @@ public final class VTerminal {
                 cell.attributes = attributes
                 let underline = (flags & StyleFlag.underlineMask) >> GHOSTTY_STYLE_UNDERLINE_SHIFT
                 cell.underline = UnderlineStyle(rawValue: UInt8(underline)) ?? .single
+                cell.underlineColor = resolve(style.underline_color)
             }
         }
         return cell
+    }
+
+    /// 样式里的颜色按当前调色板解成具体值；没设时为空。
+    private func resolve(_ color: GhosttyStyleColor) -> Rgb? {
+        switch UInt32(color.tag) {
+        case GHOSTTY_STYLE_COLOR_RGB.rawValue: return Self.rgb(color.value.rgb)
+        case GHOSTTY_STYLE_COLOR_PALETTE.rawValue:
+            var palette = [GhosttyColorRgb](repeating: GhosttyColorRgb(), count: 256)
+            guard ghostty_render_state_get(renderState, GHOSTTY_RENDER_STATE_DATA_COLOR_PALETTE, &palette) == GHOSTTY_SUCCESS
+            else { return nil }
+            return Self.rgb(palette[Int(color.value.palette)])
+        default: return nil
+        }
     }
 
     /// `GhosttyStyle.flags` 里各属性的位。头文件里的 `GHOSTTY_STYLE_FLAG_*` 和 `GHOSTTY_STYLE_UNDERLINE_MASK`
