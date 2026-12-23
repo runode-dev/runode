@@ -188,6 +188,20 @@ pub fn set_menus(cx: &mut App) {
     fix_native_menus(4);
 }
 
+/// 不让系统往显示菜单里加「进入全屏幕」：自己已经有一项，系统那项的文字和放在哪个菜单又跟着系统的语言，不跟界面
+/// 语言。`NSApplication` 启动时读这个设置，要在那之前调；系统那项的快捷键 🌐F 由 `keybinds` 绑上。
+#[cfg(target_os = "macos")]
+pub fn drop_system_full_screen_item() {
+    use objc2_foundation::{NSDictionary, NSNumber, NSUserDefaults, ns_string};
+
+    let off = NSDictionary::from_slices(
+        &[ns_string!("NSFullScreenMenuItemEverywhere")],
+        &[NSNumber::new_bool(false).as_ref()],
+    );
+    // SAFETY: 值是系统按布尔读的 `NSNumber`。
+    unsafe { NSUserDefaults::standardUserDefaults().registerDefaults(&off) };
+}
+
 /// 补上 GPUI 设置菜单时漏掉的两件事。`windows_menu` 是窗口菜单的位置。
 #[cfg(target_os = "macos")]
 fn fix_native_menus(windows_menu: isize) {
@@ -210,7 +224,8 @@ fn fix_native_menus(windows_menu: isize) {
 }
 
 /// GPUI 把回车和 Tab 的键名原样当成菜单快捷键，系统只认第一个字符，⇧⌘↩ 就成了 ⇧⌘E，
-/// 按 ⇧⌘E 真会触发菜单项。这里换成系统的按键字符。
+/// 按 ⇧⌘E 真会触发菜单项。这里换成系统的按键字符。fn 只有系统自己的菜单项能用，
+/// 全屏只绑着 🌐F 时菜单快捷键就成了单独一个 F，清掉，按键由键位表办。
 #[cfg(target_os = "macos")]
 fn fix_key_equivalents(menu: &objc2_app_kit::NSMenu) {
     use objc2_foundation::NSString;
@@ -219,6 +234,7 @@ fn fix_key_equivalents(menu: &objc2_app_kit::NSMenu) {
         let native = match item.keyEquivalent().to_string().as_str() {
             "enter" => Some("\r"),
             "tab" => Some("\t"),
+            "f" if item.keyEquivalentModifierMask().is_empty() => Some(""),
             _ => None,
         };
         if let Some(native) = native {

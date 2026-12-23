@@ -218,6 +218,8 @@ fn main() {
     #[cfg(target_os = "linux")]
     desktop_entry::refresh();
 
+    #[cfg(target_os = "macos")]
+    menus::drop_system_full_screen_item();
     let app = application().with_assets(ui::icons::Assets);
     // 启动时系统交来的文件在 `run` 的回调之前就到。
     let (opened, open_paths) = futures::channel::mpsc::unbounded();

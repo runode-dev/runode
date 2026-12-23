@@ -201,6 +201,10 @@ fn fixed_bindings() -> Vec<KeyBinding> {
     // 和 Zed、VS Code 选下一处相同文字的键一样。
     bindings.push(KeyBinding::new(secondary!("d"), crate::preview_panel::SelectNextOccurrence, Some("Preview")));
     bindings.extend(FOCUS_TERMINAL.iter().map(|c| KeyBinding::new("escape", FocusTerminal, *c)));
+    // macOS 各个 app 通用的全屏快捷键 🌐F。
+    if cfg!(target_os = "macos") {
+        bindings.push(KeyBinding::new("fn-f", ToggleFullScreen, None));
+    }
     // 别的平台上终端里单按 Ctrl 的键归 shell，复制、粘贴是 Ctrl+Shift 加字母；终端外照那里的习惯单按 Ctrl。
     if cfg!(not(target_os = "macos")) {
         let outside_terminal = |contexts: Contexts| contexts.iter().flatten().filter(|c| **c != "Terminal");
