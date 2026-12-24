@@ -13,6 +13,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.runode.mobile.protocol.Codec
 import dev.runode.mobile.protocol.VideoFrame
 import java.io.ByteArrayOutputStream
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -42,14 +43,25 @@ class VideoDecoderTests {
     /** 画面画到的地方，记下画上来的每一帧的尺寸。 */
     private class Screen(width: Int, height: Int) {
         private val thread = HandlerThread("test-image-reader").apply { start() }
+        private val handler = Handler(thread.looper)
         val reader: ImageReader = ImageReader.newInstance(width, height, ImageFormat.PRIVATE, 4)
         val sizes = LinkedBlockingQueue<Pair<Int, Int>>()
 
         init {
             reader.setOnImageAvailableListener(
                 { reader -> reader.acquireLatestImage()?.use { sizes += it.width to it.height } },
-                Handler(thread.looper),
+                handler,
             )
+        }
+
+        /** 忘掉到现在为止画上来的帧，回调还在 [thread] 上排队的也算。 */
+        fun clear() {
+            val drained = CountDownLatch(1)
+            handler.post {
+                sizes.clear()
+                drained.countDown()
+            }
+            assertTrue(drained.await(5, TimeUnit.SECONDS))
         }
 
         /** 等到画上来一帧 [size] 的画面，等不到时为假。 */
@@ -157,7 +169,7 @@ class VideoDecoderTests {
         frames.forEach(decoder::decode)
         assertTrue(screen.awaitFrame(320 to 240))
         decoder.release()
-        screen.sizes.clear()
+        screen.clear()
         frames.forEach(decoder::decode)
         decoder.reset(320, 240)
         assertNull(screen.sizes.poll(500, TimeUnit.MILLISECONDS))
