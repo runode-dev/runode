@@ -105,6 +105,17 @@ $S app && $S smoke      # 先确认 app 连着的宿主是好的
 
 界面走完后照样 `$S logs`、`$S stop`。
 
+### 手机模拟器（`simulator`、`simulator_process`、`window::simulators`、`runode simulator`）
+
+用自己新建的 iOS 模拟器（`xcrun simctl create`，用完 `shutdown`、`delete`）、没被占用的 Android AVD 和自己新建的鸿蒙实例（`Emulator -create`，用完 `-stop`、`-delete`），别人开着的不碰，也不跑 `hdc kill`：它会断开所有人的 hdc 连接。Mac 上开着 Xcode 的 Device Hub 时，往 iOS 模拟器打非 ASCII 文字会改掉 Mac 的剪贴板，不测这一项。
+
+- 命令行：`$S host` 后用 `$S rn simulator list|boot|tap|elements|screenshot|shutdown` 走一遍，截图存到会话的 scratchpad 自己看。沙盒换了家目录，测 Android 要先 `export ANDROID_AVD_HOME=$HOME/.android/avd` 再起沙盒，并把模拟器的控制台令牌硬链接进去：`ln ~/.emulator_console_auth_token <沙盒目录>/`。
+  - 测鸿蒙要在沙盒里把 `.Huawei`、`Library/Huawei`、`Library/Application Support/Huawei`、`Library/Caches/Huawei`（记着同意过协议）链接到真的家目录里的同名目录，再 `export DEVECO_SDK_HOME=<DevEco 目录>/sdk` 后起沙盒。
+  - 鸿蒙实例换了家目录开机，会弹框问要不要清掉数据，不答就一直等着，所以一台实例只固定在沙盒里或沙盒外开。
+  - `$S stop` 会把沙盒里开的鸿蒙模拟器一起结束。
+- 画面和输入：`RUNODE_TEST_SIMULATOR=ios:<UDID>`（或 `android:<AVD 名>`、`harmony:<实例名>`）跑 `cargo test -p runode --bin runode -- --ignored shows_a_simulator_and_turns_it`，约 20 秒，不开窗口；改了开关机的再跑 `tells_that_a_simulator_is_shut_down`，它会把那台关掉再开。鸿蒙自带的 app 不跟着转屏，另要 `RUNODE_TEST_APP=<包名>`，写一个装好了的、`orientation` 是 `auto_rotation` 的 app。
+- 界面：`$S app` 后从标题栏的手机图标打开一台，看画面、点按、旋转、浮动、搬进单独的窗口、关机后的提示和「启动」；`$S rn simulator show <名字>` 能从命令行打开同一页。
+
 ### 系统通知和 agent 的状态（`window::agents`、`alerts`、`agent` 的规则）
 
 macOS 上只有 .app 里的 runode 发系统通知，裸的 `target/debug/runode` 不发。先 `make app`（约半分钟，产物在 `target/local/bundle/Runode.app`，不装进 /Applications），每条 `$S` 命令前都带上 `RUNODE_VERIFY_BIN=target/local/bundle/Runode.app/Contents/MacOS/runode`，`stop` 也一样。它不是 debug 构建，沙盒里的文件名不带 `-dev`（`host.sock`、`host.log`），脚本按可执行文件的路径自己换。它和装好的 Runode 是同一个 bundle id，发出的通知算在用户的 Runode 名下、用它的通知授权。
