@@ -746,6 +746,19 @@ fn a_terminal_spawned_after_the_caller_gave_up_is_ended() {
     assert_eq!(killed_rx.recv_timeout(WAIT).unwrap(), SessionId(7));
 }
 
+#[test]
+fn a_listing_of_simulators_reaches_who_asked() {
+    let link = fake_host(|mut stream| {
+        while let Ok(Some(frame)) = read_frame(&mut stream) {
+            if let Ok(ClientMsg::ListSimulators { req, .. }) = frame.message::<ClientMsg>() {
+                answer(&mut stream, &HostMsg::Simulators { req, platforms: Vec::new(), simulators: Vec::new() });
+            }
+        }
+    });
+    let listed = link.request(|req| ClientMsg::ListSimulators { req, platforms_only: false }, WAIT);
+    assert!(matches!(listed, Ok(HostMsg::Simulators { .. })), "{listed:?}");
+}
+
 /// 列命令和看板的请求超时只撤掉这一条：宿主另起线程办它们，卡住的只是那个线程，连接照用，会话不收到
 /// `Lost`，之后的请求照常拿到回话；宿主随后补回的那条没人收，丢掉，不交给别的请求。
 #[test]

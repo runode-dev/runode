@@ -292,6 +292,7 @@ mod tests {
             "conpty-LICENSE.txt",
             "agent-rules-LICENSE.txt",
             "syntaxes-LICENSE.txt",
+            "scrcpy-server-LICENSE.txt",
         ];
         let sums: Vec<_> = names.iter().map(|name| ((*name).to_owned(), sum.clone())).collect();
         let dir = "0.12.345-abcdef123456-dev-1234567890-ffffffffff";
@@ -300,6 +301,6 @@ mod tests {
         assert!(command.len() <= CMD_LINE_MAX - CMD_LINE_ROOM, "{}", command.len());
         let many: Vec<_> = (0..60).map(|n| (format!("file-{n}.dll"), sum.clone())).chain(sums).collect();
         let err = install_command(dir, &part, &many).unwrap_err();
-        assert!(err.contains("67 files"), "{err}");
+        assert!(err.contains("68 files"), "{err}");
     }
 }

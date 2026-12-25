@@ -75,6 +75,13 @@ pub fn capture_size(available: (f32, f32), display: (u32, u32), max_side: u32) -
     (even(pw * scale), even(ph * scale))
 }
 
+/// `frame` 大的画面放进 `area` 个物理像素的地方，画之前先缩成多大；不用先缩时为空。GPUI 每画一个点只取相邻的四个
+/// 像素，缩到一半以下就漏掉一些，字会断笔。
+pub fn shrunk_size(frame: (u32, u32), area: (f32, f32)) -> Option<(u32, u32)> {
+    let fit = capture_size(area, frame, u32::MAX);
+    (area.0 > 0. && area.1 > 0. && fit.0 * 2 < frame.0).then_some(fit)
+}
+
 /// 短边要 `lines` 个像素时向远端要多大的画面：照屏幕的宽高比缩，不放大，宽高取偶数。
 pub fn lines_size(display: (u32, u32), lines: u32) -> (u32, u32) {
     let (pw, ph) = (display.0.max(2), display.1.max(2));
@@ -151,6 +158,14 @@ mod tests {
         assert_eq!(capture_size((1600., 1000.), (3024, 1964), 2560), (1538, 1000));
         assert_eq!(capture_size((8000., 6000.), (1920, 1080), 2560), (1920, 1080));
         assert_eq!(capture_size((8000., 6000.), (5120, 2880), 2560), (2560, 1440));
+    }
+
+    /// 画得不到一半大时才先缩，正好缩成画的大小；还不知道页面多大时不缩。
+    #[test]
+    fn shrinks_a_picture_shown_much_smaller() {
+        assert_eq!(shrunk_size((1206, 2622), (278., 700.)), Some((278, 604)));
+        assert_eq!(shrunk_size((1206, 2622), (1500., 1400.)), None);
+        assert_eq!(shrunk_size((1206, 2622), (0., 0.)), None);
     }
 
     /// 按短边的像素数要，竖着的屏幕也按短边，比屏幕大时照屏幕原样。

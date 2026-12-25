@@ -17,6 +17,9 @@ use runode_types::{
     session::{DriveAction, Driver, SessionMeta},
     settings::TermSettings,
     shell::{IntegrationMode, Shell, ShellNames},
+    simulator::{
+        Simulator, SimulatorAction, SimulatorButton, SimulatorElement, SimulatorId, SimulatorPlatform, SimulatorState,
+    },
 };
 use serde::Serialize;
 
@@ -1226,6 +1229,71 @@ fn task_messages() {
     assert_eq!(sources[0].kind, TaskSourceKind::Unknown);
     assert_eq!(sources[0].tasks[0].description, None);
     assert!(!sources[0].truncated);
+}
+
+/// 模拟器的消息的 JSON 样子：哪一台平铺在 `Simulator` 里，要做的事按 `action` 分。
+#[test]
+fn simulator_messages() {
+    fn round_trip<T: Serialize + serde::de::DeserializeOwned + PartialEq + std::fmt::Debug>(message: &T, json: &str) {
+        assert_eq!(serde_json::to_string(message).unwrap(), json);
+        assert_eq!(&serde_json::from_str::<T>(json).unwrap(), message);
+    }
+    let pixel = SimulatorId { platform: SimulatorPlatform::Android, id: "Pixel_9".into() };
+    round_trip(&ClientMsg::ListSimulators { req: 1, platforms_only: false }, r#"{"type":"list_simulators","req":1}"#);
+    round_trip(
+        &ClientMsg::ListSimulators { req: 1, platforms_only: true },
+        r#"{"type":"list_simulators","req":1,"platforms_only":true}"#,
+    );
+    round_trip(
+        &ClientMsg::Simulator { req: 2, simulator: pixel.clone(), action: SimulatorAction::Boot },
+        r#"{"type":"simulator","req":2,"simulator":{"platform":"android","id":"Pixel_9"},"action":{"action":"boot"}}"#,
+    );
+    let swipe = SimulatorAction::Swipe { from: (1, 2), to: (3, 4), duration_ms: 300 };
+    round_trip(&swipe, r#"{"action":"swipe","from":[1,2],"to":[3,4],"duration_ms":300}"#);
+    round_trip(
+        &SimulatorAction::Press { button: SimulatorButton::AppSwitcher },
+        r#"{"action":"press","button":"app_switcher"}"#,
+    );
+    round_trip(
+        &ClientMsg::ShowSimulator { req: 3, simulator: pixel.clone(), name: "Pixel 9".into() },
+        r#"{"type":"show_simulator","req":3,"simulator":{"platform":"android","id":"Pixel_9"},"name":"Pixel 9"}"#,
+    );
+    round_trip(
+        &ClientMsg::ListSimulatorElements { req: 4, simulator: pixel.clone() },
+        r#"{"type":"list_simulator_elements","req":4,"simulator":{"platform":"android","id":"Pixel_9"}}"#,
+    );
+    round_trip(
+        &HostMsg::SimulatorElements {
+            req: 4,
+            elements: vec![SimulatorElement {
+                depth: 1,
+                kind: "Button".into(),
+                id: "ok".into(),
+                label: "OK".into(),
+                value: String::new(),
+                x: -3,
+                y: 20,
+                width: 100,
+                height: 40,
+                enabled: true,
+                focused: false,
+            }],
+        },
+        r#"{"type":"simulator_elements","req":4,"elements":[{"depth":1,"kind":"Button","id":"ok","label":"OK","value":"","x":-3,"y":20,"width":100,"height":40,"enabled":true,"focused":false}]}"#,
+    );
+    round_trip(
+        &HostMsg::Simulators {
+            req: 1,
+            platforms: vec![SimulatorPlatform::Ios, SimulatorPlatform::Android],
+            simulators: vec![Simulator {
+                id: pixel,
+                name: "Pixel 9".into(),
+                system: "Android 16".into(),
+                state: SimulatorState::Booted,
+            }],
+        },
+        r#"{"type":"simulators","req":1,"platforms":["ios","android"],"simulators":[{"platform":"android","id":"Pixel_9","name":"Pixel 9","system":"Android 16","state":"booted"}]}"#,
+    );
 }
 
 /// 编好的回话里只认最外层的 `req`：转给界面的请求里套着的不算。

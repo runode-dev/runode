@@ -58,6 +58,7 @@ fn scripts_avoid_characters_remote_shells_mangle() {
         upload_command("1-2", Some("a.png")),
         run_command("0.1.16.abc", Entry::Project),
         run_command("0.1.16.abc", Entry::Screen),
+        run_command("0.1.16.abc", Entry::Simulator),
         run_command("0.1.16.abc", Entry::Service),
         run_command("0.1.16.abc", Entry::Lsp { program: "typescript-language-server", args: &["--stdio"] }),
         prune_command("0.1.16.abc"),
@@ -77,6 +78,7 @@ fn scripts_avoid_characters_remote_shells_mangle() {
         "conpty-LICENSE.txt",
         "agent-rules-LICENSE.txt",
         "syntaxes-LICENSE.txt",
+        "scrcpy-server-LICENSE.txt",
     ]
     .iter()
     .map(|name| ((*name).to_owned(), "a".repeat(64)))
@@ -88,6 +90,7 @@ fn scripts_avoid_characters_remote_shells_mangle() {
         windows::upload_command("1-2"),
         windows::run_command(dir, Entry::Project),
         windows::run_command(dir, Entry::Screen),
+        windows::run_command(dir, Entry::Simulator),
     ] {
         let inner = command.strip_prefix("cmd /d /v:on /c \"").and_then(|rest| rest.strip_suffix('"')).unwrap();
         // 开着延迟展开：`!` 只出现在延迟展开的 `!USERPROFILE!`、`!SystemRoot!` 里，环境变量不经 `%…%` 在拆命令前展开。

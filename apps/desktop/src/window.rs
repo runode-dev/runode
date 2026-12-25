@@ -45,6 +45,7 @@ mod review;
 mod screen_viewer;
 mod settings_page;
 mod sidebar;
+mod simulators;
 mod slot;
 pub(crate) mod status_bar;
 mod tasks;
@@ -95,6 +96,7 @@ pub(crate) use new_workspace::add_remote_host;
 pub(crate) use onboarding::show_onboarding;
 pub(crate) use screen_viewer::show_remote_desktop;
 pub(crate) use settings_page::show_settings;
+pub(crate) use simulators::find_simulator_tools;
 pub use status_bar::watch as watch_status;
 pub(crate) use status_bar::{
     hidden_lines as status_bar_hidden_lines, item_icon_and_title as status_item_icon_and_title,
@@ -176,6 +178,8 @@ actions!(
         NewTodo,
         /// 打开或收起当前 workspace 所在 SSH 主机的远程桌面。
         ToggleRemoteDesktop,
+        /// 打开或关掉标题栏上的模拟器菜单。
+        ToggleSimulators,
         /// 开一个终端，用 `npx skills` 把教 agent 用 runode 的 skill 装到全局。
         InstallSkill
     ]
@@ -186,6 +190,8 @@ actions!(
 enum Dropdown {
     /// 标题栏右上角的命令按钮。
     Tasks,
+    /// 标题栏右上角的模拟器按钮。
+    Simulators,
     /// 新建标签按钮。
     NewTab,
     /// 没有菜单栏的系统上标题栏右上角的「更多」按钮。
@@ -774,6 +780,7 @@ impl MenuHost for WindowView {
             _ if self.commit_message_dialog.is_some() => "git.ai_message.title",
             _ if !self.dropdown_open() => "a11y.context_menu",
             Dropdown::Tasks => "tooltip.tasks",
+            Dropdown::Simulators => "simulators.title",
             Dropdown::NewTab => "menu.new_tab",
             Dropdown::More => "tooltip.more",
             Dropdown::WorkspaceHost => "workspace.host",
@@ -1096,6 +1103,9 @@ impl Render for WindowView {
             // 不经 `act`：看板的对话框开着时由它们自己不理。
             .on_action(cx.listener(Self::toggle_kanban))
             .on_action(Self::act(cx, Self::toggle_remote_desktop))
+            .on_action(Self::act(cx, Self::toggle_simulators))
+            .on_action(Self::act(cx, Self::open_simulator))
+            .on_action(Self::act(cx, Self::shut_down_simulator))
             .on_action(cx.listener(Self::toggle_schedules))
             .on_action(Self::act(cx, Self::new_todo))
             .on_action(Self::act(cx, Self::arrange_panes))

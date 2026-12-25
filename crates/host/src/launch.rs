@@ -6,17 +6,26 @@
 #[cfg(target_os = "macos")]
 mod launchd;
 
-use std::{ffi::CStr, io, path::Path};
+use std::{
+    ffi::CStr,
+    io,
+    path::Path,
+    thread,
+    time::{Duration, Instant},
+};
 #[cfg(unix)]
 use std::{
     ffi::{CString, c_char},
     fs::File,
     os::{
         fd::{AsRawFd as _, FromRawFd as _, OwnedFd},
-        unix::ffi::OsStrExt as _,
+        unix::{ffi::OsStrExt as _, net::UnixStream},
     },
-    ptr, thread,
+    ptr,
 };
+
+#[cfg(windows)]
+use uds_windows::UnixStream;
 
 /// `sys/spawn.h` 的 `POSIX_SPAWN_SETSID`：子进程自己开一个新的会话（`setsid`），不在拉起它的
 /// app 的会话和进程组里，app 所在的终端关掉、app 的进程组收到信号都不波及它。`libc` 里没有。
@@ -71,6 +80,38 @@ pub fn launch(exe: &Path) -> io::Result<u32> {
 /// 进程脱开、自己担着责任进程，屏幕录制和辅助功能的授权按这个 app 算。
 pub fn launch_screen(exe: &Path) -> io::Result<u32> {
     launch_with(exe, c"--screen")
+}
+
+/// 用 `exe --simulator` 拉起管手机模拟器的进程，返回它的 pid，不等它连上 socket。
+pub fn launch_simulator(exe: &Path) -> io::Result<u32> {
+    launch_with(exe, c"--simulator")
+}
+
+/// 拉起进程后最多等它这么久开好监听：刚换上的程序第一次跑时系统要先校验签名、扫描一遍。
+const START_TIMEOUT: Duration = Duration::from_secs(15);
+/// 等进程开好监听时隔多久试连一次。
+const RETRY: Duration = Duration::from_millis(20);
+
+/// 连上 `socket`；没人在听时叫 `launch` 拉起听它的进程，等它开好监听。`launch` 交回的东西拿到连上或者放弃才丢掉。
+///
+/// shortcut: 连上的正好是因空闲正要退出的进程时这条连接随即断开，由调用方重来；常见了再加握手确认
+pub fn connect_or_launch<T>(socket: &Path, launch: impl FnOnce() -> io::Result<T>) -> io::Result<UnixStream> {
+    match UnixStream::connect(socket) {
+        Ok(stream) => return Ok(stream),
+        Err(err) => tracing::info!("nothing listens on {}, starting it: {err}", socket.display()),
+    }
+    let _launched = launch()?;
+    let deadline = Instant::now() + START_TIMEOUT;
+    loop {
+        match UnixStream::connect(socket) {
+            Ok(stream) => return Ok(stream),
+            Err(_) if Instant::now() < deadline => thread::sleep(RETRY),
+            Err(_) => {
+                let late = format!("nothing listens on {} in time", socket.display());
+                return Err(io::Error::new(io::ErrorKind::TimedOut, late));
+            }
+        }
+    }
 }
 
 #[cfg(unix)]

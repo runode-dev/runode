@@ -10,6 +10,9 @@
 //! 松开，或按页面上的按钮，就搬进单独的窗口（`popout`），连接不断；在那里按「放回主窗口」再搬回来。只有点页面上的
 //! 关闭（或关掉单独的窗口）才收起，收起就断开。拖着浮动的那块时它跟着鼠标走，可以挪出窗口边，松在窗口里时收回
 //! 窗口里；鼠标一出窗口就搬进单独的窗口，那个窗口接着跟到松开（`drag_out::follows_drag` 为假时松开才搬）。
+//!
+//! 主机上的手机模拟器（`Target::Simulator`）也是这样的一页，每台模拟器各算一台；手机的屏幕又窄又高，新开的吸附在
+//! 右侧面板上方，不占满。
 
 mod popout;
 mod snap;
@@ -27,7 +30,7 @@ use super::{
     project::{TOGGLE_HEIGHT, TOGGLE_WIDTH},
     remote::with_front_window,
 };
-use crate::host_client::hosts::HostId;
+use crate::host_client::{hosts::HostId, remote_screen::Target};
 use crate::screen_viewer::{Input, SUPPORTED, ScreenViewer, ScreenViewerEvent};
 use crate::ui::icons::MONITOR_ICON;
 use crate::ui::{a11y::PressDown as _, button::Toggle, theme::ActiveTheme as _, tooltip::tooltip};
@@ -39,6 +42,8 @@ const MIN_FLOAT: Size<Pixels> = Size { width: px(360.), height: px(240.) };
 const CASCADE: f32 = 32.;
 /// 搬进单独的窗口时，原来占满内容区的那块用这个大小。
 const POPOUT_SIZE: Size<Pixels> = Size { width: px(960.), height: px(620.) };
+/// 手机模拟器浮动、搬进单独的窗口时先用这个大小。
+const SIMULATOR_SIZE: Size<Pixels> = Size { width: px(380.), height: px(800.) };
 /// 拖吸附着的远程桌面的标题，鼠标挪过这么远才浮起来，只是点一下标题不动它。
 const UNSNAP_DISTANCE: f32 = 4.;
 /// 从吸附处浮起来时，鼠标落在浮动那块标题上离顶边这么远。
@@ -146,13 +151,23 @@ impl ScreenViewers {
         self.column_shown.then(|| self.column_bounds.get()).flatten()
     }
 
-    /// 新开一块浮动的放在哪：窗口里没有浮动的时照上回的，有了就比最上面那块往右下错开。
-    fn next_frame(&self, viewport: Size<Pixels>) -> Bounds<Pixels> {
-        let top = self.open.iter().rev().find(|open| open.placement == Placement::Floating).map(|open| open.frame);
-        let frame = match top {
-            Some(top) => Bounds { origin: top.origin + point(px(CASCADE), px(CASCADE)), size: top.size },
-            None => self.last_frame.unwrap_or_else(|| default_frame(viewport)),
+    /// 浮动着的远程桌面里最上面那块的位置，手机模拟器不算：它的大小别的用不上。
+    fn top_frame(&self, cx: &App) -> Option<Bounds<Pixels>> {
+        let floating = |open: &&OpenScreenViewer| {
+            open.placement == Placement::Floating && !open.view.read(cx).target().is_simulator()
         };
+        self.open.iter().rev().find(floating).map(|open| open.frame)
+    }
+
+    /// 再放一块浮动的 `target` 放在哪：窗口里没有浮动的时照上回的，有了就比最上面那块往右下错开。
+    fn next_frame(&self, target: &Target, viewport: Size<Pixels>, cx: &App) -> Bounds<Pixels> {
+        let mut frame = self.top_frame(cx).or(self.last_frame).unwrap_or_else(|| default_frame(viewport));
+        if let Some(top) = self.open.iter().rev().find(|open| open.placement == Placement::Floating) {
+            frame.origin = top.frame.origin + point(px(CASCADE), px(CASCADE));
+        }
+        if target.is_simulator() {
+            frame.size = SIMULATOR_SIZE;
+        }
         clamp_frame(frame, viewport, MIN_FLOAT)
     }
 }
@@ -163,7 +178,7 @@ pub(crate) fn show_remote_desktop(host: HostId, cx: &mut App) {
     cx.defer(move |cx| {
         with_front_window("remote desktop", cx, |view, window, cx| {
             view.close_settings(window, cx);
-            view.show_screen_viewer(host, window, cx);
+            view.show_screen_viewer(Target::Desktop(host), true, window, cx);
         });
     });
 }
@@ -184,16 +199,16 @@ impl WindowView {
         if !self.remote_desktop_button_shown(cx) {
             return;
         }
-        let host = self.workspace().host.clone();
-        match self.screen_of(&host, cx) {
+        let target = Target::Desktop(self.workspace().host.clone());
+        match self.screen_of(&target, cx) {
             Some(id) if !self.screen_hidden(id) => self.close_screen_viewer(id, window, cx),
-            _ => self.show_screen_viewer(host, window, cx),
+            _ => self.show_screen_viewer(target, true, window, cx),
         }
     }
 
-    /// 主机 `host` 的远程桌面在这个窗口里开着时它的编号。
-    fn screen_of(&self, host: &HostId, cx: &App) -> Option<EntityId> {
-        self.screen_viewers.views().find(|view| view.read(cx).host() == host).map(|view| view.entity_id())
+    /// `target` 在这个窗口里开着时它的编号。
+    fn screen_of(&self, target: &Target, cx: &App) -> Option<EntityId> {
+        self.screen_viewers.views().find(|view| view.read(cx).target() == target).map(|view| view.entity_id())
     }
 
     /// 标题栏右上角有远程桌面按钮：当前 workspace 在 SSH 主机上，那台主机能采集画面，本机也能解远程桌面的画面。
@@ -204,8 +219,8 @@ impl WindowView {
     /// 标题栏右上角、命令按钮左边的远程桌面按钮，打开当前 workspace 所在主机的远程桌面；它开着、看得见时按下着。
     pub(super) fn render_remote_desktop_button(&self, cx: &mut Context<Self>) -> Toggle {
         let text = rust_i18n::t!("tooltip.remote_desktop");
-        let host = &self.workspace().host;
-        let open = self.screen_of(host, cx).is_some_and(|id| !self.screen_hidden(id));
+        let target = Target::Desktop(self.workspace().host.clone());
+        let open = self.screen_of(&target, cx).is_some_and(|id| !self.screen_hidden(id));
         Toggle::new("remote-desktop", MONITOR_ICON, text.clone().into_owned())
             .pressed(open)
             .w(px(TOGGLE_WIDTH))
@@ -214,13 +229,20 @@ impl WindowView {
             .on_press_down(cx, |this, window, cx| this.toggle_remote_desktop(&ToggleRemoteDesktop, window, cx))
     }
 
-    /// 打开主机 `host` 的远程桌面，焦点给它；已经开着时把它提到最上面。吸附着而藏着的，有一台占满内容区、或者
-    /// 钉在别的主机上时改成浮动，否则归到当前 workspace（钉住的不用）、打开右侧面板露出它。
-    pub(super) fn show_screen_viewer(&mut self, host: HostId, window: &mut Window, cx: &mut Context<Self>) {
+    /// 打开 `target` 的画面，焦点给它；已经开着时把它提到最上面。吸附着而藏着的，有一台占满内容区、或者
+    /// 钉在别的主机上时改成浮动，否则归到当前 workspace（钉住的不用）、打开右侧面板露出它。`activate` 为假时它在
+    /// 单独的窗口里就不把那个窗口提到前面。
+    pub(super) fn show_screen_viewer(
+        &mut self,
+        target: Target,
+        activate: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if !self.reveal_content(window, cx) {
             return;
         }
-        let existing = self.screen_viewers.views().find(|view| *view.read(cx).host() == host).cloned();
+        let existing = self.screen_viewers.views().find(|view| *view.read(cx).target() == target).cloned();
         match existing {
             Some(view) => {
                 let id = view.entity_id();
@@ -247,26 +269,28 @@ impl WindowView {
                     }
                     self.save(cx);
                 }
+                view.update(cx, |view, cx| view.reopen_simulator(cx));
                 self.raise_screen(id);
                 window.focus(&view.focus_handle(cx), cx);
                 cx.notify();
             }
             // 搬进了单独的窗口就去那里，不再开一份连同一台。
-            None if popout::activate(&host, cx) => {}
+            None if popout::show(&target, activate, cx) => {}
             None => {
-                let view = cx.new(|cx| ScreenViewer::new(host, cx));
+                let view = cx.new(|cx| ScreenViewer::new(target, cx));
                 self.adopt_screen_viewer(view, window, cx);
             }
         }
     }
 
-    /// 把远程桌面页 `view` 放进这个窗口，焦点给它：窗口里没有别的远程桌面时照上回选的摆法，有了就浮动。同一台
-    /// 主机已经开着时换下旧的。
+    /// 把远程桌面页 `view` 放进这个窗口，焦点给它：窗口里没有别的远程桌面时照上回选的摆法，有了就浮动；手机模拟器
+    /// 吸附在右侧面板上，有一台占满内容区时浮动。同一台已经开着时换下旧的。
     fn adopt_screen_viewer(&mut self, view: Entity<ScreenViewer>, window: &mut Window, cx: &mut Context<Self>) {
-        let host = view.read(cx).host().clone();
-        self.drop_screens(window, cx, |open, cx| *open.view.read(cx).host() == host);
+        let (id, target) = (view.entity_id(), view.read(cx).target().clone());
+        self.drop_screens(window, cx, |open, cx| *open.view.read(cx).target() == target);
         // 占满时要看得见：盖着的页面收不起来（看板里有对话框开着）就浮着放。
-        let floating = self.screen_viewers.prefer_floating
+        let floating = target.is_simulator()
+            || self.screen_viewers.prefer_floating
             || !self.screen_viewers.open.is_empty()
             || !self.reveal_content(window, cx);
         let mut open = self.new_screen(view, window, cx);
@@ -276,6 +300,9 @@ impl WindowView {
         set_input(&open.view, open.input(), cx);
         window.focus(&open.view.focus_handle(cx), cx);
         self.screen_viewers.open.push(open);
+        if target.is_simulator() && !self.screen_docked() && self.reveal_content(window, cx) {
+            self.snap_in_panel(id, window, cx);
+        }
         cx.notify();
     }
 
@@ -286,7 +313,8 @@ impl WindowView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> OpenScreenViewer {
-        let frame = self.screen_viewers.next_frame(window.viewport_size());
+        let viewport = window.viewport_size();
+        let frame = self.screen_viewers.next_frame(view.read(cx).target(), viewport, cx);
         let events = self.screen_events(&view, window, cx);
         OpenScreenViewer {
             view,
@@ -407,7 +435,8 @@ impl WindowView {
         self.screen_viewers.prefer_floating = floating;
         let viewport = window.viewport_size();
         if !floating && let Some(other) = self.screen_viewers.open.iter().position(|open| !open.floating()) {
-            let frame = self.screen_viewers.next_frame(viewport);
+            let target = self.screen_viewers.open[other].view.read(cx).target();
+            let frame = self.screen_viewers.next_frame(target, viewport, cx);
             let other = &mut self.screen_viewers.open[other];
             other.placement = Placement::Floating;
             other.frame = frame;
@@ -441,7 +470,8 @@ impl WindowView {
             Bounds { origin: origin.unwrap_or(screen + open.frame.origin), size: open.frame.size }
         } else {
             let origin = origin.unwrap_or(screen + point(px(CASCADE), px(CASCADE)));
-            Bounds { origin, size: POPOUT_SIZE }
+            let simulator = open.view.read(cx).target().is_simulator();
+            Bounds { origin, size: if simulator { SIMULATOR_SIZE } else { POPOUT_SIZE } }
         };
         // 放在这个窗口所在的那块显示器上、整块都在它里面，挪到别的显示器上交给系统的标题栏。
         let display = window.display(cx);
@@ -542,8 +572,7 @@ impl WindowView {
                 .children(grips);
             screens.push(screen.into_any_element());
         }
-        let top = self.screen_viewers.open.iter().rev().find(|open| open.placement == Placement::Floating);
-        if let Some(frame) = top.map(|open| open.frame) {
+        if let Some(frame) = self.screen_viewers.top_frame(cx) {
             self.screen_viewers.last_frame = Some(frame);
         }
         screens

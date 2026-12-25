@@ -148,6 +148,9 @@ fn mobile_devices_cannot_answer_for_the_window_but_desktops_can() {
     let open = ClientMsg::OpenPaths { req: 1, paths: vec!["/tmp".into()] };
     assert!(open.remote_refusal(DeviceKind::Mobile).is_some());
     assert!(open.remote_refusal(DeviceKind::Desktop).is_some());
+    let simulators = ClientMsg::ListSimulators { req: 1, platforms_only: false };
+    assert!(simulators.remote_refusal(DeviceKind::Mobile).is_some());
+    assert!(simulators.remote_refusal(DeviceKind::Desktop).is_some());
 }
 
 #[test]

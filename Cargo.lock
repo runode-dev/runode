@@ -7211,6 +7211,7 @@ dependencies = [
  "runode-protocol",
  "runode-remote",
  "runode-screen",
+ "runode-simulator",
  "runode-speech",
  "runode-ssh",
  "runode-subprocess",

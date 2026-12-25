@@ -1,7 +1,7 @@
 //! 别的进程经宿主请 app 办的事（`runode open`、`runode focus`、`runode move`、`runode swap`，命令行问
 //! 各个终端摆在哪，以及手机新建工作区、给工作区改名）：在某个终端旁边开新终端，切到某个终端，挪动、
 //! 对调分屏，回答布局（`layout_report`），在最前面那个窗口里开一个某个目录的 workspace（已经有了就用
-//! 它），按布局里的序号给 workspace 改名。宿主把请求包成 `HostMsg::UiRequest` 经连接转过来
+//! 它），按布局里的序号给 workspace 改名，打开一台手机模拟器的画面。宿主把请求包成 `HostMsg::UiRequest` 经连接转过来
 //! （`host_client::serve_ui`），这里在主线程上按会话找到它所在的窗口和分屏再办，用 `Link::ui_reply` 回话。终端里的程序读写剪贴板也这样转过来。
 
 use std::path::{Path, PathBuf};
@@ -271,6 +271,12 @@ fn handle(host: &HostId, request: ClientMsg, cx: &mut App) -> Reply {
                 reveal(window, first, cx);
             }
             HostMsg::Done { req }
+        }
+        ClientMsg::ShowSimulator { req, simulator, name } => {
+            match super::simulators::show_simulator(host, simulator, name, cx) {
+                Ok(()) => HostMsg::Done { req },
+                Err(reason) => fail(req, reason),
+            }
         }
         ClientMsg::Layout { req } => HostMsg::Layout { req, windows: layout_report::current(host, cx) },
         ClientMsg::WriteClipboard { text, .. } => clipboard::write(text.0, cx),

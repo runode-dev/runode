@@ -11,7 +11,7 @@ use std::{
 };
 
 use runode_protocol::{Conversation, SessionId, SessionInfo, WindowLayout};
-use runode_types::pane::Axis;
+use runode_types::{pane::Axis, simulator::SimulatorId};
 use serde::{Deserialize, Serialize};
 
 /// 格式改得不兼容时加一；读到别的版本时存档挪到一边（`load`），从默认布局开始。
@@ -78,8 +78,11 @@ pub struct SavedWindow {
 /// 吸附在右侧面板上的远程桌面，恢复时重新连上。
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SavedSnappedScreen {
-    /// 看的是哪台远端主机，`HostId::key` 的写法。
+    /// 看的是哪台主机，`HostId::key` 的写法，本机是空串。
     pub host: String,
+    /// 看的是主机上的哪台手机模拟器；为空时看主机自己的桌面。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub simulator: Option<SavedSimulator>,
     /// 吸附在面板下方；为假时在上方。
     #[serde(default, skip_serializing_if = "is_false")]
     pub bottom: bool,
@@ -93,6 +96,13 @@ pub struct SavedSnappedScreen {
     /// 占右侧那一栏的比例；为空时用默认比例。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ratio: Option<f32>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SavedSimulator {
+    #[serde(flatten)]
+    pub id: SimulatorId,
+    pub name: String,
 }
 
 /// 文件树按内容搜索时的选项，定义跟着文件树。

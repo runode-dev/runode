@@ -27,6 +27,8 @@ runode-config.workspace = true
 runode-remote.workspace = true
 # 远程桌面的采集、编码和输入注入。
 runode-screen.workspace = true
+# 列出、开关和操作手机模拟器，取它们的画面。
+runode-simulator.workspace = true
 # 自动更新：查新版本、下载、核对签名、退出时换上 .app。
 runode-update.workspace = true
 runode-autostart.workspace = true

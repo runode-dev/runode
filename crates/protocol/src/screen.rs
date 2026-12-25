@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 use std::net::IpAddr;
 
 pub use runode_types::screen::{Codec, ScreenInput, ScreenMods, StopCause, VideoFrame};
+use runode_types::simulator::{SimulatorButton, SimulatorId};
 
 /// 远程桌面这套消息和画面格式的版本。
 pub const SCREEN_VERSION: u32 = 2;
@@ -31,6 +32,14 @@ pub enum ScreenClientMsg {
     /// 连接上的第一条。
     ScreenHello {
         version: u32,
+    },
+    /// 连到模拟器进程时代替 `ScreenHello` 的第一条：看哪一台，能操作了才回 `Ready`，里面只有手机的屏幕。关着的
+    /// `boot` 时先开机，不然回带着 `StopCause::ShutDown` 的 `Stopped`。手机转了向时那边发 `Displays`，客户端按新的
+    /// 尺寸再发 `Start`。
+    SimulatorHello {
+        version: u32,
+        simulator: SimulatorId,
+        boot: bool,
     },
     /// 开始采集；采集中再发时按新的参数重新开始（比如手机转了屏）。
     Start {
@@ -58,6 +67,10 @@ pub enum ScreenClientMsg {
     },
     Input {
         input: ScreenInput,
+    },
+    /// 按一下模拟器机身上的键，只发给模拟器进程。
+    Press {
+        button: SimulatorButton,
     },
     /// 电脑锁着屏时用登录密码解锁：电脑按美式键盘把它敲进锁屏的密码框再回车，没锁时不敲。解没解开看随后
     /// 的 `Lock`；敲不了（有美式键盘打不出的字符）时回 `UnlockFailed`。

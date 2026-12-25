@@ -9,10 +9,15 @@ use gpui::{AnyElement, IntoElement as _};
 use gpui::{ObjectFit, Styled as _};
 use runode_types::screen::{Codec, VideoFrame};
 
+use super::input::shrunk_size;
+
 /// 解出来、能直接画的一帧。
 pub struct Picture {
+    /// 远端交来的尺寸，`image` 可能缩过。
     pub width: u32,
     pub height: u32,
+    /// `image` 缩成的尺寸，没缩过时为空。
+    shrunk: Option<(u32, u32)>,
     #[cfg(target_os = "macos")]
     image: runode_screen::PixelBuffer,
     #[cfg(windows)]
@@ -24,6 +29,11 @@ pub struct Picture {
 unsafe impl Send for Picture {}
 
 impl Picture {
+    /// 画在 `area` 个物理像素的地方正合适：该缩的缩好了，也没有缩得太小。
+    pub fn suits(&self, area: (f32, f32)) -> bool {
+        self.shrunk == shrunk_size((self.width, self.height), area)
+    }
+
     /// 铺满父元素、等比缩放居中。
     pub fn render(&self) -> AnyElement {
         #[cfg(target_os = "macos")]
@@ -72,39 +82,50 @@ pub fn codecs() -> Vec<Codec> {
 pub struct VideoDecoder {
     #[cfg(any(target_os = "macos", windows))]
     inner: runode_screen::Decoder,
+    #[cfg(target_os = "macos")]
+    shrinker: runode_screen::Shrinker,
 }
 
 impl VideoDecoder {
     pub fn new() -> io::Result<Self> {
         #[cfg(any(target_os = "macos", windows))]
         {
-            Ok(Self { inner: runode_screen::Decoder::new()? })
+            Ok(Self {
+                inner: runode_screen::Decoder::new()?,
+                #[cfg(target_os = "macos")]
+                shrinker: runode_screen::Shrinker::new()?,
+            })
         }
         #[cfg(not(any(target_os = "macos", windows)))]
         Err(io::Error::new(io::ErrorKind::Unsupported, "remote desktop is not available on this system"))
     }
 
-    /// 解一帧；还在等关键帧或解码器还没出帧时为 `Ok(None)`，解错时报错。
-    pub fn decode(&mut self, frame: &VideoFrame) -> io::Result<Option<Picture>> {
-        #[cfg(target_os = "macos")]
-        {
-            Ok(self.inner.decode(frame)?.map(|decoded| Picture {
-                width: decoded.width,
-                height: decoded.height,
-                image: decoded.image,
-            }))
-        }
-        #[cfg(windows)]
+    /// 解一帧，照要画在的 `area` 个物理像素的地方缩好；还在等关键帧或解码器还没出帧时为 `Ok(None)`，解错时报错。
+    pub fn decode(&mut self, frame: &VideoFrame, area: (f32, f32)) -> io::Result<Option<Picture>> {
+        #[cfg(any(target_os = "macos", windows))]
         {
             let Some(decoded) = self.inner.decode(frame)? else { return Ok(None) };
-            let buffer = image::RgbaImage::from_raw(decoded.width, decoded.height, decoded.bgra)
-                .ok_or_else(|| io::Error::other("a decoded frame of the wrong size"))?;
-            let image = std::sync::Arc::new(gpui::RenderImage::new([image::Frame::new(buffer)]));
-            Ok(Some(Picture { width: decoded.width, height: decoded.height, image }))
+            let (width, height) = (decoded.width, decoded.height);
+            let shrunk = shrunk_size((width, height), area);
+            #[cfg(target_os = "macos")]
+            let image = match shrunk {
+                Some(size) => self.shrinker.shrink(&decoded.image, size)?,
+                None => decoded.image,
+            };
+            #[cfg(windows)]
+            let image = {
+                let mut buffer = image::RgbaImage::from_raw(width, height, decoded.bgra)
+                    .ok_or_else(|| io::Error::other("a decoded frame of the wrong size"))?;
+                if let Some((width, height)) = shrunk {
+                    buffer = image::imageops::thumbnail(&buffer, width, height);
+                }
+                std::sync::Arc::new(gpui::RenderImage::new([image::Frame::new(buffer)]))
+            };
+            Ok(Some(Picture { width, height, shrunk, image }))
         }
         #[cfg(not(any(target_os = "macos", windows)))]
         {
-            let _ = frame;
+            let _ = (frame, area);
             Ok(None)
         }
     }

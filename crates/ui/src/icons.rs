@@ -105,8 +105,14 @@ crate::icons! {
     pub KEYBOARD_ICON = "keyboard",
     pub MIC_ICON = "mic",
     pub MONITOR_ICON = "monitor",
-    /// 试听提示音。
+    /// 试听提示音，手机模拟器的音量加。
     pub VOLUME_ICON = "volume",
+    /// 手机模拟器机身上的键：音量减、主屏幕、最近任务、旋转、电源。
+    pub VOLUME_DOWN_ICON = "volume-down",
+    pub HOME_ICON = "home",
+    pub APP_SWITCHER_ICON = "app-switcher",
+    pub ROTATE_ICON = "rotate",
+    pub POWER_ICON = "power",
     /// 代码编辑器的查找栏用的：区分大小写、整词、替换和上一个匹配。文件名是 gpui-component 定的。
     pub CASE_SENSITIVE_ICON = "case-sensitive",
     pub WHOLE_WORD_ICON = "whole-word",
@@ -166,11 +172,13 @@ pub mod agent_logos {
     }
 }
 
-/// SSH 主机上跑的系统的 logo，出处和许可写在图标目录的 `LICENSE` 里。
+/// SSH 主机和手机模拟器上跑的系统的 logo，出处和许可写在图标目录的 `LICENSE` 里。
 pub mod system_logos {
     crate::icons! {
         pub FILES, "icons/systems/", "../assets/icons/systems/";
+        pub ANDROID = "android",
         pub APPLE = "apple",
+        pub HARMONYOS = "harmonyos",
         pub LINUX = "linux",
         pub WINDOWS = "windows",
     }

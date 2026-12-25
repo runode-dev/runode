@@ -17,6 +17,8 @@ use std::{
 const HOST_NAME: &str = if cfg!(debug_assertions) { "host-dev" } else { "host" };
 /// 远程桌面的采集进程的 socket、锁和日志的名字，开发版和装好的版本分开。
 const SCREEN_NAME: &str = if cfg!(debug_assertions) { "screen-dev" } else { "screen" };
+/// 管手机模拟器的进程的 socket、锁和日志的名字，开发版和装好的版本分开。
+const SIMULATOR_NAME: &str = if cfg!(debug_assertions) { "simulator-dev" } else { "simulator" };
 
 /// runode 的数据目录在家目录下的名字。
 const DATA_DIR: &str = ".runode";
@@ -185,6 +187,28 @@ impl Dirs {
         Some(self.data_file(SCREEN_NAME)?.join("runode"))
     }
 
+    /// 管手机模拟器的进程（`runode --simulator`）的 Unix socket，在 `runtime_dir` 里。路径太长、放不进
+    /// `sun_path` 时为 `None`。
+    pub fn simulator_socket_file(&self) -> Option<PathBuf> {
+        let path = self.runtime_dir()?.join(format!("{SIMULATOR_NAME}.sock"));
+        fits_sun_path(&path).then_some(path)
+    }
+
+    /// 保证只有一个模拟器进程的锁文件，和 socket 放在一起。
+    pub fn simulator_lock_file(&self) -> Option<PathBuf> {
+        Some(self.runtime_dir()?.join(format!("{SIMULATOR_NAME}.lock")))
+    }
+
+    /// 模拟器进程的日志。
+    pub fn simulator_log_file(&self) -> Option<PathBuf> {
+        self.cache_file(&format!("{SIMULATOR_NAME}.log"))
+    }
+
+    /// 由 runode 开机的 Android 模拟器自己的日志放在这个目录里，一台一个文件。
+    pub fn emulator_logs_dir(&self) -> Option<PathBuf> {
+        self.cache_file("emulators")
+    }
+
     /// 放宿主进程的 socket 和锁的目录，即 `data` 下的 `run`；有 `machine` 时是 `run` 下以它为名的子目录。
     /// 别的用户不能进这个目录。
     pub fn runtime_dir(&self) -> Option<PathBuf> {
@@ -275,6 +299,11 @@ impl Dirs {
     /// 远端的远程桌面桥接（`runode --ssh-screen`）的日志：它的标准输出是协议，出了问题只能看这里。
     pub fn ssh_screen_log_file(&self) -> Option<PathBuf> {
         self.cache_file("ssh-screen.log")
+    }
+
+    /// 远端看手机模拟器的桥接（`runode --ssh-simulator`）的日志：它的标准输出是协议，出了问题只能看这里。
+    pub fn ssh_simulator_log_file(&self) -> Option<PathBuf> {
+        self.cache_file("ssh-simulator.log")
     }
 
     /// 指向最近一次经 SSH 连进来时转发的 ssh-agent 的链接，在 `runtime_dir` 里。宿主和它起的 shell 一直用这个
@@ -799,6 +828,7 @@ mod tests {
         assert_eq!(dirs.host_log_file(), Some(format!("/home/me/.runode/cache/{HOST_NAME}.log").into()));
         assert_eq!(dirs.screen_socket_file(), Some(format!("/home/me/.runode/run/{SCREEN_NAME}.sock").into()));
         assert_eq!(dirs.screen_exe_file(), Some(format!("/home/me/.runode/{SCREEN_NAME}/runode").into()));
+        assert_eq!(dirs.simulator_socket_file(), Some(format!("/home/me/.runode/run/{SIMULATOR_NAME}.sock").into()));
         assert_eq!(Dirs::default().host_socket_file(), None);
     }
 

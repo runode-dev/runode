@@ -56,6 +56,7 @@ menu:
   toggle_schedules: Schedules
   new_todo: New Task
   toggle_remote_desktop: Remote Desktop
+  toggle_simulators: Simulators
   toggle_full_screen: Toggle Full Screen
   window: Window
   minimize: Minimize
@@ -1735,13 +1736,44 @@ screen_viewer:
   resolution_default_detail: The remote computer's own setting
   resolution_hidpi: "HiDPI, %{pixels} pixels"
   mode_failed: "Cannot change the resolution: %{reason}"
+simulators:
+  title: Simulators
+  listing: Looking for simulators…
+  list_failed: Cannot list the simulators
+  no_ios: None yet. Add one in Xcode, where it manages devices.
+  no_android: None yet. Add one in Android Studio's Device Manager.
+  no_harmony: None yet. Add one in DevEco Studio's Device Manager.
+  booted: Running
+  booting: Starting…
+  shutdown: "Shut Down (%{key})"
+  shutdown_failed: "Cannot shut down %{name}"
+  none: No simulators to show
+  no_tools: Install Xcode for iOS simulators, the Android SDK for Android emulators, or DevEco Studio for HarmonyOS emulators, then try again.
+  paired: Simulators on a paired computer cannot be shown here yet. Connect to it over SSH instead.
+  unsupported: Runode cannot show a simulator's screen on this system yet. The runode simulator command still works.
+  ok: OK
+  opening: "Opening %{name}…"
+  reconnecting: "Lost the picture. Reconnecting (attempt %{attempt})…"
+  shut_down: This simulator is shut down.
+  boot: Start
+  stopped: "Cannot show the simulator: %{reason}"
+  closed: The connection to the simulator closed.
+  close: Close (the simulator keeps running)
+  keys: Device buttons
+  back: Back
+  home: Home
+  app_switcher: Recent Apps
+  rotate: Rotate
+  volume_down: Volume Down
+  volume_up: Volume Up
+  power: Power
 divider:
   sidebar: Resize Sidebar
   panel: Resize Side Panel
   split: Resize Split
   preview: Resize Preview
   preview_split: Resize Preview Split
-  snapped_screen: Resize Remote Desktop
+  snapped_screen: Resize Screen
 paired:
   lost: lost the connection
   revoked: The other computer revoked the pairing. Pair with it again.

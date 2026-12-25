@@ -960,7 +960,7 @@ pub(crate) mod tests {
     fn screen_closes_with_what_the_remote_said_over_a_fake_ssh() {
         use std::os::unix::fs::PermissionsExt as _;
 
-        use crate::host_client::remote_screen::{self, ScreenEvent};
+        use crate::host_client::remote_screen::{self, ScreenEvent, Target};
 
         assert!(std::env::var_os("RUNODE_SSH_BINARY").is_some(), "RUNODE_SSH_BINARY points at a built runode");
         let fake = FakeRemote::new("fake-ssh-screen");
@@ -976,7 +976,8 @@ pub(crate) mod tests {
         };
         let closed = || {
             let (tx, rx) = std::sync::mpsc::channel();
-            let _link = remote_screen::open(&HostId::Ssh(fake.host.name.clone()), move |event, _| {
+            let target = Target::Desktop(HostId::Ssh(fake.host.name.clone()));
+            let _link = remote_screen::open(&target, false, move |event, _| {
                 if let ScreenEvent::Closed { detail } = event {
                     let _ = tx.send(detail);
                 }

@@ -105,6 +105,8 @@ pub enum Entry {
     Project,
     /// 远程桌面的桥接（`runode --ssh-screen`）。
     Screen,
+    /// 看远端的手机模拟器的桥接（`runode --ssh-simulator`）。
+    Simulator,
     /// 把远端的宿主装成登录服务（`runode --ssh-service`）。
     Service,
     /// 语言服务器（`runode --ssh-lsp`，后面跟着服务器的程序名和参数）。程序名和参数原样拼进脚本，只能有字母、
@@ -117,6 +119,7 @@ impl Entry {
         match self {
             Self::Project => "--ssh-project".into(),
             Self::Screen => "--ssh-screen".into(),
+            Self::Simulator => "--ssh-simulator".into(),
             Self::Service => "--ssh-service".into(),
             Self::Lsp { program, args } => {
                 ["--ssh-lsp", program].iter().chain(args).copied().collect::<Vec<_>>().join(" ")

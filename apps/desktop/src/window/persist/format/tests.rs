@@ -1,3 +1,5 @@
+use runode_types::simulator::SimulatorPlatform;
+
 use super::*;
 
 fn leaf(cwd: &str) -> SavedNode {
@@ -80,13 +82,27 @@ fn state() -> State {
         git_graph_collapsed: true,
         git_graph_height: Some(260.),
         github_actions_heights: [Some(300.), None, None],
-        snapped_screens: vec![SavedSnappedScreen {
-            host: "vps".into(),
-            bottom: true,
-            pinned: false,
-            workspace: Some(0),
-            ratio: Some(0.3),
-        }],
+        snapped_screens: vec![
+            SavedSnappedScreen {
+                host: "vps".into(),
+                simulator: None,
+                bottom: true,
+                pinned: false,
+                workspace: Some(0),
+                ratio: Some(0.3),
+            },
+            SavedSnappedScreen {
+                host: String::new(),
+                simulator: Some(SavedSimulator {
+                    id: SimulatorId { platform: SimulatorPlatform::Android, id: "Pixel_9".into() },
+                    name: "Pixel 9".into(),
+                }),
+                bottom: false,
+                pinned: false,
+                workspace: None,
+                ratio: None,
+            },
+        ],
     }])
 }
 

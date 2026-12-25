@@ -88,6 +88,8 @@ pub enum StopCause {
     Declined,
     /// 建不出能编观看端解得了的格式的编码器，重连也看不了。
     NoEncoder,
+    /// 看的是模拟器，它关着机。
+    ShutDown,
 }
 
 impl StopCause {

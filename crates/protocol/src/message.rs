@@ -42,6 +42,7 @@ use runode_types::{
     session::SessionMeta,
     settings::TermSettings,
     shell::{IntegrationMode, ShellNames},
+    simulator::{Simulator, SimulatorAction, SimulatorElement, SimulatorId, SimulatorPlatform},
 };
 use serde::{Deserialize, Serialize};
 
@@ -290,6 +291,21 @@ pub enum ClientMsg {
     ListTasks { req: u32, dir: PathBuf },
     /// 列宿主这台机器上新建终端时可以挑的 shell，回 `HostMsg::Shells`。宿主自己办，不转给界面。
     ListShells { req: u32 },
+    /// 列宿主这台机器上的手机模拟器，回 `HostMsg::Simulators`。`platforms_only` 时只查装了哪些平台的工具，不列
+    /// 模拟器：列 Android 的会拉起 adb 的后台服务。宿主自己办，不转给界面。
+    ListSimulators {
+        req: u32,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        platforms_only: bool,
+    },
+    /// 对宿主这台机器上的一台模拟器做一件事，办完回 `Done`；开机要等它能操作，可能要几分钟。宿主自己办，
+    /// 不转给界面。
+    Simulator { req: u32, simulator: SimulatorId, action: SimulatorAction },
+    /// 读宿主这台机器上一台开着的模拟器屏幕上的界面元素，回 `HostMsg::SimulatorElements`。宿主自己办，不转给界面。
+    ListSimulatorElements { req: u32, simulator: SimulatorId },
+    /// 在 app 里打开宿主这台机器上的一台模拟器的画面，没开着的先开机，标题写 `name`。宿主转给 app 的界面，回
+    /// `Done`；没有界面连着时回 `Error`。
+    ShowSimulator { req: u32, simulator: SimulatorId, name: String },
     /// 在宿主这台机器上按 PATH 找 `programs` 这几个命令，回 `HostMsg::Commands`；`path` 是 shell 报告的
     /// PATH，为空时用登录 shell 配好的，问不到时用新起的 shell 会拿到的。`programs` 多于 `MAX_FIND_COMMANDS`
     /// 个时回 `Error`。宿主自己办，不转给界面。
@@ -712,14 +728,26 @@ pub enum HostMsg {
         req: u32,
         shells: Vec<ShellProfile>,
     },
+    /// 回 `ClientMsg::ListSimulators`。`platforms` 是这台机器上装了工具、能用模拟器的平台，一台都没建过的也算；
+    /// `simulators` 按平台、名字排好。
+    Simulators {
+        req: u32,
+        platforms: Vec<SimulatorPlatform>,
+        simulators: Vec<Simulator>,
+    },
+    /// 回 `ClientMsg::ListSimulatorElements`：最前面的 app 或系统弹窗的元素树，先父后子。
+    SimulatorElements {
+        req: u32,
+        elements: Vec<SimulatorElement>,
+    },
     /// 回 `ClientMsg::FindCommands`：和请求里的 `programs` 一一对应，找到的是命令的文件名（Windows 上带着
     /// 扩展名，比如 `claude.cmd`），找不到的为 `None`。
     Commands {
         req: u32,
         found: Vec<Option<String>>,
     },
-    /// 宿主转给界面去办的请求（`Open`、`OpenWorkspace`、`RenameWorkspace`、`Reveal`、`OpenPaths`、`Layout`；
-    /// 没有界面连着时除 `Reveal`、`OpenPaths` 外宿主自己办），只发给登记为界面的连接（`Hello` 里 `client` 是 `Desktop` 的）。
+    /// 宿主转给界面去办的请求（`Open`、`OpenWorkspace`、`RenameWorkspace`、`Reveal`、`OpenPaths`、`ShowSimulator`、`Layout`；
+    /// 没有界面连着时除 `Reveal`、`OpenPaths`、`ShowSimulator` 外宿主自己办），只发给登记为界面的连接（`Hello` 里 `client` 是 `Desktop` 的）。
     /// 有几个时，发请求的一方在 `Hello` 里报了所在的会话的，发给连着那个会话的界面里最近和它交互过的，
     /// 挑不出来时发给最近连上的那个。`request` 原样带着发请求一方的 `req`；界面办完了用
     /// `ClientMsg::UiReply` 带着同一个 `ui` 回话。

@@ -20,7 +20,7 @@ use crate::{
         InstallSkill, MovePaneToNewTab, MovePaneToWindow, NewSplitDown, NewSplitRight, NewTab, NewTodo, NewWorkspace,
         NextAgent, NextTab, NextWorkspace, PreviousTab, PreviousWorkspace, RenameWorkspace, ToggleFiles, ToggleGit,
         ToggleGitHubActions, ToggleKanban, TogglePaneFloat, TogglePaneFold, TogglePaneZoom, ToggleRemoteDesktop,
-        ToggleSchedules, ToggleSidebar, ToggleStatusBar, ToggleTasks,
+        ToggleSchedules, ToggleSidebar, ToggleSimulators, ToggleStatusBar, ToggleTasks,
     },
 };
 
@@ -158,6 +158,7 @@ pub fn set_menus(cx: &mut App) {
             MenuItem::action(tr("menu.toggle_schedules"), ToggleSchedules),
             MenuItem::action(tr("menu.new_todo"), NewTodo),
             MenuItem::action(tr("menu.toggle_remote_desktop"), ToggleRemoteDesktop),
+            MenuItem::action(tr("menu.toggle_simulators"), ToggleSimulators),
             MenuItem::action(tr("menu.toggle_full_screen"), ToggleFullScreen),
         ]),
         Menu::new(tr("menu.window")).items([

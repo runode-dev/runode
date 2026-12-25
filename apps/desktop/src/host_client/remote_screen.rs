@@ -1,6 +1,8 @@
 //! 看一台远端主机的远程桌面，说 `runode_protocol::screen`，和手机经远程访问说的一样。主机连上以后才起。SSH
 //! 主机经主连接起那边的 `runode --ssh-screen`，在 ssh 的 stdin、stdout 上说：远端已经装好这个构建；没有主连接
 //! （Windows）时这条 ssh 自己认证，要问用户时经 askpass 问。配对的电脑另拨一条过了门禁的连接，在上面说。
+//! 看手机模拟器（`Target::Simulator`）说的是同样的话：本机的直接连模拟器进程，SSH 主机上的经 ssh 起
+//! `runode --ssh-simulator`。
 //!
 //! 连上就提出画面改走 UDP（`Datagram`）：远端答应以后开 `runode_remote::datagram::Receiver` 收，UDP 上来了画面
 //! 以后连接上还在路上的旧画面都丢掉，直到远端说 UDP 断了（`DatagramLost`）。两边交来的都排进一个线程按到的
@@ -25,7 +27,7 @@ use runode_protocol::{
     write_frame,
 };
 use runode_remote::datagram;
-use runode_types::screen::VideoFrame;
+use runode_types::{screen::VideoFrame, simulator::SimulatorId};
 
 use super::{
     UnixStream,
@@ -33,6 +35,38 @@ use super::{
     paired,
     ssh::{self, deploy},
 };
+
+/// 看哪块屏幕。
+#[derive(Clone, Debug)]
+pub enum Target {
+    /// 主机自己的桌面。
+    Desktop(HostId),
+    /// 主机上的一台手机模拟器，`name` 是给人看的名字。
+    Simulator { host: HostId, id: SimulatorId, name: String },
+}
+
+impl Target {
+    pub fn host(&self) -> &HostId {
+        match self {
+            Self::Desktop(host) | Self::Simulator { host, .. } => host,
+        }
+    }
+
+    pub fn is_simulator(&self) -> bool {
+        matches!(self, Self::Simulator { .. })
+    }
+}
+
+/// 同一台主机上的同一块屏幕就相等，模拟器改了名字也是同一台。
+impl PartialEq for Target {
+    fn eq(&self, other: &Self) -> bool {
+        let id = |target: &Self| match target {
+            Self::Desktop(_) => None,
+            Self::Simulator { id, .. } => Some(id.clone()),
+        };
+        self.host() == other.host() && id(self) == id(other)
+    }
+}
 
 /// 远端交来的东西，在读线程上交出。
 pub enum ScreenEvent {
@@ -249,10 +283,10 @@ enum Arrival {
 
 /// 远程桌面的消息走在什么上面，断开时怎么关。
 enum Transport {
-    /// SSH 主机：起着 `runode --ssh-screen` 的 ssh。
+    /// SSH 主机：起着 `runode --ssh-screen` 或 `runode --ssh-simulator` 的 ssh。
     Ssh(Child),
-    /// 配对的电脑：拨过去的那条连接和它在 `PairedHost` 里的登记。
-    Socket(UnixStream, paired::Held),
+    /// 配对的电脑：拨过去的那条连接和它在 `PairedHost` 里的登记；本机的模拟器：到模拟器进程的连接。
+    Socket(UnixStream, Option<paired::Held>),
 }
 
 impl Drop for ScreenLink {
@@ -272,14 +306,25 @@ impl Drop for ScreenLink {
     }
 }
 
-/// 连上 `host` 的远程桌面，先发 `ScreenHello`；远端交来的消息和画面经 `on_event` 在同一个后台线程上按到的先后
-/// 交出，最后一个是 `ScreenEvent::Closed`，同时交给它往远端发消息的一头（解不了的画面当场要关键帧）。会阻塞着起
-/// ssh 或拨号，在后台线程上调。报的错每次写成文字时才按界面语言翻。
+/// 连上 `target`，先发 `ScreenHello` 或 `SimulatorHello`（`boot` 时关着的模拟器先开机）；远端交来的消息和画面经
+/// `on_event` 在同一个后台线程上按到的先后交出，最后一个是 `ScreenEvent::Closed`，同时交给它往远端发消息的一头
+/// （解不了的画面当场要关键帧）。会阻塞着起 ssh 或拨号，在后台线程上调。报的错每次写成文字时才按界面语言翻。
 pub fn open(
-    host: &HostId,
+    target: &Target,
+    boot: bool,
     on_event: impl FnMut(ScreenEvent, &ScreenSender) + Send + 'static,
 ) -> Result<ScreenLink, Box<dyn std::error::Error + Send + Sync>> {
+    let host = target.host();
     let name = host.key().unwrap_or_default();
+    let (hello, entry) = match target {
+        Target::Desktop(_) => {
+            (ScreenClientMsg::ScreenHello { version: SCREEN_VERSION }, runode_ssh::bootstrap::Entry::Screen)
+        }
+        Target::Simulator { id, .. } => (
+            ScreenClientMsg::SimulatorHello { version: SCREEN_VERSION, simulator: id.clone(), boot },
+            runode_ssh::bootstrap::Entry::Simulator,
+        ),
+    };
     let mut stderr = None;
     let (input, output, transport): (Box<dyn Write + Send>, Box<dyn Read + Send>, Transport) = match host {
         HostId::Ssh(name) => {
@@ -287,7 +332,7 @@ pub fn open(
             if !matches!(host.conn.status(), Status::Connected(_)) {
                 return Err(format!("not connected to {}", host.name).into());
             }
-            let script = host.family().run_command(&deploy::install_dir(), runode_ssh::bootstrap::Entry::Screen);
+            let script = host.family().run_command(&deploy::install_dir(), entry);
             // 要问用户的经 askpass 问，提示和回答都不经 stderr。
             let mut command = host.exec(&ssh::ssh(), &script, true, false);
             let pipes = runode_ssh::process::Pipes { stdin: true, stdout: true, stderr: true };
@@ -307,20 +352,26 @@ pub fn open(
             }
             (Box::new(input), Box::new(output), Transport::Ssh(child))
         }
-        HostId::Paired(id) => {
+        HostId::Local if target.is_simulator() => {
+            let stream = crate::simulator_process::connect()?;
+            (Box::new(stream.try_clone()?), Box::new(stream.try_clone()?), Transport::Socket(stream, None))
+        }
+        HostId::Paired(id) if !target.is_simulator() => {
             let host = paired::find(id).ok_or_else(|| format!("no such host: {name}"))?;
             let (stream, held) = host.dial()?;
             let clone = || stream.try_clone().map_err(|err| format!("cannot use the connection to {name}: {err}"));
-            (Box::new(clone()?), Box::new(clone()?), Transport::Socket(stream, held))
+            (Box::new(clone()?), Box::new(clone()?), Transport::Socket(stream, Some(held)))
         }
         HostId::Local => return Err("the remote desktop is for other computers".into()),
+        HostId::Paired(_) => return Err("simulators show only on this computer and over SSH".into()),
     };
 
     let (tx, rx) = mpsc::channel::<ScreenClientMsg>();
-    let _ = tx.send(ScreenClientMsg::ScreenHello { version: SCREEN_VERSION });
+    let _ = tx.send(hello);
     // 收 UDP 的套接字先开好，远端在 `Ready` 里说认得时把端口和密钥交给它；开不了就只走 ssh。
-    let receiver = match datagram::Receiver::bind() {
-        Ok(receiver) => Some(receiver),
+    // 模拟器进程不走 UDP。
+    let receiver = match (!target.is_simulator()).then(datagram::Receiver::bind).transpose() {
+        Ok(receiver) => receiver,
         Err(err) => {
             tracing::info!("the remote desktop of {name} stays on the stream: {err}");
             None

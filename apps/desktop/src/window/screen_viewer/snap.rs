@@ -11,16 +11,19 @@ use gpui::{
 };
 
 use super::{OpenScreenViewer, Placement, cached_page, set_input};
-use crate::host_client::hosts::HostId;
+use crate::host_client::{hosts::HostId, remote_screen::Target};
 use crate::screen_viewer::{SUPPORTED, ScreenViewer};
 use crate::ui::{card::Card, theme::ActiveTheme as _};
 use crate::window::{
     CARD_GAP, DIVIDER_GRAB_WIDTH, Divider, RATIO_STEP, TITLEBAR_HEIGHT, WindowView, WorkspaceId, cached_slot, cards,
-    column_slot, persist::format::SavedSnappedScreen, slot::Slot,
+    column_slot,
+    persist::format::{SavedSimulator, SavedSnappedScreen},
+    slot::Slot,
 };
 
-/// 吸附着的一台默认占这一栏的比例；拖分隔线时每台不小于 `SNAP_RATIO_MIN`。
+/// 吸附着的一台默认占这一栏的比例，手机模拟器的屏幕高，多占些；拖分隔线时每台不小于 `SNAP_RATIO_MIN`。
 const SNAP_RATIO: f32 = 0.45;
+const SIMULATOR_SNAP_RATIO: f32 = 0.7;
 const SNAP_RATIO_MIN: f32 = 0.15;
 /// 吸附着的几台加起来最多占这一栏的这么多，剩下的留给面板。
 const SNAP_RATIO_MAX: f32 = 0.85;
@@ -158,7 +161,7 @@ impl WindowView {
     ) {
         let workspace = self.workspace().id;
         let pinned = was.is_some_and(|snap| snap.pinned);
-        let ratio = was.map_or(SNAP_RATIO, |snap| snap.ratio);
+        let ratio = was.map_or_else(|| self.default_snap_ratio(id, cx), |snap| snap.ratio);
         let viewers = &mut self.screen_viewers;
         viewers.column.retain(|other| *other != id && viewers.open.iter().any(|open| open.view.entity_id() == *other));
         let side_of = |other: &EntityId| {
@@ -193,14 +196,41 @@ impl WindowView {
         cx.notify();
     }
 
-    /// 当前 workspace 里显示的几台加起来超过 `SNAP_RATIO_MAX` 时按比例缩到 `SNAP_RATIO_FILL`。
-    fn fit_snaps(&mut self, cx: &App) {
-        let here: Vec<EntityId> = self
-            .snaps()
+    /// 远程桌面 `id` 吸附到右侧面板的上方，面板收着时打开。
+    pub(super) fn snap_in_panel(&mut self, id: EntityId, window: &mut Window, cx: &mut Context<Self>) {
+        self.snap_screen(id, SnapTarget { side: SnapSide::Top, anchor: Anchor::Panel }, None, window, cx);
+        if self.workspace().panel.is_none() {
+            self.set_panel(Some(self.workspace().last_panel), window, cx);
+        }
+    }
+
+    /// `id` 默认占这一栏的比例。手机模拟器和别的几台吸附在一起时照它们的平均高度，几台一样高。
+    fn default_snap_ratio(&self, id: EntityId, cx: &App) -> f32 {
+        let simulator = self
+            .screen_viewers
+            .position(id)
+            .is_some_and(|ix| self.screen_viewers.open[ix].view.read(cx).target().is_simulator());
+        let mut others = self.snaps_here(cx);
+        others.retain(|other| *other != id);
+        match (simulator, others.len()) {
+            (false, _) => SNAP_RATIO,
+            (true, 0) => SIMULATOR_SNAP_RATIO,
+            (true, count) => self.ratios(&others).sum::<f32>() / count as f32,
+        }
+    }
+
+    /// 当前 workspace 里显示的几台。
+    fn snaps_here(&self, cx: &App) -> Vec<EntityId> {
+        self.snaps()
             .into_iter()
             .filter(|(open, snap)| self.snap_belongs_here(open, *snap, cx))
             .map(|(open, _)| open.view.entity_id())
-            .collect();
+            .collect()
+    }
+
+    /// 当前 workspace 里显示的几台加起来超过 `SNAP_RATIO_MAX` 时按比例缩到 `SNAP_RATIO_FILL`。
+    fn fit_snaps(&mut self, cx: &App) {
+        let here = self.snaps_here(cx);
         let total: f32 = self.ratios(&here).sum();
         if total <= SNAP_RATIO_MAX {
             return;
@@ -482,6 +512,10 @@ impl WindowView {
             .into_iter()
             .map(|(open, snap)| SavedSnappedScreen {
                 host: open.view.read(cx).host().key().unwrap_or_default(),
+                simulator: match open.view.read(cx).target() {
+                    Target::Desktop(_) => None,
+                    Target::Simulator { id, name, .. } => Some(SavedSimulator { id: id.clone(), name: name.clone() }),
+                },
                 bottom: snap.side == SnapSide::Bottom,
                 pinned: snap.pinned,
                 workspace: self.workspaces.iter().position(|workspace| workspace.id == snap.workspace),
@@ -503,15 +537,19 @@ impl WindowView {
             return;
         }
         for saved in saved {
-            let host = HostId::from_key(&saved.host);
-            if self.screen_viewers.views().any(|view| *view.read(cx).host() == host) {
+            let host = HostId::from_saved((!saved.host.is_empty()).then_some(&saved.host));
+            let target = match saved.simulator {
+                Some(SavedSimulator { id, name }) => Target::Simulator { host, id, name },
+                None => Target::Desktop(host),
+            };
+            if self.screen_viewers.views().any(|view| *view.read(cx).target() == target) {
                 continue;
             }
             let workspace = saved.workspace.and_then(|ix| ids.get(ix).copied()).unwrap_or(self.workspace().id);
             let side = if saved.bottom { SnapSide::Bottom } else { SnapSide::Top };
             let ratio = saved.ratio.unwrap_or(SNAP_RATIO).clamp(SNAP_RATIO_MIN, SNAP_RATIO_MAX);
             // 先不连，显示出来才连：属于别的 workspace 的不一启动就连上。
-            let view = cx.new(|cx| ScreenViewer::new_suspended(host, cx));
+            let view = cx.new(|cx| ScreenViewer::new_suspended(target, cx));
             let mut open = self.new_screen(view, window, cx);
             open.placement = Placement::Snapped(Snap { side, workspace, pinned: saved.pinned, ratio });
             set_input(&open.view, open.input(), cx);
@@ -528,7 +566,8 @@ fn snap_handle(id: EntityId, cx: &mut Context<WindowView>) -> gpui::Stateful<gpu
     let label = rust_i18n::t!("divider.snapped_screen").into_owned();
     let pressed = move |this: &mut WindowView, double: bool, cx: &mut Context<WindowView>| {
         if double {
-            this.set_snap_ratio(id, |_| SNAP_RATIO, cx);
+            let ratio = this.default_snap_ratio(id, cx);
+            this.set_snap_ratio(id, |_| ratio, cx);
         } else {
             this.dragging_divider = Some(Divider::SnappedScreen(id));
         }

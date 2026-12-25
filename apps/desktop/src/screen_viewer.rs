@@ -7,6 +7,9 @@
 //! 把画面缩到这么大，它屏幕自己的分辨率不变；要远端换分辨率另用分辨率菜单（`SetMode`），连接断开时远端换回原来
 //! 的，自己重连上以后这里再换一次。页面拿着焦点时本机按的键（快捷键也算）都交给远端，换到别处
 //! （点侧栏、工具条）才回到本机。
+//!
+//! 也用来看主机上的一台手机模拟器（`Target::Simulator`），本机的也看得了：没有锁屏和分辨率，本机的固定是原画，
+//! 画面下面多一条机身上的键（`simulator_keys`），app 的快捷键留在本机（`stays_local`）。
 
 mod input;
 mod quality;
@@ -23,23 +26,29 @@ use std::{
 
 use futures::{StreamExt as _, channel::mpsc::unbounded};
 use gpui::{
-    Action, AnyElement, App, Bounds, Context, Entity, EventEmitter, FocusHandle, Focusable, MouseButton,
+    Action, AnyElement, App, Bounds, Context, Entity, EventEmitter, FocusHandle, Focusable, Keystroke, MouseButton,
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Render, ScrollEvent, Subscription, Task, WeakEntity,
     Window, canvas, div, prelude::*, px,
 };
 use gpui::{Role, SharedString, WindowControlArea};
 use runode_protocol::screen::{ScreenClientMsg, ScreenDisplay, ScreenHostMsg, ScreenInput, ScreenMode, StopCause};
-use runode_types::{input::MouseButton as RemoteButton, screen::Codec};
+use runode_types::{
+    input::MouseButton as RemoteButton,
+    screen::Codec,
+    simulator::{SimulatorButton, SimulatorPlatform},
+};
 
 use crate::{
     host_client::{
         hosts::{self, HostId, Status},
-        remote_screen::{self as screen, ScreenEvent, ScreenLink, ScreenSender},
+        remote_screen::{self as screen, ScreenEvent, ScreenLink, ScreenSender, Target},
     },
     remote_hosts::status_text,
     terminal_view::mouse_button,
     ui::icons::{
-        CLOSE_ICON, MAXIMIZE_ICON, MINIMIZE_ICON, MONITOR_ICON, PIN_ICON, POP_IN_ICON, POP_OUT_ICON, REFRESH_ICON,
+        APP_SWITCHER_ICON, CHEVRON_LEFT_ICON, CLOSE_ICON, HOME_ICON, MAXIMIZE_ICON, MINIMIZE_ICON, MONITOR_ICON,
+        PIN_ICON, PLAY_ICON, POP_IN_ICON, POP_OUT_ICON, POWER_ICON, REFRESH_ICON, ROTATE_ICON, VOLUME_DOWN_ICON,
+        VOLUME_ICON, system_logos,
     },
     ui::{
         a11y::{Press as _, StaticText},
@@ -204,6 +213,8 @@ enum Phase {
     Reconnecting(u32),
     /// 远端停了或者开不起来，带原因；不自己重连，等用户点「重新连接」。
     Stopped(Reason),
+    /// 看的模拟器关着机，等用户点「启动」。
+    ShutDown,
     /// 窗口把这一页藏起来了，连接断开着（`suspend`），再显示时由窗口叫它重连（`resume`）。
     Suspended,
 }
@@ -230,7 +241,7 @@ struct Remote {
 }
 
 pub struct ScreenViewer {
-    host: HostId,
+    target: Target,
     focus: FocusHandle,
     phase: Phase,
     link: Option<ScreenLink>,
@@ -296,6 +307,8 @@ pub struct ScreenViewer {
     password: Entity<InputState>,
     /// 上一帧画面区域的位置，由画的时候记下。
     bounds: Rc<Cell<Option<Placement>>>,
+    /// 画面区域有多少物理像素，读线程照它缩画面；还没画过时是零。
+    area: Arc<Mutex<(f32, f32)>>,
     /// 按下着、还没松开的键，松开在页面外面时也照样告诉远端。
     pressed: Vec<RemoteButton>,
     scroll: Point<f32>,
@@ -319,20 +332,20 @@ impl Focusable for ScreenViewer {
 
 impl ScreenViewer {
     /// 不跟哪个窗口绑着：放在哪个窗口里，焦点在这一页上时那个窗口里按的键就交给远端。
-    pub fn new(host: HostId, cx: &mut Context<Self>) -> Self {
-        let mut viewer = Self::create(host, cx);
-        viewer.connect(cx);
+    pub fn new(target: Target, cx: &mut Context<Self>) -> Self {
+        let mut viewer = Self::create(target, cx);
+        viewer.connect(true, cx);
         viewer
     }
 
     /// 先不连的一页，等窗口显示它时 `resume`。
-    pub fn new_suspended(host: HostId, cx: &mut Context<Self>) -> Self {
-        let mut viewer = Self::create(host, cx);
+    pub fn new_suspended(target: Target, cx: &mut Context<Self>) -> Self {
+        let mut viewer = Self::create(target, cx);
         viewer.phase = Phase::Suspended;
         viewer
     }
 
-    fn create(host: HostId, cx: &mut Context<Self>) -> Self {
+    fn create(target: Target, cx: &mut Context<Self>) -> Self {
         let focus = cx.focus_handle();
         let intercept = {
             let (focus, view) = (focus.clone(), cx.entity().downgrade());
@@ -341,7 +354,8 @@ impl ScreenViewer {
                     return;
                 }
                 let Some(view) = view.upgrade() else { return };
-                if !view.read(cx).controllable() {
+                let viewer = view.read(cx);
+                if !viewer.controllable() || viewer.target.is_simulator() && stays_local(&event.keystroke) {
                     return;
                 }
                 if let Some(input) = input::key(&event.keystroke) {
@@ -361,8 +375,10 @@ impl ScreenViewer {
                 this.unlock(cx);
             }
         });
+        // 画面不经网络，没有带宽要省。
+        let direct = target.host().is_local();
         let mut viewer = Self {
-            host,
+            target,
             focus,
             phase: Phase::Connecting,
             link: None,
@@ -370,7 +386,7 @@ impl ScreenViewer {
             display: None,
             requested: None,
             bitrate: None,
-            quality: Quality::default(),
+            quality: if direct { Quality::Fixed(Level::Original) } else { Quality::default() },
             network: Arc::new(Mutex::new(Network::new(Instant::now()))),
             adapter: Adapter::default(),
             adapting: None,
@@ -403,6 +419,7 @@ impl ScreenViewer {
             signed_out: None,
             password,
             bounds: Rc::default(),
+            area: Arc::default(),
             pressed: Vec::new(),
             scroll: Point::default(),
             resize: None,
@@ -413,7 +430,9 @@ impl ScreenViewer {
             _password: password_events,
         };
         viewer.adapt_later(cx);
-        viewer.load_remember(cx);
+        if !viewer.target.is_simulator() {
+            viewer.load_remember(cx);
+        }
         viewer
     }
 
@@ -470,7 +489,7 @@ impl ScreenViewer {
                 if !this.locked || this.link.is_none() || this.typed_unlock || this.remember_off {
                     return;
                 }
-                tracing::info!("unlocking the remote desktop of {:?} with the saved password", this.host);
+                tracing::info!("unlocking the remote desktop of {:?} with the saved password", this.host());
                 this.send(ScreenClientMsg::Unlock { password });
                 this.auto_unlock = Some(cx.spawn(async move |this, cx| {
                     cx.background_executor().timer(AUTO_UNLOCK_WAIT).await;
@@ -492,13 +511,37 @@ impl ScreenViewer {
         .detach();
     }
 
+    pub fn target(&self) -> &Target {
+        &self.target
+    }
+
+    /// 屏幕所在的主机。
     pub fn host(&self) -> &HostId {
-        &self.host
+        self.target.host()
+    }
+
+    /// 给人看的标题：哪台主机的远程桌面，或者哪台模拟器、是哪个系统的。
+    pub fn title(&self, cx: &App) -> String {
+        let name = self.name(cx);
+        match &self.target {
+            Target::Desktop(_) => name,
+            Target::Simulator { id, .. } => format!("{name} · {}", id.platform.system_name()),
+        }
+    }
+
+    /// 标题里除了模拟器的系统的部分；模拟器在远端主机上时带上主机的名字。
+    fn name(&self, cx: &App) -> String {
+        let host = || crate::remote_hosts::display_name(self.host(), cx);
+        match &self.target {
+            Target::Desktop(_) => rust_i18n::t!("screen_viewer.title", host = host()).into_owned(),
+            Target::Simulator { name, .. } if self.host().is_local() => name.clone(),
+            Target::Simulator { name, .. } => format!("{name} · {}", host()),
+        }
     }
 
     /// 记着的密码按哪台主机认（`HostId::key`）。
     fn password_key(&self) -> String {
-        self.host.key().unwrap_or_default()
+        self.host().key().unwrap_or_default()
     }
 
     /// 焦点在这一页上：画面或解锁的密码框。
@@ -551,8 +594,8 @@ impl ScreenViewer {
         self.send(ScreenClientMsg::Input { input });
     }
 
-    /// （重新）连上远端，丢掉旧的连接和画面。
-    fn connect(&mut self, cx: &mut Context<Self>) {
+    /// （重新）连上远端，丢掉旧的连接和画面。看的模拟器关着机时，`boot` 为真才把它开起来。
+    fn connect(&mut self, boot: bool, cx: &mut Context<Self>) {
         self.link = None;
         self.remote = None;
         self.requested = None;
@@ -578,14 +621,16 @@ impl ScreenViewer {
         let (tx, mut rx) = unbounded::<UiEvent>();
         let latest = Arc::new(Mutex::new(None::<Picture>));
         let reader_latest = latest.clone();
-        let id = self.host.clone();
-        let network = self.network.clone();
+        let target = self.target.clone();
+        let (network, area) = (self.network.clone(), self.area.clone());
         let executor = cx.background_executor().clone();
         self.connection = Some(cx.spawn(async move |this, cx| {
             let opened = async {
-                wait_for_host(&id, &executor).await?;
-                let on_event = reader(tx, reader_latest, network);
-                let link = executor.spawn(async move { screen::open(&id, on_event) }).await;
+                if !target.host().is_local() {
+                    wait_for_host(target.host(), &executor).await?;
+                }
+                let on_event = reader(tx, reader_latest, network, area);
+                let link = executor.spawn(async move { screen::open(&target, boot, on_event) }).await;
                 link.map_err(|err| -> Reason { Box::new(move || err.to_string()) })
             };
             match opened.await {
@@ -602,7 +647,7 @@ impl ScreenViewer {
                 Err(err) => {
                     this.update(cx, |this, cx| {
                         if this.retries > 0 {
-                            tracing::info!("cannot reopen the remote desktop of {:?}: {}", this.host, err());
+                            tracing::info!("cannot reopen the screen of {:?}: {}", this.target, err());
                             this.reconnect_later(cx);
                         } else {
                             this.phase = Phase::Stopped(err);
@@ -627,7 +672,7 @@ impl ScreenViewer {
         match event {
             UiEvent::Picture => {
                 let Some(picture) = latest.lock().unwrap_or_else(PoisonError::into_inner).take() else { return };
-                if matches!(self.phase, Phase::Stopped(_)) {
+                if self.stopped() {
                     return;
                 }
                 self.phase = Phase::Live;
@@ -658,7 +703,7 @@ impl ScreenViewer {
                 }
             }
             UiEvent::Message(ScreenHostMsg::ModeFailed { reason }) => {
-                tracing::info!("the remote desktop of {:?} cannot change its resolution: {reason}", self.host);
+                tracing::info!("the remote desktop of {:?} cannot change its resolution: {reason}", self.host());
                 mode_failed(&mut self.modes, &mut self.mode_requests);
                 self.mode_error = Some(reason);
                 self.mode_error_timer = Some(cx.spawn(async move |this, cx| {
@@ -675,10 +720,16 @@ impl ScreenViewer {
             }
             UiEvent::Message(ScreenHostMsg::Started { display, .. }) => self.display = Some(display),
             UiEvent::Message(ScreenHostMsg::Stopped { reason, signed_out, no_encoder, cause }) => {
-                tracing::info!("the remote desktop of {:?} stopped: {reason}", self.host);
+                tracing::info!("the screen of {:?} stopped: {reason}", self.target);
                 let screen_capture = self.remote.as_ref().is_none_or(|remote| remote.screen_capture);
                 match stop_cause(cause, signed_out, no_encoder, screen_capture) {
                     Some(cause) if cause.waits_for_sign_in() => self.signed_out = Some(cause),
+                    Some(StopCause::ShutDown) => self.phase = Phase::ShutDown,
+                    None if self.target.is_simulator() => {
+                        self.phase = Phase::Stopped(Box::new(move || {
+                            rust_i18n::t!("simulators.stopped", reason = reason).into_owned()
+                        }));
+                    }
                     cause => self.phase = Phase::Stopped(Box::new(move || stop_text(cause, &reason))),
                 }
                 self.drop_picture();
@@ -747,11 +798,12 @@ impl ScreenViewer {
             UiEvent::Closed(detail) => {
                 self.link = None;
                 self.drop_picture();
+                let simulator = self.target.is_simulator();
                 match self.phase {
-                    Phase::Stopped(_) => {}
+                    Phase::Stopped(_) | Phase::ShutDown => {}
                     Phase::Live => self.reconnect_later(cx),
                     _ if self.retries > 0 || self.signed_out.is_some() => self.reconnect_later(cx),
-                    _ => self.phase = Phase::Stopped(Box::new(move || closed_text(detail.as_deref()))),
+                    _ => self.phase = Phase::Stopped(Box::new(move || closed_text(detail.as_deref(), simulator))),
                 }
             }
         }
@@ -764,19 +816,19 @@ impl ScreenViewer {
         let attempt = self.retries;
         self.phase = Phase::Reconnecting(attempt);
         let delay = RECONNECT_DELAYS.get(attempt as usize - 1).copied().unwrap_or(RECONNECT_LAST);
-        tracing::info!("reconnecting to the remote desktop of {:?} in {delay:?} (attempt {attempt})", self.host);
+        tracing::info!("reconnecting to the screen of {:?} in {delay:?} (attempt {attempt})", self.target);
         self.retry = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(delay).await;
-            this.update(cx, |this, cx| this.connect(cx)).ok();
+            this.update(cx, |this, cx| this.connect(false, cx)).ok();
         }));
     }
 
     /// 窗口把这一页藏起来了：断开连接，远端不再采集、编码；停着等用户点「重新连接」的不动。
     pub fn suspend(&mut self, cx: &mut Context<Self>) {
-        if matches!(self.phase, Phase::Stopped(_) | Phase::Suspended) {
+        if self.stopped() || self.suspended() {
             return;
         }
-        tracing::info!("suspending the hidden remote desktop of {:?}", self.host);
+        tracing::info!("suspending the hidden screen of {:?}", self.target);
         self.connection = None;
         self.retry = None;
         self.retries = 0;
@@ -793,15 +845,27 @@ impl ScreenViewer {
     /// 窗口又显示这一页了：断开着的话重连。
     pub fn resume(&mut self, cx: &mut Context<Self>) {
         if self.suspended() {
-            self.connect(cx);
+            self.connect(false, cx);
         }
     }
 
-    /// 用户点了「重新连接」：不等计时，从头连。
+    /// 停下了，等用户来办。
+    fn stopped(&self) -> bool {
+        matches!(self.phase, Phase::Stopped(_) | Phase::ShutDown)
+    }
+
+    /// 用户又从菜单或命令行打开这台模拟器：画面停着或断开着的从头连，关着机的先开机。
+    pub fn reopen_simulator(&mut self, cx: &mut Context<Self>) {
+        if self.target.is_simulator() && (self.stopped() || self.suspended()) {
+            self.reconnect_now(cx);
+        }
+    }
+
+    /// 用户点了「重新连接」或「启动」：不等计时，从头连。
     fn reconnect_now(&mut self, cx: &mut Context<Self>) {
         self.retry = None;
         self.retries = 0;
-        self.connect(cx);
+        self.connect(true, cx);
     }
 
     /// 这一页要离开 `window`（搬到别的窗口、关掉）：Windows 上画过的帧占着那个窗口的图片缓存，到别的窗口里画时
@@ -835,21 +899,34 @@ impl ScreenViewer {
 
     /// 页面占的地方变了：按新的尺寸要画面，第一次立即要，之后等尺寸停下来再要。
     fn bounds_changed(&mut self, cx: &mut Context<Self>) {
+        if let Some((bounds, scale)) = self.bounds.get() {
+            let area = (f32::from(bounds.size.width) * scale, f32::from(bounds.size.height) * scale);
+            *self.area.lock().unwrap_or_else(PoisonError::into_inner) = area;
+        }
         if self.requested.is_none() {
             self.request_size(cx);
-        } else if self
-            .wanted()
-            .is_some_and(|(display, width, height, _)| Some((display, width, height)) != self.requested)
+        } else if !self.picture_suits()
+            || self.wanted().is_some_and(|(display, width, height, _)| Some((display, width, height)) != self.requested)
         {
             self.resize = Some(cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(RESIZE_DELAY).await;
                 this.update(cx, |this, cx| {
                     this.resize = None;
                     this.request_size(cx);
+                    // 画面静止时远端不再出帧，要一个关键帧照新的大小缩。
+                    if !this.picture_suits() {
+                        this.send(ScreenClientMsg::Keyframe);
+                    }
                 })
                 .ok();
             }));
         }
+    }
+
+    /// 显示着的那帧照现在的页面大小缩得正合适；没有画面时也算。
+    fn picture_suits(&self) -> bool {
+        let area = *self.area.lock().unwrap_or_else(PoisonError::into_inner);
+        self.picture.as_ref().is_none_or(|picture| picture.suits(area))
     }
 
     /// 正在看的屏幕：选过的那块，没选过时是远端报的第一块（主屏）。
@@ -906,7 +983,7 @@ impl ScreenViewer {
     /// 也要：采集开不起来，但那台 Mac 由此弹框、把这个程序列进系统设置，用户才有地方打开。
     fn request_size(&mut self, cx: &mut Context<Self>) {
         let Some((display, width, height, bitrate)) = self.wanted() else { return };
-        if matches!(self.phase, Phase::Stopped(_) | Phase::Connecting | Phase::Suspended) {
+        if self.stopped() || matches!(self.phase, Phase::Connecting | Phase::Suspended) {
             return;
         }
         if Some((display, width, height)) != self.requested {
@@ -965,7 +1042,7 @@ impl ScreenViewer {
         if self.adapter.update(&sample, &needs, now) {
             tracing::debug!(
                 "remote desktop of {:?}: {:?} at {} bit/s (queuing {:?}, receiving {} bit/s, losing {:.1}%)",
-                self.host,
+                self.target,
                 self.adapter.level(),
                 self.adapter.bitrate(),
                 sample.queuing,
@@ -1243,8 +1320,7 @@ impl ScreenViewer {
 
     fn render_toolbar(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let (border, fg) = (cx.theme().border, cx.theme().foreground);
-        let host = crate::remote_hosts::display_name(&self.host, cx);
-        let title = rust_i18n::t!("screen_viewer.title", host = host).into_owned();
+        let simulator = self.target.is_simulator();
         let displays: Vec<AnyElement> = self
             .remote
             .as_ref()
@@ -1278,7 +1354,8 @@ impl ScreenViewer {
                 .tooltip(tooltip(label, None))
                 .on_press(cx, |this, _, cx| this.reconnect_now(cx))
         });
-        let close = rust_i18n::t!("screen_viewer.close").into_owned();
+        let close = if simulator { "simulators.close" } else { "screen_viewer.close" };
+        let close = rust_i18n::t!(close).into_owned();
         let mut icon_button =
             |id: &'static str, icon: &'static str, label: String, event: fn() -> ScreenViewerEvent| {
                 Button::new(id, label.clone())
@@ -1312,6 +1389,18 @@ impl ScreenViewer {
         };
         // 标题这一段：浮动时按下就开始拖动这一页，当标题栏时拖动窗口；按钮在它外面，按按钮不会拖。
         let (floating, titlebar) = (self.input.floating, self.input.titlebar);
+        let (icon, system) = match &self.target {
+            Target::Desktop(_) => (MONITOR_ICON, None),
+            Target::Simulator { id, .. } => {
+                let logo = match id.platform {
+                    SimulatorPlatform::Ios => system_logos::APPLE,
+                    SimulatorPlatform::Android => system_logos::ANDROID,
+                    SimulatorPlatform::Harmony => system_logos::HARMONYOS,
+                };
+                (logo, Some(id.platform.system_name()))
+            }
+        };
+        let muted = cx.theme().muted_foreground;
         let heading = div()
             .id("screen-heading")
             .flex_1()
@@ -1320,8 +1409,10 @@ impl ScreenViewer {
             .flex()
             .items_center()
             .gap(px(6.))
-            .child(svg_icon(MONITOR_ICON, cx.theme().muted_foreground))
-            .child(div().min_w_0().truncate().child(title))
+            .child(svg_icon(icon, muted))
+            .child(div().min_w_0().truncate().child(self.name(cx)))
+            .children(system.map(|system| div().flex_none().text_size(FontSize::Tiny).text_color(muted).child(system)))
+            .when(simulator, |heading| heading.tooltip(tooltip(self.title(cx), None)))
             .when(titlebar.is_some(), |heading| heading.window_control_area(WindowControlArea::Drag))
             .on_mouse_down(
                 MouseButton::Left,
@@ -1351,7 +1442,9 @@ impl ScreenViewer {
             .child(heading)
             .children(displays)
             .children(self.render_resolution_button(window, cx))
-            .when(self.remote.is_some(), |toolbar| toolbar.child(self.render_quality_button(window, cx)))
+            .when(self.remote.is_some() && !self.host().is_local(), |toolbar| {
+                toolbar.child(self.render_quality_button(window, cx))
+            })
             .children(reconnect)
             .children(window_buttons)
             // 在单独的窗口里用窗口自己的关闭按钮。
@@ -1367,11 +1460,58 @@ impl ScreenViewer {
             .into_any_element()
     }
 
+    /// 看模拟器时画面下面的一条：机身上的键，没有画面时按不了。
+    fn render_simulator_keys(&self, platform: SimulatorPlatform, cx: &mut Context<Self>) -> AnyElement {
+        let live = matches!(self.phase, Phase::Live);
+        let keys: Vec<Button> = simulator_keys(platform)
+            .into_iter()
+            .map(|(button, icon, name)| {
+                let label = rust_i18n::t!(name).into_owned();
+                let key = Button::new(name, label.clone())
+                    .icon(icon)
+                    .with_size(ButtonSize::IconSm)
+                    .tooltip(tooltip(label, None))
+                    .disabled(!live);
+                if live {
+                    key.on_press(cx, move |this, _, _| this.send(ScreenClientMsg::Press { button }))
+                } else {
+                    key
+                }
+            })
+            .collect();
+        div()
+            .id("simulator-keys")
+            .role(Role::Group)
+            .aria_label(rust_i18n::t!("simulators.keys").into_owned())
+            .flex_none()
+            .h(scaled(32.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .gap(px(6.))
+            .border_t_1()
+            .border_color(cx.theme().border)
+            .children(keys)
+            .into_any_element()
+    }
+
     /// 盖在画面上的提示：连接中、开不起来、缺授权；没有要提示的为空。
     fn notice(&self, cx: &App) -> Option<String> {
+        if let Target::Simulator { name, .. } = &self.target {
+            match &self.phase {
+                Phase::Connecting | Phase::Suspended | Phase::Opening => {
+                    return Some(rust_i18n::t!("simulators.opening", name = name).into_owned());
+                }
+                Phase::Reconnecting(attempt) => {
+                    return Some(rust_i18n::t!("simulators.reconnecting", attempt = attempt).into_owned());
+                }
+                _ => {}
+            }
+        }
         let notice = match &self.phase {
+            Phase::ShutDown => rust_i18n::t!("simulators.shut_down"),
             Phase::Connecting | Phase::Suspended => {
-                rust_i18n::t!("screen_viewer.connecting", host = crate::remote_hosts::display_name(&self.host, cx))
+                rust_i18n::t!("screen_viewer.connecting", host = crate::remote_hosts::display_name(self.host(), cx))
             }
             Phase::Stopped(reason) => return Some(reason()),
             Phase::Reconnecting(_) if self.signed_out.is_some() => return Some(stop_text(self.signed_out, "")),
@@ -1389,7 +1529,7 @@ impl ScreenViewer {
 
     /// 远端锁屏时能代敲密码：Windows 的锁屏在安全桌面上，注入不了按键。
     fn types_password(&self) -> bool {
-        !hosts::is_windows(&self.host)
+        !hosts::is_windows(self.host())
     }
 
     /// 锁屏时盖在画面中间的一块：能代敲密码的远端给密码框和「解锁」；Windows 的锁屏在安全桌面上，注入不了按键，
@@ -1491,8 +1631,11 @@ impl Render for ScreenViewer {
             window.focus(&self.focus, cx);
         }
         let theme = cx.theme().clone();
-        let label = rust_i18n::t!("screen_viewer.screen", host = crate::remote_hosts::display_name(&self.host, cx))
-            .into_owned();
+        let shown = match &self.target {
+            Target::Desktop(host) => crate::remote_hosts::display_name(host, cx),
+            Target::Simulator { .. } => self.title(cx),
+        };
+        let label = rust_i18n::t!("screen_viewer.screen", host = shown).into_owned();
         // 画面是自己画的，另报一个图像节点给辅助工具，名字说是哪台的屏幕。
         let picture = self.picture.as_ref().map(|picture| {
             div()
@@ -1504,8 +1647,12 @@ impl Render for ScreenViewer {
                 .child(picture.render())
         });
         // 提示可能很长，限宽、折行、居中，不在一行里两头截断。
-        // 停下了要用户来办的，提示下面直接给「重新连接」：标题条上那个小图标不显眼。
-        let stopped = matches!(self.phase, Phase::Stopped(_));
+        // 停下了要用户来办的，提示下面直接给「重新连接」或「启动」：标题条上那个小图标不显眼。
+        let retry = match self.phase {
+            Phase::Stopped(_) => Some((rust_i18n::t!("screen_viewer.reconnect"), REFRESH_ICON)),
+            Phase::ShutDown => Some((rust_i18n::t!("simulators.boot"), PLAY_ICON)),
+            _ => None,
+        };
         let notice = self.notice(cx).map(|notice| {
             div()
                 .absolute()
@@ -1526,11 +1673,11 @@ impl Render for ScreenViewer {
                         .text_color(theme.muted_foreground)
                         .child(notice),
                 )
-                .when(stopped, |notice| {
+                .when_some(retry, |notice, (label, icon)| {
                     notice.child(
-                        Button::new("screen-reconnect-notice", rust_i18n::t!("screen_viewer.reconnect"))
+                        Button::new("screen-reconnect-notice", label)
                             .variant(ButtonVariant::Secondary)
-                            .icon(REFRESH_ICON)
+                            .icon(icon)
                             .on_press(cx, |this, _, cx| this.reconnect_now(cx)),
                     )
                 })
@@ -1586,6 +1733,10 @@ impl Render for ScreenViewer {
         // 不到。
         let autohide = self.autohides_toolbar() && !window.is_a11y_active();
         let toolbar = (!autohide).then(|| self.render_toolbar(window, cx));
+        let keys = match &self.target {
+            Target::Simulator { id, .. } if !autohide => Some(self.render_simulator_keys(id.platform, cx)),
+            _ => None,
+        };
         let reveal_top = self.input.titlebar.map_or(0., |bar| bar.reveal_top);
         let floating_toolbar = (autohide && self.toolbar_shown).then(|| {
             div()
@@ -1634,8 +1785,32 @@ impl Render for ScreenViewer {
                     .children(banner)
                     .children(lock),
             )
+            .children(keys)
             .children(floating_toolbar)
     }
+}
+
+/// 看模拟器时留在本机的快捷键：带 Cmd，或者同时带 Ctrl 和 Shift 的；手机上也用得着的那几个编辑文字的照样交过去。
+fn stays_local(keystroke: &Keystroke) -> bool {
+    let modifiers = keystroke.modifiers;
+    (modifiers.platform || modifiers.control && modifiers.shift)
+        && !["a", "c", "v", "x", "z"].contains(&keystroke.key.as_str())
+}
+
+/// `platform` 的模拟器机身上的键，各带图标和名字的译文键；iPhone 和 iPad 没有返回键。
+fn simulator_keys(platform: SimulatorPlatform) -> Vec<(SimulatorButton, &'static str, &'static str)> {
+    let mut keys = vec![
+        (SimulatorButton::Home, HOME_ICON, "simulators.home"),
+        (SimulatorButton::AppSwitcher, APP_SWITCHER_ICON, "simulators.app_switcher"),
+        (SimulatorButton::Rotate, ROTATE_ICON, "simulators.rotate"),
+        (SimulatorButton::VolumeDown, VOLUME_DOWN_ICON, "simulators.volume_down"),
+        (SimulatorButton::VolumeUp, VOLUME_ICON, "simulators.volume_up"),
+        (SimulatorButton::Power, POWER_ICON, "simulators.power"),
+    ];
+    if platform != SimulatorPlatform::Ios {
+        keys.insert(0, (SimulatorButton::Back, CHEVRON_LEFT_ICON, "simulators.back"));
+    }
+    keys
 }
 
 /// 屏幕 `display` 现在的显示模式：像素数相同的模式里排版尺寸最接近的那个（Windows 报的点数按缩放比例折过）。
@@ -1693,6 +1868,7 @@ fn reader(
     tx: futures::channel::mpsc::UnboundedSender<UiEvent>,
     latest: Arc<Mutex<Option<Picture>>>,
     network: Arc<Mutex<Network>>,
+    area: Arc<Mutex<(f32, f32)>>,
 ) -> impl FnMut(ScreenEvent, &ScreenSender) + Send + 'static {
     let mut decoder: Option<VideoDecoder> = None;
     let mut asked: Option<Instant> = None;
@@ -1738,7 +1914,8 @@ fn reader(
             }
         }
         let Some(decoder) = decoder.as_mut() else { return };
-        match decoder.decode(&frame) {
+        let area = *area.lock().unwrap_or_else(PoisonError::into_inner);
+        match decoder.decode(&frame, area) {
             Ok(Some(picture)) => {
                 let empty = latest.lock().unwrap_or_else(PoisonError::into_inner).replace(picture).is_none();
                 if empty {
@@ -1784,14 +1961,17 @@ fn stop_text(cause: Option<StopCause>, reason: &str) -> String {
         Some(StopCause::NoScreenCapture) => rust_i18n::t!("screen_viewer.no_screen_capture"),
         Some(StopCause::Declined) => rust_i18n::t!("screen_viewer.declined"),
         Some(StopCause::NoEncoder) => rust_i18n::t!("screen_viewer.no_encoder"),
+        Some(StopCause::ShutDown) => rust_i18n::t!("simulators.shut_down"),
         None => rust_i18n::t!("screen_viewer.stopped", reason = reason),
     };
     text.into_owned()
 }
 
-/// 还没出画面就断了时给人看的话，带上 ssh 最后说的 `detail`。
-fn closed_text(detail: Option<&str>) -> String {
+/// 还没出画面就断了时给人看的话，带上 ssh 最后说的 `detail`；看的是模拟器时 `simulator` 为真。
+fn closed_text(detail: Option<&str>, simulator: bool) -> String {
     match detail {
+        Some(detail) if simulator => rust_i18n::t!("simulators.stopped", reason = detail),
+        None if simulator => rust_i18n::t!("simulators.closed"),
         Some(detail) => rust_i18n::t!("screen_viewer.closed_because", reason = detail),
         None => rust_i18n::t!("screen_viewer.closed"),
     }
@@ -1859,9 +2039,22 @@ mod tests {
 
     #[test]
     fn a_closed_connection_shows_what_ssh_said() {
-        let said = closed_text(Some("sh: 1: runode: not found"));
-        assert!(said.contains("sh: 1: runode: not found"), "{said}");
-        assert_ne!(said, closed_text(None));
-        assert_eq!(closed_text(None), rust_i18n::t!("screen_viewer.closed"));
+        for simulator in [false, true] {
+            let said = closed_text(Some("sh: 1: runode: not found"), simulator);
+            assert!(said.contains("sh: 1: runode: not found"), "{said}");
+            assert_ne!(said, closed_text(None, simulator));
+        }
+        assert_eq!(closed_text(None, false), rust_i18n::t!("screen_viewer.closed"));
+    }
+
+    /// 看模拟器时 app 的快捷键照常用，打字和编辑文字的交给手机。
+    #[test]
+    fn app_shortcuts_stay_local_over_a_simulator() {
+        for key in ["cmd-t", "cmd-shift-p", "ctrl-shift-t"] {
+            assert!(stays_local(&Keystroke::parse(key).unwrap()), "{key}");
+        }
+        for key in ["a", "enter", "shift-a", "ctrl-a", "cmd-v", "cmd-shift-z"] {
+            assert!(!stays_local(&Keystroke::parse(key).unwrap()), "{key}");
+        }
     }
 }

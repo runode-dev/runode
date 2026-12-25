@@ -16,6 +16,7 @@ use std::{
     collections::{HashMap, HashSet},
     fs::File,
     io::{self, BufReader, BufWriter, Write as _},
+    path::PathBuf,
     sync::{
         Arc, Mutex, OnceLock, PoisonError,
         atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
@@ -29,7 +30,7 @@ use runode_protocol::{
     Frame, FrameKind, read_frame_limited,
     screen::{
         Codec, SCREEN_VERSION, ScreenClientMsg, ScreenDisplay, ScreenHostMsg, ScreenInput, ScreenMode, ScreenMods,
-        encode_video,
+        VideoFrame, encode_video,
     },
     write_frame,
 };
@@ -42,7 +43,7 @@ use uds_windows::{UnixListener, UnixStream};
 /// 持续这么久没有连接就退出。拉起它的一方马上就连，所以不必等很久。
 const IDLE_EXIT: Duration = Duration::from_secs(10);
 /// 客户端发来的一帧最多这么大：只有控制消息，最长的是一段输入的文字。
-const CONTROL_LIMIT: u32 = 1 << 20;
+pub(crate) const CONTROL_LIMIT: u32 = 1 << 20;
 /// 这条连接上还没写出去的画面最多这么多帧，再来的丢掉。
 const MAX_QUEUED: usize = 3;
 /// 还没写出去的控制消息最多这么多条，再多就是客户端只发不收，断开它。
@@ -80,7 +81,7 @@ pub fn run() -> i32 {
         tracing::warn!("the screen process does not start: nobody is signed in to a desktop on this screen");
         return 1;
     }
-    let (listener, socket, _lock) = match listen(&dirs) {
+    let (listener, socket, _lock) = match listen(&dirs, dirs.screen_socket_file(), dirs.screen_lock_file()) {
         Ok(listening) => listening,
         Err(err) => {
             // 多半是另一个采集进程已经在跑（两边同时拉起时由锁决出一个）。
@@ -92,18 +93,22 @@ pub fn run() -> i32 {
     #[cfg(windows)]
     restore_left(&dirs, None);
     tracing::info!("screen process {} listening on {}", std::process::id(), socket.display());
-    serve(&listener);
+    serve(&listener, connection);
     // 还锁着时删掉 socket 文件：放开锁以后路径可能已经归新的采集进程了。
     let _ = std::fs::remove_file(&socket);
     tracing::info!("screen process {} exits", std::process::id());
     0
 }
 
-/// 锁住 `screen_lock_file`，在 `screen_socket_file` 上开监听。返回的锁文件丢掉时放开锁。
-fn listen(dirs: &runode_paths::Dirs) -> io::Result<(UnixListener, std::path::PathBuf, File)> {
+/// 锁住运行目录里的 `lock`，在 `socket` 上开监听。返回的锁文件丢掉时放开锁。
+pub(crate) fn listen(
+    dirs: &runode_paths::Dirs,
+    socket: Option<PathBuf>,
+    lock: Option<PathBuf>,
+) -> io::Result<(UnixListener, PathBuf, File)> {
     dirs.create_runtime_dir()?;
-    let socket = dirs.screen_socket_file().ok_or_else(|| io::Error::other("the socket path is too long"))?;
-    let lock = dirs.screen_lock_file().ok_or_else(|| io::Error::other("no place for the lock"))?;
+    let socket = socket.ok_or_else(|| io::Error::other("the socket path is too long"))?;
+    let lock = lock.ok_or_else(|| io::Error::other("no place for the lock"))?;
     let lock = runode_paths::private_options().create(true).truncate(false).write(true).open(lock)?;
     lock.try_lock().map_err(io::Error::from)?;
     let listener = runode_host::bind_fresh(&socket)?;
@@ -113,8 +118,8 @@ fn listen(dirs: &runode_paths::Dirs) -> io::Result<(UnixListener, std::path::Pat
     Ok((listener, socket, lock))
 }
 
-/// 接连接，每条一个线程，没有连接持续 `IDLE_EXIT` 时返回。
-fn serve(listener: &UnixListener) {
+/// 接连接，每条起一个线程跑 `connection`，没有连接持续 `IDLE_EXIT` 时返回。
+pub(crate) fn serve(listener: &UnixListener, connection: fn(UnixStream) -> io::Result<()>) {
     let active = Arc::new(AtomicUsize::new(0));
     let mut idle_since = Instant::now();
     loop {
@@ -129,7 +134,7 @@ fn serve(listener: &UnixListener) {
         let stream = match listener.accept() {
             Ok((stream, _)) => stream,
             Err(err) => {
-                tracing::warn!("cannot accept a screen connection: {err}");
+                tracing::warn!("cannot accept a connection: {err}");
                 thread::sleep(Duration::from_millis(100));
                 continue;
             }
@@ -139,7 +144,7 @@ fn serve(listener: &UnixListener) {
         }
         active.fetch_add(1, Ordering::Relaxed);
         let counter = active.clone();
-        let spawned = thread::Builder::new().name("screen-connection".into()).spawn(move || {
+        let spawned = thread::Builder::new().name("connection".into()).spawn(move || {
             // 线程正常返回或 panic 展开时都归还活动连接计数。
             struct Done(Arc<AtomicUsize>);
             impl Drop for Done {
@@ -149,11 +154,11 @@ fn serve(listener: &UnixListener) {
             }
             let _done = Done(counter);
             if let Err(err) = connection(stream) {
-                tracing::info!("screen connection ended: {err}");
+                tracing::info!("the connection ended: {err}");
             }
         });
         if let Err(err) = spawned {
-            tracing::warn!("cannot serve a screen connection: {err}");
+            tracing::warn!("cannot serve a connection: {err}");
             active.fetch_sub(1, Ordering::Relaxed);
         }
     }
@@ -215,7 +220,11 @@ fn connection(stream: UnixStream) -> io::Result<()> {
     let mut capture: Option<Capture> = None;
     while let Some(message) = read_message(&mut reader)? {
         match message {
-            ScreenClientMsg::ScreenHello { .. } => return Err(io::Error::other("a second screen hello")),
+            ScreenClientMsg::ScreenHello { .. } | ScreenClientMsg::SimulatorHello { .. } => {
+                return Err(io::Error::other("a second hello"));
+            }
+            // 电脑没有手机机身上的键。
+            ScreenClientMsg::Press { .. } => {}
             ScreenClientMsg::Start { display, width, height, fps, bitrate, hide_cursor, codecs } => {
                 // 先停旧的，同一块屏幕不同时采两份。
                 drop(capture.take());
@@ -563,7 +572,7 @@ fn unlock(injector: &mut Injector, password: &str) -> Result<(), &'static str> {
 }
 
 /// 读一条控制消息，读不懂的（更新的客户端多出来的）跳过；连接在两帧之间关了时返回 `None`。
-fn read_message(reader: &mut impl io::Read) -> io::Result<Option<ScreenClientMsg>> {
+pub(crate) fn read_message(reader: &mut impl io::Read) -> io::Result<Option<ScreenClientMsg>> {
     loop {
         let Some(frame) = read_frame_limited(reader, CONTROL_LIMIT).map_err(io::Error::other)? else {
             return Ok(None);
@@ -599,7 +608,7 @@ fn screen_display(display: &Display) -> ScreenDisplay {
     }
 }
 
-fn even(value: u32) -> u32 {
+pub(crate) fn even(value: u32) -> u32 {
     value & !1
 }
 
@@ -609,8 +618,7 @@ fn start(options: &Options, outbox: &Outbox) -> Option<Capture> {
     let handle: Arc<OnceLock<Keyframes>> = Arc::default();
     // 要了关键帧、`handle` 还没设上：设上以后补要一次。
     let owed = Arc::new(AtomicBool::new(false));
-    let pacer = Mutex::new(Pacer::default());
-    let sink = outbox.clone();
+    let sink = VideoSink::new(outbox.clone());
     let keyframes = handle.clone();
     let owing = owed.clone();
     // 先报开始，再开采集：第一帧在采集开好之前就可能编出来，客户端要先知道换了画面、才不会把新的关键帧
@@ -618,18 +626,7 @@ fn start(options: &Options, outbox: &Outbox) -> Option<Capture> {
     outbox.control(&ScreenHostMsg::Started { display: options.display, width: options.width, height: options.height });
     let started = Capture::start(options, move |event| match event {
         Event::Frame(frame) => {
-            let (route, switched) = sink.route();
-            let (send, want_keyframe) = {
-                let mut pacer = pacer.lock().unwrap_or_else(PoisonError::into_inner);
-                // 换了路，另一条路上的第一帧得是关键帧。
-                let restarted = switched && pacer.restart();
-                let (send, want) = pacer.admit(frame.keyframe, sink.backlogged(route));
-                (send, want || restarted)
-            };
-            // 交给路上时没收下（UDP 刚断、排满了）也算丢了一帧：后面的差分帧接不上，一直丢到关键帧。
-            let lost = send && !sink.video(route, encode_video(&frame));
-            let lost = lost && pacer.lock().unwrap_or_else(PoisonError::into_inner).restart();
-            if want_keyframe || lost {
+            if sink.frame(&frame) {
                 owing.store(true, Ordering::SeqCst);
                 if let Some(keyframes) = keyframes.get()
                     && owing.swap(false, Ordering::SeqCst)
@@ -638,7 +635,7 @@ fn start(options: &Options, outbox: &Outbox) -> Option<Capture> {
                 }
             }
         }
-        Event::Stopped(reason) => sink.control(&ScreenHostMsg::stopped(reason, None)),
+        Event::Stopped(reason) => sink.outbox.control(&ScreenHostMsg::stopped(reason, None)),
     });
     match started {
         Ok(capture) => {
@@ -663,9 +660,42 @@ fn start(options: &Options, outbox: &Outbox) -> Option<Capture> {
     }
 }
 
+/// 把编好的画面交给 `outbox`，它排满了时丢帧。
+pub(crate) struct VideoSink {
+    pub(crate) outbox: Outbox,
+    pacer: Mutex<Pacer>,
+}
+
+impl VideoSink {
+    pub(crate) fn new(outbox: Outbox) -> Self {
+        Self { outbox, pacer: Mutex::default() }
+    }
+
+    /// 发一帧，返回要不要向编码的一头再要一个关键帧。
+    pub(crate) fn frame(&self, frame: &VideoFrame) -> bool {
+        let (route, switched) = self.outbox.route();
+        let (send, want_keyframe) = {
+            let mut pacer = self.pacer.lock().unwrap_or_else(PoisonError::into_inner);
+            // 换了路，另一条路上的第一帧得是关键帧。
+            let restarted = switched && pacer.restart();
+            let (send, want) = pacer.admit(frame.keyframe, self.outbox.backlogged(route));
+            (send, want || restarted)
+        };
+        // 交给路上时没收下（UDP 刚断、排满了）也算丢了一帧：后面的差分帧接不上，一直丢到关键帧。
+        let lost = send && !self.outbox.video(route, encode_video(frame));
+        let lost = lost && self.restart();
+        want_keyframe || lost
+    }
+
+    /// 从下一个关键帧重新开始发。返回 true，要向编码的一头要关键帧。
+    pub(crate) fn restart(&self) -> bool {
+        self.pacer.lock().unwrap_or_else(PoisonError::into_inner).restart()
+    }
+}
+
 /// 发往客户端的帧都经一个线程按先后写出去；画面另外数着还没写出去的帧。画面打通了 UDP 时改经 `datagram` 发。
 #[derive(Clone)]
-struct Outbox {
+pub(crate) struct Outbox {
     tx: mpsc::SyncSender<(FrameKind, Vec<u8>)>,
     queued_video: Arc<AtomicUsize>,
     stream: Arc<UnixStream>,
@@ -695,7 +725,7 @@ struct Datagram {
 impl Outbox {
     /// 开写出去的线程。写失败、写超时或者控制消息积压过 `MAX_QUEUED_CONTROL` 时关掉连接，
     /// 读的一边随之结束。
-    fn start(stream: UnixStream) -> io::Result<Self> {
+    pub(crate) fn start(stream: UnixStream) -> io::Result<Self> {
         stream.set_write_timeout(Some(WRITE_TIMEOUT))?;
         let stream = Arc::new(stream);
         let (tx, rx) = mpsc::sync_channel::<(FrameKind, Vec<u8>)>(MAX_QUEUED + MAX_QUEUED_CONTROL);
@@ -775,7 +805,7 @@ impl Outbox {
         }
     }
 
-    fn control(&self, message: &ScreenHostMsg) {
+    pub(crate) fn control(&self, message: &ScreenHostMsg) {
         if let Ok(frame) = Frame::control(message) {
             self.send(FrameKind::Control, frame.payload);
         }

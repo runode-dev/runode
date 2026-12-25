@@ -9,7 +9,7 @@ use gpui::{
 
 use super::super::{TITLEBAR_HEIGHT, TRAFFIC_LIGHTS_WIDTH, drag_out, install_theme, titlebar};
 use super::put_back;
-use crate::host_client::hosts::HostId;
+use crate::host_client::remote_screen::Target;
 use crate::screen_viewer::{Input, ScreenViewer, ScreenViewerEvent, Titlebar};
 use crate::{config::AppConfig, ui::theme::ActiveTheme as _};
 
@@ -33,7 +33,7 @@ pub(super) fn open(
     activate: bool,
     cx: &mut App,
 ) {
-    let title = window_title(&viewer, cx).into();
+    let title = viewer.read(cx).title(cx).into();
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         display_id: display,
@@ -60,7 +60,7 @@ pub(super) fn open(
                 });
             window.focus(&viewer.focus_handle(cx), cx);
             let config = cx.observe_global_in::<AppConfig>(window, |this: &mut ScreenWindow, window, cx| {
-                window.set_window_title(&window_title(&this.viewer, cx));
+                window.set_window_title(&this.viewer.read(cx).title(cx));
                 this.viewer.update(cx, |_, cx| cx.notify());
                 cx.notify();
             });
@@ -75,19 +75,16 @@ pub(super) fn open(
     .detach();
 }
 
-/// 放着 `viewer` 的窗口的标题：看的是哪台主机。
-fn window_title(viewer: &Entity<ScreenViewer>, cx: &App) -> String {
-    let host = crate::remote_hosts::display_name(viewer.read(cx).host(), cx);
-    rust_i18n::t!("screen_viewer.title", host = host).into_owned()
-}
-
-/// 主机 `host` 的远程桌面开在单独的窗口里时把那个窗口提到前面、焦点给它，返回找到了没有。
-pub(super) fn activate(host: &HostId, cx: &mut App) -> bool {
+/// `target` 开在单独的窗口里时用那个窗口，`activate` 时提到前面、焦点给它，返回找到了没有。
+pub(super) fn show(target: &Target, activate: bool, cx: &mut App) -> bool {
     cx.windows().into_iter().filter_map(|handle| handle.downcast::<ScreenWindow>()).any(|handle| {
         handle
             .update(cx, |this, window, cx| {
-                let found = this.viewer.read(cx).host() == host;
+                let found = this.viewer.read(cx).target() == target;
                 if found {
+                    this.viewer.update(cx, |viewer, cx| viewer.reopen_simulator(cx));
+                }
+                if found && activate {
                     window.activate_window();
                     window.focus(&this.viewer.focus_handle(cx), cx);
                 }

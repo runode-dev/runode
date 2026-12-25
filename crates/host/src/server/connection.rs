@@ -38,6 +38,7 @@ use crate::{
     Shared, SpawnOptions, Stopped, browse,
     git::{GitWorker, Job},
     session::{Delivery, Drive, Inbox, Screen, Subscribe},
+    simulators,
 };
 
 /// 快照分成这么大的帧发，不必一帧装下整份。
@@ -162,6 +163,7 @@ fn serve(shared: &Arc<Shared>, id: u64, stream: UnixStream, check_peer: bool) {
         git_waiting: Waiting::default(),
         files_waiting: Waiting::default(),
         spawn_waiting: Waiting::default(),
+        simulator_waiting: Waiting::default(),
         ui_waiting: Waiting::default(),
         git: None,
         closing: false,
@@ -263,6 +265,8 @@ struct Connection {
     files_waiting: Waiting,
     /// 在另起的线程里开的会话，和 `files_waiting` 同理另算。
     spawn_waiting: Waiting,
+    /// 等模拟器进程回话的请求，开机这类要几分钟。
+    simulator_waiting: Waiting,
     /// 转给界面、界面还没回话的请求，也另算：界面卡住时不占列会话、读屏幕的名额。
     ui_waiting: Waiting,
     /// 办 git 请求的工作线程，第一次要时才起。
@@ -524,6 +528,7 @@ impl Connection {
             | ClientMsg::RenameWorkspace { req, .. }
             | ClientMsg::Reveal { req, .. }
             | ClientMsg::OpenPaths { req, .. }
+            | ClientMsg::ShowSimulator { req, .. }
             | ClientMsg::MovePane { req, .. }
             | ClientMsg::SwapPanes { req, .. } => {
                 self.to_ui(req, message);
@@ -572,6 +577,11 @@ impl Connection {
             ClientMsg::ListShells { req } => self.read_files(req, "host-list-shells", move || {
                 Ok(HostMsg::Shells { req, shells: runode_terminal::shells::available() })
             }),
+            ClientMsg::ListSimulators { req, .. }
+            | ClientMsg::Simulator { req, .. }
+            | ClientMsg::ListSimulatorElements { req, .. } => {
+                self.read_files_in(&self.simulator_waiting, req, "host-simulator", move || simulators::ask(&message));
+            }
             ClientMsg::FindCommands { req, path, programs } => {
                 if programs.len() > MAX_FIND_COMMANDS {
                     self.error(Some(req), None, format!("at most {MAX_FIND_COMMANDS} commands at a time"));
@@ -865,7 +875,7 @@ impl Connection {
         self.read_files_in(&self.files_waiting, req, name, answer);
     }
 
-    /// 另起线程办一件要读文件系统的请求，占 `slots` 的一个名额。
+    /// 另起线程办一件会卡住的请求，占 `slots` 的一个名额。
     fn read_files_in(
         &self,
         slots: &Waiting,

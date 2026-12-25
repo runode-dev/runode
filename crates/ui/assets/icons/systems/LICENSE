@@ -1,5 +1,6 @@
 apple.svg and linux.svg come from Simple Icons (https://simpleicons.org, package
 simple-icons 16.34.0, released under CC0 1.0) with the width, height and fill set.
+android.svg and harmonyos.svg come from its version 16.41.0 the same way.
 windows.svg is a plain four-pane window drawn for runode. The logos are trademarks
 of their respective owners and are used only to tell which operating system an SSH
-host runs.
+host or a simulator runs.

@@ -56,6 +56,7 @@ menu:
   toggle_schedules: 定时
   new_todo: 新建任务
   toggle_remote_desktop: 远程桌面
+  toggle_simulators: 模拟器
   toggle_full_screen: 切换全屏
   window: 窗口
   minimize: 最小化
@@ -1812,13 +1813,44 @@ screen_viewer:
   resolution_default_detail: 那台电脑自己的设置
   resolution_hidpi: "HiDPI，%{pixels} 像素"
   mode_failed: "换不了分辨率：%{reason}"
+simulators:
+  title: 模拟器
+  listing: 正在查找模拟器…
+  list_failed: 列不出模拟器
+  no_ios: 还没有，在 Xcode 的设备管理里添加
+  no_android: 还没有，在 Android Studio 的 Device Manager 里添加
+  no_harmony: 还没有，在 DevEco Studio 的设备管理器里添加
+  booted: 运行中
+  booting: 正在启动…
+  shutdown: "关机（%{key}）"
+  shutdown_failed: "没能关掉 %{name}"
+  none: 没有可以显示的模拟器
+  no_tools: iOS 模拟器要先装 Xcode，Android 模拟器要先装 Android SDK，鸿蒙模拟器要先装 DevEco Studio，装好后再试。
+  paired: 还看不了配对电脑上的模拟器，可以改用 SSH 连那台电脑。
+  unsupported: 这个系统上还看不了模拟器的画面，runode simulator 命令照常能用。
+  ok: 好
+  opening: "正在打开 %{name}…"
+  reconnecting: "画面断了，正在重连（第 %{attempt} 次）…"
+  shut_down: 这台模拟器关着。
+  boot: 启动
+  stopped: "看不了这台模拟器：%{reason}"
+  closed: 和模拟器的连接断开了。
+  close: 关闭（模拟器继续运行）
+  keys: 机身按键
+  back: 返回
+  home: 主屏幕
+  app_switcher: 最近任务
+  rotate: 旋转
+  volume_down: 音量减
+  volume_up: 音量加
+  power: 电源
 divider:
   sidebar: 调整侧栏的宽度
   panel: 调整右侧面板的宽度
   split: 调整分屏的大小
   preview: 调整预览和终端的大小
   preview_split: 调整预览两块的大小
-  snapped_screen: 调整远程桌面的高度
+  snapped_screen: 调整画面的高度
 paired:
   lost: 连接断了
   revoked: 那台电脑已撤销配对，请重新配对。

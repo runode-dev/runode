@@ -8,7 +8,10 @@ use runode_protocol::screen::{
     Codec, ScreenClientMsg, ScreenDisplay, ScreenHostMsg, ScreenInput, ScreenMode, ScreenMods, StopCause, VideoFrame,
     decode_video, encode_video,
 };
-use runode_types::input::{Key, MouseButton};
+use runode_types::{
+    input::{Key, MouseButton},
+    simulator::{SimulatorButton, SimulatorId, SimulatorPlatform},
+};
 
 fn hex(name: &str) -> Vec<u8> {
     let text = fixture(name);
@@ -77,6 +80,23 @@ fn client_messages_match_the_fixtures() {
     let mode = ScreenMode { width: 1440, height: 900, pixel_width: 2880, pixel_height: 1800 };
     matches("set_mode.json", &ScreenClientMsg::SetMode { display: 1, mode: Some(mode) });
     matches("set_mode_default.json", &ScreenClientMsg::SetMode { display: 1, mode: None });
+}
+
+/// 只和模拟器进程说的两种，手机不发，所以没有样例文件。
+#[test]
+fn simulator_messages() {
+    let id = SimulatorId { platform: SimulatorPlatform::Ios, id: "4E5532ED".into() };
+    let samples = [
+        (
+            ScreenClientMsg::SimulatorHello { version: 2, simulator: id, boot: true },
+            r#"{"type":"simulator_hello","version":2,"simulator":{"platform":"ios","id":"4E5532ED"},"boot":true}"#,
+        ),
+        (ScreenClientMsg::Press { button: SimulatorButton::Home }, r#"{"type":"press","button":"home"}"#),
+    ];
+    for (message, json) in samples {
+        assert_eq!(serde_json::to_string(&message).unwrap(), json);
+        assert_eq!(serde_json::from_str::<ScreenClientMsg>(json).unwrap(), message);
+    }
 }
 
 #[test]

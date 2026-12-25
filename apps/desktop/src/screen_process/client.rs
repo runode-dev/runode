@@ -6,7 +6,6 @@ use std::{
     net::Shutdown,
     path::{Path, PathBuf},
     thread,
-    time::{Duration, Instant},
 };
 
 use runode_protocol::{
@@ -17,16 +16,8 @@ use runode_protocol::{
 
 use crate::host_client::UnixStream;
 
-/// 拉起采集进程后最多等它这么久开好监听：刚换上的程序第一次跑时系统要先校验签名、扫描一遍。
-const START_TIMEOUT: Duration = Duration::from_secs(15);
-/// 等采集进程开好监听时隔多久试连一次。
-const RETRY: Duration = Duration::from_millis(20);
-
 /// 连上远程桌面的采集进程，没有在跑的就拉起一个。屏幕上没人登录时报 `NotConnected`：Windows 上经 ssh 跑在没有屏幕
 /// 的会话里、屏幕上也没人登录，Linux 上屏幕没有本用户的图形会话。
-///
-/// shortcut: 连上的正好是因空闲正要退出的采集进程时这条连接随即断开，由观看端重连；常见了再在采集进程
-/// 里加握手确认
 pub fn connect() -> io::Result<UnixStream> {
     if !runode_screen::desktop_available() {
         return Err(runode_screen::caused_error(
@@ -38,26 +29,7 @@ pub fn connect() -> io::Result<UnixStream> {
     let socket = runode_paths::Dirs::from_env()
         .screen_socket_file()
         .ok_or_else(|| io::Error::other("no place for the screen socket"))?;
-    // 从拉起采集进程时才开始算期限：之前把它复制到固定路径可能要好几秒。
-    let mut deadline: Option<Instant> = None;
-    // 拉起采集进程时交回的，拿到连上它或者放弃（`launch`）。
-    let mut _launched = None;
-    loop {
-        match UnixStream::connect(&socket) {
-            Ok(stream) => return Ok(stream),
-            Err(err) if deadline.is_none() => {
-                tracing::debug!("cannot connect to the screen socket: {err}");
-                tracing::info!("no screen process is running, starting one");
-                _launched = Some(launch(&screen_exe()?)?);
-                deadline = Some(Instant::now() + START_TIMEOUT);
-            }
-            Err(_) if deadline.is_some_and(|deadline| Instant::now() >= deadline) => {
-                return Err(io::Error::new(io::ErrorKind::TimedOut, "the screen process did not start in time"));
-            }
-            Err(_) => {}
-        }
-        thread::sleep(RETRY);
-    }
+    runode_host::connect_or_launch(&socket, || launch(&screen_exe()?))
 }
 
 /// 远程访问的 `Connect`：连不上采集进程时交回一条只说一句 `ScreenHostMsg::Stopped`（带原因）就结束的连接，
