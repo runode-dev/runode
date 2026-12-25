@@ -239,6 +239,9 @@ fn shell_command(
     cmd.env("COLORTERM", "truecolor");
     cmd.env("TERM_PROGRAM", "runode");
     cmd.env("TERM_PROGRAM_VERSION", crate::VERSION);
+    // Codex、pi 这类程序不发查询，只按环境变量判断终端能不能显示 Kitty 图形协议的图片：名单里没有 runode，
+    // 但都认这个变量。
+    cmd.env("KITTY_WINDOW_ID", "1");
     // macOS 自带的 BSD ls 只在设置了 CLICOLOR 时才着色；用户已有设置就不覆盖。
     if cfg!(unix) && std::env::var_os("CLICOLOR").is_none() {
         cmd.env("CLICOLOR", "1");
@@ -346,8 +349,9 @@ mod label_tests {
 
 #[cfg(test)]
 mod environment_tests {
-    use super::drop_outer_session;
+    use super::{drop_outer_session, shell_command};
     use portable_pty::CommandBuilder;
+    use runode_types::shell::IntegrationMode;
 
     /// 外层终端和 Claude Code 的会话标识不传给 shell，用户自己的设置和 runode 的变量照传。
     #[cfg(unix)]
@@ -363,6 +367,14 @@ mod environment_tests {
         drop_outer_session(&mut cmd);
         assert!(dropped.iter().all(|key| cmd.get_env(key).is_none()));
         assert!(kept.iter().all(|key| cmd.get_env(key).is_some()));
+    }
+
+    /// 只按环境变量认终端的程序看得出能显示图片，终端的名字仍是 runode。
+    #[test]
+    fn the_shell_environment_advertises_kitty_graphics() {
+        let (cmd, _) = shell_command("sh", None, IntegrationMode::Off, "", &[]);
+        assert_eq!(cmd.get_env("KITTY_WINDOW_ID"), Some(std::ffi::OsStr::new("1")));
+        assert_eq!(cmd.get_env("TERM_PROGRAM"), Some(std::ffi::OsStr::new("runode")));
     }
 
     #[test]
