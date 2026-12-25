@@ -1,0 +1,27 @@
+[package]
+name = "runode-simulator"
+description = "The phone simulators on this computer, outside the UI: lists, boots and shuts down iOS simulators, Android and HarmonyOS emulators, installs and opens apps, takes screenshots, reads the elements on the screen, streams the screen and injects touches and keys"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+runode-types.workspace = true
+runode-subprocess.workspace = true
+serde.workspace = true
+serde_json = { workspace = true, features = ["unbounded_depth"] }
+tracing.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2.workspace = true
+objc2-foundation = { workspace = true, features = ["std", "NSArray", "NSDictionary", "NSEnumerator", "NSError", "NSString", "NSUUID"] }
+objc2-core-foundation = { workspace = true, features = ["std", "CFCGTypes", "CFDictionary", "CFNumber", "CFString"] }
+objc2-io-surface = { workspace = true, features = ["std", "objc2", "objc2-core-foundation", "IOSurfaceRef", "IOSurfaceTypes", "libc"] }
+block2.workspace = true
+dispatch2 = { workspace = true, features = ["std", "alloc", "objc2"] }
+# 运行时载入 Xcode 的私有框架，给 iOS 模拟器发转屏的 mach 消息，读鸿蒙模拟器写画面的共享内存。
+libc.workspace = true
+
+[lints]
+workspace = true

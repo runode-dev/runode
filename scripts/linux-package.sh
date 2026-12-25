@@ -56,12 +56,13 @@ fetch "https://github.com/goreleaser/nfpm/releases/download/v$nfpm_version/nfpm_
 chmod +x "$work/appimagetool"
 tar -xzf "$work/nfpm.tar.gz" -C "$work" nfpm
 
-# 编进可执行文件的 agent 识别规则和语法定义要求附带许可声明。
+# 编进可执行文件的 agent 识别规则、语法定义和 scrcpy-server 要求附带许可声明。
 docs=$work/doc
 mkdir -p "$docs"
 cp "$root/LICENSE" "$docs/LICENSE"
 cp "$root/crates/agent/LICENSE-rules" "$docs/agent-rules-LICENSE.txt"
 cp "$root/crates/preview/LICENSE-syntaxes" "$docs/syntaxes-LICENSE.txt"
+cp "$root/crates/simulator/assets/scrcpy-server/LICENSE" "$docs/scrcpy-server-LICENSE.txt"
 assets=$root/apps/desktop/assets
 
 # AppImage：AppRun 直接是可执行文件的链接，运行时把镜像挂上后执行它，`APPDIR`、`APPIMAGE` 由运行时设。
@@ -112,6 +113,8 @@ contents:
     dst: /usr/share/doc/runode/agent-rules-LICENSE.txt
   - src: $docs/syntaxes-LICENSE.txt
     dst: /usr/share/doc/runode/syntaxes-LICENSE.txt
+  - src: $docs/scrcpy-server-LICENSE.txt
+    dst: /usr/share/doc/runode/scrcpy-server-LICENSE.txt
 overrides:
   deb:
     depends:

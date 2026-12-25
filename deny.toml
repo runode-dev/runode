@@ -60,6 +60,7 @@ deny = [
     { crate = "mdns-sd", wrappers = ["runode-remote"], reason = "远程访问的 mDNS 公布和查找只在 runode-remote 里" },
     { crate = "objc2-screen-capture-kit", wrappers = ["runode-screen"], reason = "远程桌面的屏幕采集只在 runode-screen 里" },
     { crate = "objc2-video-toolbox", wrappers = ["runode-screen"], reason = "远程桌面的视频编码只在 runode-screen 里" },
+    { crate = "runode-simulator", wrappers = ["runode"], reason = "手机模拟器只有 app 的 runode --simulator 进程直接管，别的前端经宿主转给它" },
     { crate = "openh264", wrappers = ["runode-screen"], reason = "远程桌面的软件编码只在 runode-screen 里" },
     { crate = "runode-protocol", wrappers = ["runode", "runode-host", "runode-remote", "runode-cli"], reason = "宿主和前端之间的消息只有宿主、远程访问、命令行和 app 说；别的 crate 不知道有宿主" },
     { crate = "runode-ssh", wrappers = ["runode"], reason = "连 SSH 主机只有 app 做：起 ssh、问用户、在远端装 runode 都在桌面这边，远端的宿主不知道自己是经 ssh 连上的" },
