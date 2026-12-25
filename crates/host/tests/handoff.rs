@@ -591,9 +591,11 @@ fn a_new_host_takes_every_session_over() {
     let mut cli = Peer::hello(&socket, false);
     let count = 300;
     let counting = cli.spawn(&counter(&dir, "count.sh", count, 1, "0.01", 0));
-    // 前台是个叫 claude 的程序（在自己的进程组里），标题是工作中的转圈。
+    // 前台是个叫 claude 的程序（在自己的进程组里），标题是工作中的转圈。标题一直重发：前台还是脚本时认出来的标题
+    // 不算 claude 的。终端关了写不进去，重发的循环就停。
     std::os::unix::fs::symlink("/bin/sleep", dir.join("claude")).unwrap();
-    let agent_body = format!("printf '\\033]0;\u{280b} fixing\\007'\nset -m\n{}/claude 1000", dir.display());
+    let spin = "while printf '\\033]0;\u{280b} fixing\\007'; do sleep 0.1; done";
+    let agent_body = format!("set -m\n({spin}) 2>/dev/null &\n{}/claude 1000", dir.display());
     let agent = cli.spawn(&script(&dir, "agent.sh", &agent_body));
     let file = dir.join("edited.txt");
     // 没有 vim 的机器上跳过这一项。

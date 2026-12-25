@@ -10,6 +10,7 @@ use std::{
     thread,
 };
 
+use runode_files::Changes;
 use runode_git::{CommitOptions, DiffSide, GrepQuery, UntrackedCache};
 
 use super::{ProjectHost, client::Client, serve};
@@ -137,14 +138,13 @@ fn watches_over_the_wire() {
     let remote = remote();
     let go = AtomicBool::new(false);
     assert_eq!(remote.wait_for_changes(7, vec![dir.clone()], &go), Ok(None));
-    // 监听开起来要一会儿，一直改到听到为止。
-    let changes = (0..20)
-        .find_map(|n| {
-            fs::write(dir.join("a.txt"), format!("{n}\n")).unwrap();
-            remote.wait_for_changes(7, vec![dir.clone()], &go).unwrap().filter(|changes| !changes.paths.is_empty())
-        })
-        .expect("heard the change");
-    assert!(changes.everything || changes.paths.iter().any(|path| path == &dir.join("a.txt")), "{changes:?}");
+    // 监听开起来要一会儿，先听到的也可能是建这个目录时的改动，一直改到听到为止。
+    let mut heard = (0..20).map(|n| {
+        fs::write(dir.join("a.txt"), format!("{n}\n")).unwrap();
+        remote.wait_for_changes(7, vec![dir.clone()], &go).unwrap()
+    });
+    let changed = |changes: Changes| changes.everything || changes.paths.contains(&dir.join("a.txt"));
+    assert!(heard.any(|changes| changes.is_some_and(changed)), "heard the change");
     let stop = AtomicBool::new(true);
     assert!(remote.wait_for_changes(7, vec![dir.clone()], &stop).is_err());
     assert!(ProjectHost::Local.wait_for_changes(0, vec![dir], &go).is_err());
