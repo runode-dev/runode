@@ -20,7 +20,8 @@ use crate::{
     client::Connection,
     help,
     output::{SHORT_ID, plain, state_name, title},
-    spec::{COMMANDS, UNTIL, is_command_count, service_kinds, subcommands, until_takes_value},
+    simulator,
+    spec::{BUTTONS, COMMANDS, UNTIL, is_command_count, service_kinds, subcommands, until_takes_value},
 };
 
 /// 给 `shell` 装的补全脚本：`RUNODE_GET_COMPLETIONS` 问候选，`runode` 和 `rn` 都补。
@@ -59,6 +60,8 @@ enum Value {
     /// 不带值。
     None,
     Session,
+    /// 模拟器的标识。
+    Simulator,
     Dir,
     Choice(&'static [(&'static str, &'static str)]),
     /// `--key`：键名。
@@ -181,6 +184,10 @@ const SCHEDULE_ADD_OPTS: &[Opt] = &[
 const PAIR_OPTS: &[Opt] =
     &[Opt { flag: "--addr", doc: "Also offer this address to the phone", value: Value::Free, repeatable: true }, HELP];
 
+const DEVICE: Opt = opt("--device", "The simulator, if several are running", Value::Simulator);
+const DEVICE_OPTS: &[Opt] = &[DEVICE, HELP];
+const SWIPE_OPTS: &[Opt] = &[DEVICE, opt("--duration", "Take MS milliseconds to swipe", Value::Free), HELP];
+
 /// 每条命令和它的子命令（`todo add` 这些）的选项；没有子命令的命令 `sub` 是 `None`。
 fn options(command: &str, sub: Option<&str>) -> &'static [Opt] {
     match (command, sub) {
@@ -197,6 +204,10 @@ fn options(command: &str, sub: Option<&str>) -> &'static [Opt] {
             &[JSON, HELP]
         }
         ("schedule", Some("add")) => SCHEDULE_ADD_OPTS,
+        ("simulator", Some("list")) => &[JSON, HELP],
+        ("simulator", Some("elements")) => &[DEVICE, JSON, HELP],
+        ("simulator", Some("swipe")) => SWIPE_OPTS,
+        ("simulator", Some("install" | "launch" | "tap" | "type" | "press" | "screenshot")) => DEVICE_OPTS,
         ("remote", Some("pair")) => PAIR_OPTS,
         _ => &[HELP],
     }
@@ -363,6 +374,7 @@ fn candidates(previous: &[String], current: &str, env: &Env) -> (Also, Vec<(Stri
     {
         return match opt.value {
             Value::Session => (Also::Nothing, sessions(env)),
+            Value::Simulator => (Also::Nothing, simulators(env)),
             Value::Dir => (Also::Dirs, Vec::new()),
             Value::Choice(choices) => (Also::Nothing, owned(choices)),
             Value::Key => (Also::Nothing, owned(KEYS)),
@@ -398,7 +410,7 @@ fn candidates(previous: &[String], current: &str, env: &Env) -> (Also, Vec<(Stri
             (Also::Nothing, sessions(env))
         }
         ("open", _, _) if line.literal => (Also::Files, Vec::new()),
-        ("todo" | "schedule" | "remote" | "service" | "skill" | "completions", None, 0) => {
+        ("todo" | "schedule" | "simulator" | "remote" | "service" | "skill" | "completions", None, 0) => {
             (Also::Nothing, owned(subcommands(command)))
         }
         ("todo", Some(sub @ ("show" | "start" | "done" | "rm" | "queue" | "unqueue")), 1) => {
@@ -406,6 +418,11 @@ fn candidates(previous: &[String], current: &str, env: &Env) -> (Also, Vec<(Stri
         }
         ("todo", Some("report"), 1) => (Also::Nothing, owned(OUTCOMES)),
         ("schedule", Some("rm" | "pause" | "resume" | "fire" | "runs"), 1) => (Also::Nothing, schedules(env)),
+        ("simulator", Some("show" | "boot" | "shutdown"), 1) => (Also::Nothing, simulators(env)),
+        ("simulator", Some("press"), 1) => {
+            (Also::Nothing, BUTTONS.iter().map(|&(name, _)| (name.to_owned(), String::new())).collect())
+        }
+        ("simulator", Some("install" | "screenshot"), 1) => (Also::Files, Vec::new()),
         ("remote", Some("revoke"), 1) => (Also::Nothing, devices(env)),
         ("service", Some("install" | "uninstall"), 1) => (Also::Nothing, owned(&service_kinds())),
         _ => (Also::Nothing, Vec::new()),
@@ -492,6 +509,20 @@ fn schedules(env: &Env) -> Vec<(String, String)> {
     schedules.iter().map(|schedule| (schedule.id.clone(), schedule.spec.title.clone())).collect()
 }
 
+/// 模拟器的标识，名字、系统和状态做说明。
+fn simulators(env: &Env) -> Vec<(String, String)> {
+    let deadline = Instant::now() + HOST_TIMEOUT;
+    let listed = Connection::open_by(env, deadline).and_then(|connection| simulator::load(&connection, deadline));
+    let Ok((_, simulators)) = listed else { return Vec::new() };
+    simulators
+        .into_iter()
+        .map(|found| {
+            let doc = format!("{} ({}), {}", found.name, found.system, simulator::state_name(found.state));
+            (found.id.id, doc)
+        })
+        .collect()
+}
+
 fn devices(env: &Env) -> Vec<(String, String)> {
     runode_remote::list_devices(&env.dirs)
         .map(|devices| devices.iter().map(|device| (device.device_id.to_string(), device.name.clone())).collect())
@@ -533,6 +564,23 @@ mod tests {
             (
                 "schedule",
                 &[Some("add"), Some("list"), Some("rm"), Some("pause"), Some("resume"), Some("fire"), Some("runs")],
+            ),
+            (
+                "simulator",
+                &[
+                    Some("list"),
+                    Some("show"),
+                    Some("boot"),
+                    Some("shutdown"),
+                    Some("install"),
+                    Some("launch"),
+                    Some("elements"),
+                    Some("tap"),
+                    Some("swipe"),
+                    Some("type"),
+                    Some("press"),
+                    Some("screenshot"),
+                ],
             ),
             ("remote", &[Some("pair"), Some("devices"), Some("revoke")]),
             ("service", &[Some("install"), Some("uninstall"), Some("status"), Some("upgrade")]),
@@ -644,6 +692,9 @@ mod tests {
                 "--help"
             ]
         );
+        assert_eq!(complete_offline("simulator press vol").1, ["volume-up", "volume-down"]);
+        assert_eq!(complete_offline("simulator swipe --d").1, ["--device", "--duration"]);
+        assert_eq!(complete_offline("simulator install ").0, Also::Files);
         assert_eq!(complete_offline("service install ").1, ["host", "app"]);
         assert_eq!(complete_offline("service install host ").1, Vec::<String>::new());
         assert_eq!(complete_offline("completions ").1, ["bash", "fish", "zsh"]);

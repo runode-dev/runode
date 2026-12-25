@@ -2,6 +2,7 @@
 //! 另外手写在 `help`。
 
 use runode_autostart::Kind;
+use runode_types::simulator::SimulatorButton;
 
 /// 命令和它们的一句话说明，帮助总览列出的命令和说明要和这里一样。
 pub(crate) const COMMANDS: &[(&str, &str)] = &[
@@ -16,6 +17,7 @@ pub(crate) const COMMANDS: &[(&str, &str)] = &[
     ("swap", "Swap the panes of two sessions"),
     ("todo", "Put tasks for agents on the task board and start them"),
     ("schedule", "Start a task for an agent at set times"),
+    ("simulator", "Run and operate iOS, Android and HarmonyOS simulators"),
     ("remote", "Pair phones and computers for remote access and manage them"),
     ("service", "Start Runode at login, and upgrade the running host"),
     ("skill", "Install the agent skill that teaches agents to use Runode"),
@@ -47,6 +49,20 @@ pub(crate) fn subcommands(command: &str) -> &'static [(&'static str, &'static st
             ("resume", "Let a paused schedule fire again"),
             ("fire", "Fire a schedule once now"),
             ("runs", "List the past --run results of a schedule"),
+        ],
+        "simulator" => &[
+            ("list", "List the simulators"),
+            ("show", "Show a simulator in the app"),
+            ("boot", "Start a simulator and wait until it can be used"),
+            ("shutdown", "Shut a simulator down"),
+            ("install", "Install an app"),
+            ("launch", "Open an installed app"),
+            ("elements", "Print the elements on the screen as a tree"),
+            ("tap", "Tap a point on the screen"),
+            ("swipe", "Swipe from one point to another"),
+            ("type", "Type text into the focused field"),
+            ("press", "Press a button of the phone"),
+            ("screenshot", "Save a screenshot as a PNG"),
         ],
         "remote" => &[
             ("pair", "Pair a phone or another computer"),
@@ -89,6 +105,17 @@ pub(crate) const UNTIL: &[(&str, &str)] = &[
     ("command", "the next command at the shell prompt finished"),
     ("text", "a line on the screen matches a regex"),
     ("quiet", "the screen did not change for some seconds"),
+];
+
+/// `simulator press` 能按的键。
+pub(crate) const BUTTONS: &[(&str, SimulatorButton)] = &[
+    ("home", SimulatorButton::Home),
+    ("back", SimulatorButton::Back),
+    ("app-switcher", SimulatorButton::AppSwitcher),
+    ("power", SimulatorButton::Power),
+    ("volume-up", SimulatorButton::VolumeUp),
+    ("volume-down", SimulatorButton::VolumeDown),
+    ("rotate", SimulatorButton::Rotate),
 ];
 
 /// `--for` 后面这种写法还要再跟一个值（`text REGEX`、`quiet SECS`）。

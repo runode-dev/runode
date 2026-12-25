@@ -1,6 +1,6 @@
 ---
 name: runode
-description: Operate the other terminals of the runode app from inside one of them (RUNODE_SESSION is set) - open panes and tabs, type commands or keys into them, wait for them to finish and read their output. Use it whenever the task involves another terminal - tests, a build or a dev server beside yours, what a neighbouring pane printed - even if the user never names runode. Use it also whenever the user names agent CLIs to bring in (claude, codex, pi, gemini, opencode...), in any language, say for a cross-review or a second opinion. Run each named agent in a pane of its own and talk to it through runode instead of imitating it with your own subagents, even if it is the same agent as you. Use it also to put work for agents on runode's task board (runode todo, runode schedule), to run now, later or on a schedule.
+description: Operate the other terminals of the runode app from inside one of them (RUNODE_SESSION is set) - open panes and tabs, type commands or keys into them, wait for them to finish and read their output. Use it whenever the task involves another terminal - tests, a build or a dev server beside yours, what a neighbouring pane printed - even if the user never names runode. Use it also whenever the user names agent CLIs to bring in (claude, codex, pi, gemini, opencode...), in any language, say for a cross-review or a second opinion. Run each named agent in a pane of its own and talk to it through runode instead of imitating it with your own subagents, even if it is the same agent as you. Use it also to put work for agents on runode's task board (runode todo, runode schedule), to run now, later or on a schedule. Use it also to try a mobile app in an iOS, Android or HarmonyOS simulator (runode simulator): boot it, install the app, read the elements on its screen, tap, type, take screenshots.
 ---
 
 # Driving other runode terminals
@@ -224,6 +224,24 @@ stdout, which is added to the prompt (`--run 'sh scripts/ci-failures.sh'`).
 
 How to split the work and write the prompts, follow the tasks, and set up
 schedules: [references/task-board.md](references/task-board.md).
+
+## Try an app in a simulator
+
+`runode simulator` runs the iOS, Android and HarmonyOS simulators of this
+computer with the same commands for all:
+
+```sh
+runode simulator list                     # what there is and what runs
+runode simulator boot 'iPhone 18 Pro'     # returns when it can be used
+runode simulator install build/MyApp.app  # or an .apk, a .hap
+runode simulator launch com.example.myapp
+runode simulator elements                 # what is on its screen, and where
+runode simulator tap 603 2225             # the X,Y that elements printed
+runode simulator screenshot /tmp/app.png
+```
+
+How to read the elements, name a device when several run, type, swipe and press
+buttons: [references/simulators.md](references/simulators.md).
 
 ## Be careful
 

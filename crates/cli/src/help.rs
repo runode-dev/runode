@@ -29,6 +29,7 @@ Commands:
   swap         Swap the panes of two sessions
   todo         Put tasks for agents on the task board and start them
   schedule     Start a task for an agent at set times
+  simulator    Run and operate iOS, Android and HarmonyOS simulators
   remote       Pair phones and computers for remote access and manage them
   service      Start Runode at login, and upgrade the running host
   skill        Install the agent skill that teaches agents to use Runode
@@ -60,6 +61,7 @@ pub(crate) const PAGES: &[(&str, &str)] = &[
     ("swap", SWAP),
     ("todo", TODO),
     ("schedule", SCHEDULE),
+    ("simulator", SIMULATOR),
     ("remote", REMOTE),
     ("service", SERVICE),
     ("skill", SKILL),
@@ -466,6 +468,67 @@ keep its state apart), RUNODE_SOCKET and the login shell's PATH with Runode's
 directory added, so it can call runode. A CMD that never prints to stdout only
 runs and never starts an agent. Keeping track across runs, such as not handing
 out the same failure twice, is up to CMD. `schedule fire` first runs CMD too.
+";
+
+const SIMULATOR: &str = "\
+Run and operate the iOS, Android and HarmonyOS simulators on this computer. iOS
+needs Xcode, Android the SDK with its emulator, HarmonyOS DevEco Studio or its
+command line tools; make the devices there. They run without a window of their
+own; `show` puts their screen in the app.
+
+Usage: runode simulator list [--json]
+       runode simulator show [DEVICE]
+       runode simulator boot DEVICE
+       runode simulator shutdown [DEVICE]
+       runode simulator install FILE [--device DEVICE]
+       runode simulator launch APP [--device DEVICE]
+       runode simulator elements [--json] [--device DEVICE]
+       runode simulator tap X Y [--device DEVICE]
+       runode simulator swipe X1 Y1 X2 Y2 [--duration MS] [--device DEVICE]
+       runode simulator type TEXT... [--device DEVICE]
+       runode simulator press BUTTON [--device DEVICE]
+       runode simulator screenshot FILE [--device DEVICE]
+
+Commands:
+  list        List the simulators and whether they run
+  show        Show a simulator's screen in the app's window, starting it if it
+              is shut down
+  boot        Start a simulator and wait until it can be used, which can take
+              minutes the first time
+  shutdown    Shut a simulator down
+  install     Install an app: a .app or .ipa on iOS, an .apk on Android, a
+              .hap on HarmonyOS
+  launch      Open an installed app
+  elements    Print the elements of the app or system dialog in front as a
+              tree, one per line: what it is, its label in quotes, = and its
+              value, # and its id, the X,Y of its middle (tap there), its
+              WIDTHxHEIGHT, then disabled or focused. One that is scrolled
+              away has its X,Y outside the screen
+  tap         Tap a point
+  swipe       Swipe from one point to another
+  type        Type text into the field that has the focus
+  press       Press a button of the phone
+  screenshot  Save the screen as a PNG
+
+Arguments:
+  DEVICE   A simulator, as `runode simulator list` shows: its id or name, or a
+           part that only one has. Not needed while exactly one is running
+  APP      The bundle id on iOS, the package name on Android, the bundle name
+           on HarmonyOS
+  X Y ...  Pixels of the screenshot, counted from its top left corner
+  BUTTON   home, back (not on iOS), app-switcher, power, volume-up,
+           volume-down, or rotate (a quarter turn counterclockwise)
+
+Options:
+      --device DEVICE  The simulator to use if several are running
+      --duration MS    With `swipe`: how long it takes, 300 by default
+      --json           With `list` and `elements`: print JSON instead; there
+                       an element has its depth in the tree and its top left
+                       corner
+  -h, --help           Show this help
+
+On an iOS simulator, text other than plain ASCII goes through its clipboard,
+and iOS may ask on its screen whether to allow the paste.
 ";
 
 const REMOTE: &str = "\

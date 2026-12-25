@@ -1,4 +1,4 @@
-//! 命令行前端：`runode list`、`read`、`send`、`wait`、`open`、`kill`、`focus`、`todo`、`schedule`、`remote`、
+//! 命令行前端：`runode list`、`read`、`send`、`wait`、`open`、`kill`、`focus`、`todo`、`schedule`、`simulator`、`remote`、
 //! `service` 和 `skill`。
 //! 经宿主的 Unix socket 按 `runode_protocol` 说话，不碰终端仿真和界面；`remote`（给手机配对远程
 //! 访问、列出和撤销配对过的设备）不经宿主，读写 `runode_remote` 管的文件；`skill` 也不经宿主。
@@ -9,7 +9,7 @@
 //!
 //! 命令的解析在 `args`，连宿主和收发消息在 `client`，按写法找会话在 `select`，各个命令在
 //! `commands`，用法说明在 `help`，远程访问在 `remote`，看板（`todo`、
-//! `schedule`）在 `todo`，shell 补全在 `complete`。
+//! `schedule`）在 `todo`，手机模拟器在 `simulator`，shell 补全在 `complete`。
 
 mod args;
 mod client;
@@ -20,6 +20,7 @@ mod output;
 mod remote;
 mod select;
 mod service;
+mod simulator;
 mod skill;
 mod spec;
 mod todo;

@@ -266,6 +266,12 @@ pub(crate) fn run(command: Command, env: &Env, out: &mut dyn Write, err: &mut dy
             let req = connection.req();
             connection.request_done(&ClientMsg::SwapPanes { req, a, b, focus })?;
         }
+        Command::SimulatorList { json } => crate::simulator::list(env, json, out)?,
+        Command::SimulatorShow { device } => crate::simulator::show(env, device.as_deref())?,
+        Command::SimulatorElements { device, json } => {
+            crate::simulator::elements(env, device.as_deref(), json, out)?;
+        }
+        Command::Simulator { device, action } => crate::simulator::perform(env, device.as_deref(), action)?,
         Command::RemotePair { addrs } => {
             crate::remote::pair(env, &addrs, out, &mut crate::remote::read_answer, crate::remote::LISTENER_WAIT)
                 .map_err(|error| match error.downcast::<crate::remote::Interrupted>() {

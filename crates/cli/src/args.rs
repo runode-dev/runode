@@ -8,13 +8,18 @@ use runode_protocol::{
     todo::{MAX_RUN_TIMEOUT, Outcome, When},
 };
 use runode_todo::LocalTime;
-use runode_types::input::parse_key_list;
+use runode_types::{input::parse_key_list, simulator::SimulatorAction};
 
 use crate::{
     help,
     select::Selector,
-    spec::{UNTIL, is_command_count, list, subcommand_list},
+    spec::{BUTTONS, UNTIL, is_command_count, list, subcommand_list},
 };
+
+/// `simulator swipe` 没给 `--duration` 时划多久，毫秒。
+const DEFAULT_SWIPE_MS: u32 = 300;
+/// `--duration` 最多给这么多毫秒。
+const MAX_SWIPE_MS: u32 = 10_000;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Command {
@@ -70,6 +75,23 @@ pub(crate) enum Command {
         a: Selector,
         b: Selector,
         focus: bool,
+    },
+    SimulatorList {
+        json: bool,
+    },
+    /// 在 app 里打开一台模拟器的画面。
+    SimulatorShow {
+        device: Option<String>,
+    },
+    /// 打印一台模拟器屏幕上的元素树。
+    SimulatorElements {
+        device: Option<String>,
+        json: bool,
+    },
+    /// 对一台模拟器办一件事。`device` 是标识或名字，没给时是唯一开着的那台；`action` 里的路径可以是相对的。
+    Simulator {
+        device: Option<String>,
+        action: SimulatorAction,
     },
     /// 给手机配对远程访问。`addrs` 是除了本机地址以外另外放进配对 URI 的地址，排在前面。
     RemotePair {
@@ -283,6 +305,14 @@ pub(crate) fn parse(args: &[String]) -> Result<Command, String> {
                 let addr = value(&mut rest, arg)?;
                 flags.addrs.push(addr.parse().map_err(|_| format!("--addr takes an IP address, not {addr}"))?);
             }
+            "--device" => flags.device = Some(value(&mut rest, arg)?.to_owned()),
+            "--duration" => {
+                let millis = value(&mut rest, arg)?;
+                flags.duration =
+                    Some(millis.parse().ok().filter(|n| (1..=MAX_SWIPE_MS).contains(n)).ok_or_else(|| {
+                        format!("--duration takes milliseconds from 1 to {MAX_SWIPE_MS}, not {millis}")
+                    })?);
+            }
             "--cwd" => flags.cwd = Some(value(&mut rest, arg)?.into()),
             "--focus" => flags.focus = true,
             "--prompt" => flags.prompt = Some(value(&mut rest, arg)?.to_owned()),
@@ -457,6 +487,66 @@ pub(crate) fn parse(args: &[String]) -> Result<Command, String> {
             no_more(words, 2, name)?;
             let [a, b] = words else { return Err("swap needs two SESSIONs".into()) };
             Command::Swap { a: Selector::parse(a)?, b: Selector::parse(b)?, focus: std::mem::take(&mut flags.focus) }
+        }
+        "simulator" => {
+            let (what, words) =
+                words.split_first().ok_or_else(|| format!("simulator needs {}", subcommand_list("simulator", "or")))?;
+            let name = format!("simulator {what}");
+            // 这三条的位置参数就是哪一台，别的用 `--device`。
+            if matches!(what.as_str(), "show" | "boot" | "shutdown") && flags.device.is_some() {
+                return Err(format!("{name} takes the DEVICE itself, without --device"));
+            }
+            let action = match what.as_str() {
+                "list" => {
+                    no_more(words, 0, &name)?;
+                    None
+                }
+                "show" | "shutdown" => {
+                    no_more(words, 1, &name)?;
+                    (what == "shutdown").then_some(SimulatorAction::Shutdown)
+                }
+                "boot" => {
+                    only(words, &name, "a DEVICE")?;
+                    Some(SimulatorAction::Boot)
+                }
+                "install" => Some(SimulatorAction::Install { path: only(words, &name, "a FILE")?.into() }),
+                "launch" => Some(SimulatorAction::Launch { app: only(words, &name, "an APP")?.clone() }),
+                "elements" => {
+                    no_more(words, 0, &name)?;
+                    None
+                }
+                "tap" => {
+                    let [x, y] = pixels(words, &name, "X and Y")?;
+                    Some(SimulatorAction::Tap { x, y })
+                }
+                "swipe" => {
+                    let [x1, y1, x2, y2] = pixels(words, &name, "X1 Y1 X2 and Y2")?;
+                    let duration_ms = flags.duration.take().unwrap_or(DEFAULT_SWIPE_MS);
+                    Some(SimulatorAction::Swipe { from: (x1, y1), to: (x2, y2), duration_ms })
+                }
+                "type" if words.is_empty() => return Err("simulator type needs TEXT".into()),
+                "type" => Some(SimulatorAction::Type { text: words.join(" ") }),
+                "press" => {
+                    let names = || list(BUTTONS.iter().map(|&(name, _)| name), "or");
+                    let word = only(words, &name, "a BUTTON")?;
+                    let button = BUTTONS.iter().find(|(name, _)| name == word);
+                    let button = button.ok_or_else(|| format!("simulator press takes {}, not {word}", names()))?.1;
+                    Some(SimulatorAction::Press { button })
+                }
+                "screenshot" => Some(SimulatorAction::Screenshot { path: only(words, &name, "a FILE")?.into() }),
+                other => return Err(format!("simulator knows {}, not {other}", subcommand_list("simulator", "and"))),
+            };
+            let device = match what.as_str() {
+                "show" | "boot" | "shutdown" => words.first().cloned(),
+                "list" => None,
+                _ => flags.device.take(),
+            };
+            match (action, what.as_str()) {
+                (Some(action), _) => Command::Simulator { device, action },
+                (None, "list") => Command::SimulatorList { json: std::mem::take(&mut flags.json) },
+                (None, "elements") => Command::SimulatorElements { device, json: std::mem::take(&mut flags.json) },
+                (None, _) => Command::SimulatorShow { device },
+            }
         }
         "remote" => {
             let (what, words) =
@@ -668,6 +758,8 @@ struct Flags {
     focus: bool,
     fold: Option<bool>,
     addrs: Vec<IpAddr>,
+    device: Option<String>,
+    duration: Option<u32>,
     prompt: Option<String>,
     agent: Option<String>,
     no_worktree: bool,
@@ -732,6 +824,8 @@ impl Flags {
             (self.focus, "--focus"),
             (self.fold.is_some(), "--fold or --no-fold"),
             (!self.addrs.is_empty(), "--addr"),
+            (self.device.is_some(), "--device"),
+            (self.duration.is_some(), "--duration"),
             (self.prompt.is_some(), "--prompt"),
             (self.agent.is_some(), "--agent"),
             (self.no_worktree, "--no-worktree"),
@@ -813,6 +907,15 @@ fn no_more(words: &[String], most: usize, name: &str) -> Result<(), String> {
         Some(extra) => Err(format!("{name} does not take {extra}")),
         None => Ok(()),
     }
+}
+
+/// 命令 `name` 要的 `N` 个像素坐标，`what` 是它们的写法。
+fn pixels<const N: usize>(words: &[String], name: &str, what: &str) -> Result<[u32; N], String> {
+    let numbers: Vec<u32> = words
+        .iter()
+        .map(|word| word.parse().map_err(|_| format!("{name} takes pixels, not {word}")))
+        .collect::<Result<_, _>>()?;
+    numbers.try_into().map_err(|_| format!("{name} needs {what}"))
 }
 
 /// 命令 `name` 要的那一个位置参数；没有时报要的是 `what`，多了也报错。
