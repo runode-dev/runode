@@ -12,6 +12,7 @@ description: 提交前把 runode 的改动真正跑起来验证：先做静态�
 - 起 runode、跑命令行，一律经本目录的 `scripts/sandbox.sh`。它换掉 `HOME`（runode 的配置、数据、socket、日志都在 `$HOME/.runode` 下），去掉 `RUNODE_SOCKET`、`RUNODE_SESSION`、`RUNODE_BIN`，再起 `target/debug/runode`。
 - 不用 `make run`：它用真的家目录，和装好的 app 共用配置文件、看板之外的数据和 agent skill 的安装位置。
 - 不用 `make install`、`make restart`：它们替换 `/Applications/Runode.app`、让新宿主接手用户的会话，这个会话所在的终端也在里面。
+- 尽量不打扰用户：只要命令行能验的就用 `host`，不起 `app`。`app` 和 `perf-app` 会开窗口、抢到最前面，用户在用这台电脑时先问什么时候方便。
 - 只关自己起的进程。`sandbox.sh stop` 只关沙盒里的 app、拿着沙盒宿主锁的宿主（都要跑的是当前的可执行文件）和它们的后代；`ps` 里看到的别的 `runode --host`（`/Applications/Runode.app` 的，或者别人起的开发版）不要动。
 
 ## 第一步：静态检查和单测
@@ -52,6 +53,8 @@ $S host     # 只起宿主（runode --host --stay），给它一个空工作区�
 $S app      # 起桌面 app，它自己拉起宿主；等到宿主连得上、日志里出现 open_window，约 1 秒
 $S rn ...   # 在沙盒里跑一条命令行，比如 $S rn list
 $S smoke    # 命令行主流程，见下一步
+$S perf     # 性能，见第五步；不开窗口
+$S perf-app # 开窗时间、内存和空闲耗电，见第五步；窗口会反复弹出来，等用户离开才量
 $S logs     # 日志末尾和其中的 ERROR、WARN、panic；有 ERROR 或 panic 时退出码为 1
 $S stop     # 关 app、关宿主（连同它们起的 shell 和子进程），删沙盒目录；KEEP=1 $S stop 留着目录
 ```
@@ -114,6 +117,20 @@ agent 的状态靠前台进程和屏幕认，不用起真的 agent：用 C 编�
 
 SSH 主机、远程访问和手机配对、远程桌面、语音输入、自动更新要真的网络、设备或权限，沙盒不覆盖。改了这些时跑对应 crate 的单测，在汇报里写明没有实地验证。改了 `ssh` 或 `desktop` 里连 SSH 主机的部分（`host_client` 的 ssh、bridge）时跑 `make test-ssh`：经假 ssh 在本机临时家目录里测部署、桥接、断线重连和换构建后接手会话，会先另编一份构建号不同的 runode（留在 `target/debug/runode-test-old`），再编回正常的，全程约 30 秒。
 
+## 第五步：性能
+
+改了终端、协议、宿主、渲染，或者加了定时任务、监听、常驻的缓存时跑；为了提速或省内存的改动，改前改后各跑一遍，汇报里给两组数字。
+
+```sh
+$S perf       # 约 1 分钟，大半是打包；不开窗口
+$S perf-app   # 约 2 分钟，另加等用户离开的时间
+```
+
+- 两个都用 `make app` 打的包量：debug 构建不开优化，数字没有意义。各用自己的沙盒，量完自己收干净。
+- `perf` 量一条命令行往返、终端吐大量输出、宿主空闲时的 CPU 和吐完输出后多占的内存；`perf-app` 经 `scripts/perf.sh` 量开窗时间、内存、空闲时的 CPU 和唤醒次数。
+- `perf-app` 先等键盘鼠标三分钟没人动，最多等十分钟，等不到或者屏幕锁着就不量，退出码是 3，汇报里写「没量」。用户同意现在就量时用 `IDLE_SECS=0 $S perf-app`。
+- 上限写在 `scripts/perf.py` 开头，是在那里写明的机型上量的，别的机型只打印不判。超过上限就找原因，不调高上限，不重跑到通过为止。
+
 ## 判定和证据
 
 通过要同时满足：
@@ -122,6 +139,7 @@ SSH 主机、远程访问和手机配对、远程桌面、语音输入、自动�
 - `smoke` 打印 `smoke 通过`（改了界面时在 `$S app` 下也跑一遍）；
 - `$S logs` 退出码为 0（没有 ERROR、没有 panic），WARN 逐条看过、能解释；`stop` 之后 app 日志里的 `lost the connection to the host` 是关宿主引起的，不算；
 - 界面改动有 cua-operator 的逐步结果和截图，每步都和预期一致；
+- 第五步该跑的跑了，没有超过上限的；
 - `$S stop` 之后 `$S status` 显示宿主、app 都没在跑。
 
 汇报里贴的证据：检查命令的结论行、`smoke` 的输出、`logs` 里 ERROR/WARN 那一段、cua-operator 的截图路径。

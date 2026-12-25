@@ -148,6 +148,16 @@ mobile-operator 在会话列表里点开路径是 `…/repo` 的那一行，终�
 
 远程桌面要电脑那边有屏幕录制授权和采集进程，语音输入要下载识别模型和麦克风，推送要 `google-services.json` 和 Firebase，跨网络（iroh）要真的两张网，相机扫码在模拟器上只有假画面。改了这些时跑对应模块的单测和设备测试（`speech` 的识别测试要先把模型放到设备的 `/data/local/tmp/runode-speech-models`），界面部分能用 `DEMO=screen` 的看一眼，汇报里写明没有实地验证。
 
+## 第五步：性能
+
+改了启动、首页、终端渲染、连接，或者加了依赖、资源时跑；为了提速或省内存的改动，改前改后各跑一遍，汇报里给两组数字。
+
+```sh
+$A boot && $A perf    # boot 之后约 20 秒，发布构建没编过时多一两分钟
+```
+
+它把发布构建（用调试密钥签名）装到专用模拟器上，量冷启动、启动后的内存和 APK 大小；接着要验别的，重新 `$A install`。上限写在 `android.sh` 开头，是在那里写明的机型上量的，别的机型只打印不判。超过上限就找原因，不调高上限，不重跑到通过为止。模拟器里的数只能和它自己比，不代表真机；滚动掉帧和耗电没量，汇报里写明。
+
 ## 判定和证据
 
 通过要同时满足：
@@ -156,6 +166,7 @@ mobile-operator 在会话列表里点开路径是 `…/repo` 的那一行，终�
 - `prereqs` 全是 `ok`（重编过的写明重编了哪份）；
 - `launch` 成功；走过的每条流程，mobile-operator 的逐步结果和截图都和预期一致，配对时 `paired` 成功；
 - `$A logs` 退出码为 0：crash 缓冲区里没有 `dev.runode.mobile`，没有 ANR，沙盒宿主没有 ERROR、panic；app 的 E 行逐条看过、能解释；
+- 第五步该跑的跑了，没有超过上限的；
 - `$A stop` 之后 `$A status` 显示专用模拟器没开、远程访问没在听、沙盒没有了。
 
 `logs` 里常见、和改动无关的行：没有 `google-services.json` 时 `FirebaseApp` 的初始化 warning，`ashmem` 的 `Pinning is deprecated`，`hiddenapi` 访问 `AccessibilityNodeInfo` 的 selection（mobile-operator 读界面树时出现），离开配对页时相机预览的 `BufferQueue has been abandoned` 和 CameraX 的 `underreport`；宿主日志里只听 `127.0.0.1` 时 `cannot advertise remote access over Bonjour` 的 WARN。

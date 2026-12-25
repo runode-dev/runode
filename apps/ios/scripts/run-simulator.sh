@@ -4,6 +4,8 @@
 # 用哪台模拟器：IOS_SIM 给了就用这个名字或 UDID 的那台；没给时用已经开着的那台，都没开就开第一台可用的
 # iPhone。ghostty-vt 的 xcframework 还没编过时先编一份。
 #
+# IOS_SIM_HEADLESS=1 时不打开模拟器窗口。
+#
 # 用法：IOS_SIM="iPhone 18 Pro" apps/ios/scripts/run-simulator.sh
 set -euo pipefail
 
@@ -34,7 +36,7 @@ fi
 # 先开机，和下面的构建同时进行；已经开着时 boot 报错，不碍事。
 xcrun simctl boot "$udid" 2>/dev/null || true
 # 把模拟器窗口拿到前面；新版 Xcode 里 Simulator.app 换成了 DeviceHub.app。
-open -a Simulator 2>/dev/null || open -a DeviceHub 2>/dev/null || true
+[[ "${IOS_SIM_HEADLESS:-0}" == 1 ]] || open -a Simulator 2>/dev/null || open -a DeviceHub 2>/dev/null || true
 
 xcodebuild -project "$ios_dir/Runode.xcodeproj" -scheme Runode -configuration Debug \
   -destination "platform=iOS Simulator,id=$udid" -derivedDataPath "$derived" -quiet build

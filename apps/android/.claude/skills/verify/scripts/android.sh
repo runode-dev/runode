@@ -7,7 +7,7 @@
 # 专用 AVD 按名字认，没有就用本机已装的系统镜像建一台，留着复用。连着的真机和别的模拟器一律不用。
 # 专用 AVD 同一时间只给一个工作树用：开着、却不是这个工作树的 boot 起的时，boot 报错。
 #
-# 用法：android.sh prereqs|boot|install|launch|host|pair|paired|rn ARGS...|logs|shot FILE|lint-changed|status|stop
+# 用法：android.sh prereqs|boot|install|launch|host|pair|paired|rn ARGS...|logs|shot FILE|lint-changed|perf|status|stop
 #   prereqs       查 JDK、SDK、NDK、CMake 和三份原生库（libghostty-vt、librunode_tunnel.so、sherpa-onnx）在不在、
 #                 要不要重编；缺了或过期时退出码为 1，并打印该跑的 make 命令
 #   boot          起专用 AVD（没有就先建；默认不开窗口、不读写快照），等到开机完成，清掉上面 app 的数据，让 app
@@ -23,6 +23,8 @@
 #                 ERROR 或 panic 时退出码为 1
 #   shot FILE     截一张模拟器屏幕存到 FILE（PNG）
 #   lint-changed  跑 lint，从报告里挑出落在改动文件（相对 HEAD，含未跟踪的）上的问题；有就退出码为 1
+#   perf          要先 boot：发布构建用调试密钥签名后装上，量冷启动、启动后的内存和 APK 大小，超过上限时退出码为 1。
+#                 量完装着的是发布构建，接着验别的要重新 install
 #   status        专用 AVD、app、宿主、配对进程的状态
 #   stop          结束配对进程，关宿主、删沙盒，关掉本脚本起的模拟器；
 #                 KEEP=1 留着沙盒目录、配对输出和模拟器日志，KEEP_EMULATOR=1 留着模拟器
@@ -58,6 +60,12 @@ REMOTE_PORT="${REMOTE_PORT:-7877}"
 BOOT_SECS="${BOOT_SECS:-180}"
 READY_SECS="${READY_SECS:-20}"
 PAIR_SECS="${PAIR_SECS:-60}"
+# perf 的上限：毫秒、MB、MB，在 PERF_MACHINE 上量的，留了余量；别的机型只打印不判。
+PERF_MACHINE=Mac17,6
+PERF_LAUNCH_MS=1000
+PERF_MEMORY_MB=110
+PERF_SIZE_MB=140
+PERF_ROUNDS=5
 # 单次 adb 调用（shell 命令、截图、界面树）的上限，秒。
 ADB_SECS=30
 # adb 只自动认控制台端口在这个范围里的模拟器；控制台用偶数端口，adb 用下一个。
@@ -506,6 +514,46 @@ cmd_lint_changed() {
     return "$found"
 }
 
+cmd_perf() {
+    need_serial
+    local apk="$STATE/perf.apk" tools ms mb i best="" memory="" judge=1 bad=0
+    tools="$(find "$SDK/build-tools" -mindepth 1 -maxdepth 1 | sort -V | tail -n 1)"
+    # shellcheck disable=SC2064 # 现在就展开：退出时局部变量已经没了
+    trap "rm -f '$apk'" EXIT
+    [ -f "$HOME/.android/debug.keystore" ] || die "没有调试密钥，先 android.sh install 一次"
+    (cd "$ANDROID_DIR" && nice -n 10 ./gradlew :app:assembleRelease --console=plain -q)
+    "$tools/apksigner" sign --ks "$HOME/.android/debug.keystore" --ks-pass pass:android --v4-signing-enabled false --out "$apk" \
+        "$(find "$ANDROID_DIR/app/build/outputs/apk/release" -name '*.apk' | head -n 1)"
+    adb_s install -r "$apk" >/dev/null
+    # 照用户手机上装好后的样子，按基线配置文件编译；配置要先写进系统，否则 speed-profile 什么也不编。
+    dev_sh am broadcast -a androidx.profileinstaller.action.INSTALL_PROFILE \
+        -n "$PKG/androidx.profileinstaller.ProfileInstallReceiver" >/dev/null
+    dev_sh am force-stop "$PKG"
+    dev_sh cmd package compile -m speed-profile -f "$PKG" >/dev/null
+    dev_sh dumpsys package dexopt | grep -A 3 -F "[$PKG]" | grep -q 'status=speed-profile' || die "没有按基线配置文件编译上"
+    # 第一遍热身，不算。
+    for ((i = 0; i <= PERF_ROUNDS; i++)); do
+        ms="$(dev_sh am start -W -S -n "$ACTIVITY" | sed -n 's/^TotalTime: //p')"
+        [ -n "$ms" ] || die "am start 没给出启动时间"
+        sleep 2
+        mb="$(($(dev_sh dumpsys meminfo "$PKG" | awk '/TOTAL PSS:/ { print $3; exit }') / 1000))"
+        [ "$i" -gt 0 ] || continue
+        if [ -z "$best" ] || [ "$ms" -lt "$best" ]; then best="$ms"; fi
+        if [ -z "$memory" ] || [ "$mb" -lt "$memory" ]; then memory="$mb"; fi
+    done
+    [ "$(sysctl -n hw.model 2>/dev/null)" = "$PERF_MACHINE" ] || judge=0
+    perf_row() {
+        local mark="ok  "
+        if [ "$judge" = 1 ] && [ "$2" -gt "$3" ]; then mark=FAIL; bad=1; fi
+        echo "$mark  $1  $2 $4（上限 $3）"
+    }
+    perf_row "冷启动" "$best" "$PERF_LAUNCH_MS" 毫秒
+    perf_row "启动后的内存" "$memory" "$PERF_MEMORY_MB" MB
+    perf_row "APK 大小（两种 CPU 都在里面）" "$(($(wc -c <"$apk") / 1000000))" "$PERF_SIZE_MB" MB
+    [ "$judge" = 1 ] || echo "上限是在 ${PERF_MACHINE} 上量的，这台不判"
+    return "$bad"
+}
+
 cmd_status() {
     local avds pid
     avds="$("$EMULATOR" -list-avds 2>/dev/null || true)"
@@ -582,6 +630,7 @@ case "${1:-}" in
     logs) cmd_logs ;;
     shot) cmd_shot "${2:-}" ;;
     lint-changed) cmd_lint_changed ;;
+    perf) cmd_perf ;;
     status) cmd_status ;;
     stop) cmd_stop ;;
     *) sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 2 ;;

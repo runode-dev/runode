@@ -4,12 +4,16 @@
 # `$HOME/.config` 下；再去掉宿主给终端设的 RUNODE_SOCKET、RUNODE_SESSION、RUNODE_BIN，命令行才不会
 # 连到正在用的那个 runode。换了 HOME 后连配置、看板和窗口存档也是沙盒自己的一份。
 #
-# 用法：sandbox.sh host|app|rn ARGS...|smoke|status|logs|stop
+# 用法：sandbox.sh host|app|rn ARGS...|smoke|perf|perf-app|status|logs|stop
 #   host    只起宿主（`runode --host --stay`），给它一个空工作区，等到命令行连得上
 #   app     起桌面 app（它自己拉起宿主），等到宿主连得上、窗口开出来；ONBOARDING=1 时第一次启动打开引导页；
 #           接着副屏时窗口开在副屏上，不挡主屏（验引导页时除外）
 #   rn      在沙盒里跑一条 runode 命令行，比如 `sandbox.sh rn list --json`
 #   smoke   用命令行走一遍主流程：开终端、打命令、等它跑完、读输出、看板加删任务、关终端
+#   perf    打一份 Runode.app（make app，不安装），在单独的沙盒里起它的宿主，量命令行往返、终端大量输出、空闲
+#           CPU 和内存，超过上限时退出码为 1；不开窗口
+#   perf-app  用同一份 Runode.app 量开窗时间、内存和空闲耗电。窗口会反复弹到最前面，所以先等
+#           键盘鼠标 IDLE_SECS 秒没动过，最多等 IDLE_WAIT 秒，等不到就不量，退出码为 3
 #   status  沙盒目录和里面在跑什么
 #   logs    宿主和 app 的日志末尾，并列出 ERROR、WARN 和 panic；有 ERROR 或 panic 时退出码为 1
 #   stop    关掉 app 和宿主（连同它们起的 shell 和子进程），删掉沙盒目录；KEEP=1 时留着目录看日志
@@ -23,6 +27,8 @@
 #   RUNODE_VERIFY_BIN   要跑的 runode，默认当前工作树的 target/debug/runode（认 CARGO_TARGET_DIR）；也可以是
 #                       `make app` 打出的 Runode.app 里的 Contents/MacOS/runode
 #   READY_SECS          等就绪的上限，默认 20 秒
+#   IDLE_SECS           perf-app 开始前键盘鼠标要有多久没动过，默认 180 秒；用户同意现在就量时设 0
+#   IDLE_WAIT           perf-app 最多等多久，默认 600 秒
 set -euo pipefail
 
 ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
@@ -30,6 +36,8 @@ SANDBOX="${RUNODE_VERIFY_HOME:-/tmp/runode-verify-$(printf '%s' "$ROOT" | shasum
 # 沙盒目录里的标记文件：没有它的目录不当沙盒用，`stop` 也不删。
 MARK=.runode-verify-sandbox
 READY_SECS="${READY_SECS:-20}"
+IDLE_SECS="${IDLE_SECS:-180}"
+IDLE_WAIT="${IDLE_WAIT:-600}"
 BIN="${RUNODE_VERIFY_BIN:-${CARGO_TARGET_DIR:-$ROOT/target}/debug/runode}"
 # 写成绝对路径：起进程用的就是这个字符串，`ps -o comm=` 报回来的也是它，靠它认进程。
 if [ -d "$(dirname "$BIN")" ]; then BIN="$(cd "$(dirname "$BIN")" && pwd -P)/$(basename "$BIN")"; fi
@@ -277,6 +285,52 @@ cmd_smoke() {
     echo "smoke 通过"
 }
 
+# 打一份 Runode.app，设好 $APP。debug 构建不开优化，量出来的数没有意义。
+build_app() {
+    nice make -C "$ROOT" --no-print-directory app APP_PROFILE=local >/dev/null || die "make app 没过，直接跑一遍 make app 看报错"
+    APP="$ROOT/target/local/bundle/Runode.app"
+}
+
+cmd_perf() {
+    build_app
+    RUNODE_VERIFY_BIN="$APP/Contents/MacOS/runode" RUNODE_VERIFY_HOME="$SANDBOX-perf" "$0" perf-host
+}
+
+# 在 $SANDBOX 里起 $BIN 的宿主，量完关掉。
+cmd_perf_host() {
+    trap cmd_stop EXIT
+    trap 'exit 130' INT TERM
+    cmd_host
+    HOST_PID="$(host_pid)" /usr/bin/python3 -I "$ROOT/.claude/skills/verify/scripts/perf.py" "$BIN" "$SANDBOX"
+}
+
+# 锁屏时窗口不画，量不了。
+screen_locked() { [ "$(ioreg -n Root -d 1 -a | plutil -extract IOConsoleUsers.0.CGSSessionScreenIsLocked raw - 2>/dev/null)" = true ]; }
+
+idle_seconds() { ioreg -c IOHIDSystem -d 4 | awk '/"HIDIdleTime"/ { print int($NF / 1e9); exit }'; }
+
+cmd_perf_app() {
+    local deadline
+    build_app
+    deadline=$((SECONDS + IDLE_WAIT))
+    until [ "$(idle_seconds)" -ge "$IDLE_SECS" ]; do
+        if [ "$SECONDS" -ge "$deadline" ]; then
+            echo "没量：用户在用这台电脑" >&2
+            exit 3
+        fi
+        sleep 10
+    done
+    if screen_locked; then
+        echo "没量：屏幕锁着，窗口画不出来" >&2
+        exit 3
+    fi
+    PERF_RESULT="$(mktemp -t runode-perf-app)"
+    trap 'rm -f "$PERF_RESULT"' EXIT
+    # 量的这一会儿不熄屏。
+    caffeinate -d "$ROOT/scripts/perf.sh" --json --rounds 3 --settle 10 --samples 3 "$APP" >"$PERF_RESULT"
+    /usr/bin/python3 -I "$ROOT/.claude/skills/verify/scripts/perf.py" app "$PERF_RESULT"
+}
+
 cmd_status() {
     echo "沙盒：$SANDBOX"
     echo "可执行文件：$BIN"
@@ -393,6 +447,9 @@ case "${1:-}" in
     app) cmd_app ;;
     rn) shift; cmd_rn "$@" ;;
     smoke) cmd_smoke ;;
+    perf) cmd_perf ;;
+    perf-host) cmd_perf_host ;;
+    perf-app) cmd_perf_app ;;
     status) cmd_status ;;
     logs) cmd_logs ;;
     stop) cmd_stop ;;

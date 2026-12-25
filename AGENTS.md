@@ -4,6 +4,8 @@
 
 根目录的 `skills/` 放教 agent 用 runode 的 skill：`skills/runode/SKILL.md` 是入口，不是每次都用得上的细节放在 `references/<主题>.md`，由 `SKILL.md` 链过去，skill 下只能放这两种文件。加 skill 或 reference 只加文件，不改代码：`agent-skill` 的构建脚本把 `skills/` 下的文件全部编进二进制，它的测试核对元数据、链接和编进去的内容。skill 跟着 app 发布，改了要发版才到用户手里。用户在引导页、菜单的「安装 Agent Skill」或 `runode skill install` 装，装法照 `npx skills add -g` 的布局：正本在 `~/.agents/skills/<名字>/`，Claude Code 这类不读那里的 agent 的目录里放指向正本的链接，Windows 上放副本。正本里有 `.runode-files` 的是 runode 装的，app 启动时换成这一版编进去的；接管 npx 装的那份时删掉 npx lock 文件里的这一项，免得 `npx skills update` 再换回去。
 
+教 agent 验证改动的 verify skill 另外放：桌面、宿主和命令行的在 `.claude/skills/verify/`，手机端的在 `apps/ios`、`apps/android` 各自的 `.claude/skills/verify/`。`.agents/skills/verify-*` 是指向它们的软链，给 Codex 用，只改前者。Codex 的沙箱不让监听端口，也起不了模拟器，verify 的脚本要申请到沙箱外执行；skill 里交给 `mobile-operator`、`cua-operator` 的步骤，没有这两个子 agent 时用手头的手机、桌面操作工具自己走。
+
 | 目录 | 职责 | 可以依赖 |
 | --- | --- | --- |
 | `paths` | 配置、数据和缓存放在哪（`Dirs`；Linux 上宿主的 socket 和锁按机器分目录，家目录在 NFS 上共享时各台机器各跑各的宿主），以及覆盖写用户手写过的文件（`replace_file`）、新建只有自己能读写的文件（`private_options`）；另起 runode 自己、把它的位置写进文件和环境时用哪个可执行文件（`runode_exe`，从 AppImage 跑时是 AppImage 文件本身，不是挂载点里的）；Windows 上私有目录只让自己、SYSTEM 和管理员进 | std、windows-sys（Windows） |

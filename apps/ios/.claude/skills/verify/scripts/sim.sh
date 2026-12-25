@@ -5,7 +5,7 @@
 # 只用专用的那台模拟器：别的模拟器上的 Runode 可能已经和用户自己的电脑配过对，在那里点按会动到用户真的终端。
 # 专用的这台按名字认，没有就建一台，留着复用（第一次开机慢）；每次 up 都卸掉重装 app，它只认得沙盒宿主。
 #
-# 用法：sim.sh device|up|launch [ARG...]|host|pair|paired|sandbox ARG...|status|logs|shot FILE|down
+# 用法：sim.sh device|up|launch [ARG...]|host|pair|paired|sandbox ARG...|status|logs|shot FILE|down|perf
 #   device   打印专用模拟器的 UDID，没有就先建一台；不开机
 #   up       找到或建好专用模拟器并开机，卸掉上面的 Runode，调试构建（run-simulator.sh）、装上、启动，等它连上界面
 #   launch   重启 app，ARG 原样交给它（比如 -runode-demo terminal），等它连上界面
@@ -18,6 +18,8 @@
 #   logs     从 up 起 app 自己的日志、Runode 进程的 fault 和崩溃报告；有崩溃报告时退出码为 1
 #   shot     模拟器截图存到 FILE
 #   down     停 pair、关沙盒宿主（删沙盒目录）、关 app；模拟器在 up 之前关着就关机；删状态目录
+#   perf     单独跑，不用先 up：发布构建装到专用模拟器上，量冷启动到画出第一帧、启动后的内存和包的大小，超过上限时
+#            退出码为 1；量完卸掉 app、恢复模拟器原来的开关状态
 #
 # 专用模拟器只有一台，同一时间只给一个工作树用：up 记下是哪个工作树，在它 down 之前，别的工作树跑读状态的
 # 子命令（up、launch、pair、paired、status、logs、shot、down）都报错。
@@ -25,6 +27,7 @@
 # 环境变量：
 #   RUNODE_VERIFY_SIM       专用模拟器的名字，默认 Runode Verify，要以它开头
 #   RUNODE_VERIFY_SIM_TYPE  建专用模拟器时的机型名，比如 "iPad Pro 11-inch (M5)"；默认最新 iOS 上第一台 iPhone 的机型
+#   WINDOW=1                up 时打开模拟器窗口；默认不开，截图和点按都不需要它
 #   RUNODE_VERIFY_HOME      沙盒目录，默认 /tmp/runode-ios-<工作树路径的短哈希>，和桌面验证的沙盒分开
 #   READY_SECS              等 app 连上界面、等远程访问监听的上限，默认 30 秒
 #   BOOT_SECS               等模拟器开机的上限，默认 180 秒
@@ -37,6 +40,12 @@ BUNDLE=dev.runode.mobile
 READY_SECS="${READY_SECS:-30}"
 BOOT_SECS="${BOOT_SECS:-180}"
 PAIR_SECS="${PAIR_SECS:-60}"
+# perf 的上限：毫秒、MB、MB，在 PERF_MACHINE 上量的，留了余量；别的机型只打印不判。
+PERF_MACHINE=Mac17,6
+PERF_LAUNCH_MS=2500
+PERF_MEMORY_MB=60
+PERF_SIZE_MB=90
+PERF_ROUNDS=5
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(git -C "$HERE" rev-parse --show-toplevel)"
 IOS="$ROOT/apps/ios"
@@ -184,10 +193,15 @@ cmd_up() {
     echo "$ROOT" >"$STATE/root"
     udid="$(ensure_udid)"
     echo "$udid" >"$STATE/udid"
-    # 只在第一次 up 时记：down 照这个决定关不关机、关不关模拟器窗口。
+    # 只在第一次 up 时记：down 照这个决定关不关机。
     if [ ! -e "$STATE/booted-before" ]; then
         if [ "$(device_state "$udid")" = Booted ]; then echo 1; else echo 0; fi >"$STATE/booted-before"
-        if gui_running; then echo 1; else echo 0; fi >"$STATE/gui-before"
+    fi
+    # 0 是这次由 up 打开的窗口，哪一次 up 打开的都算。
+    if [ "${WINDOW:-0}" = 1 ] && ! gui_running; then
+        echo 0 >"$STATE/gui-before"
+    elif [ ! -e "$STATE/gui-before" ]; then
+        echo 1 >"$STATE/gui-before"
     fi
     since="$(now)"
     echo "$since" >"$STATE/since"
@@ -196,7 +210,7 @@ cmd_up() {
     # 全新安装：配过的电脑、设置都清掉，只会连这次的沙盒宿主。
     xcrun simctl terminate "$udid" "$BUNDLE" 2>/dev/null || true
     xcrun simctl uninstall "$udid" "$BUNDLE"
-    if ! IOS_SIM="$udid" "$IOS/scripts/run-simulator.sh" >"$STATE/build.log" 2>&1; then
+    if ! IOS_SIM="$udid" IOS_SIM_HEADLESS=$((1 - ${WINDOW:-0})) "$IOS/scripts/run-simulator.sh" >"$STATE/build.log" 2>&1; then
         tail -n 40 "$STATE/build.log" >&2
         die "构建、安装或启动失败，上面是输出末尾，完整的在 $STATE/build.log"
     fi
@@ -372,6 +386,82 @@ cmd_down() {
     echo "已收干净：状态目录 $STATE 已删"
 }
 
+# 冷启动一次，把「毫秒 内存MB」写到标准输出：从进程建好到系统记下第一帧画完；内存在第一帧之后读。
+perf_round() {
+    local udid="$1" since pid deadline ms="" out
+    since="$(now)"
+    pid="$(launched_pid "$(xcrun simctl launch --terminate-running-process "$udid" "$BUNDLE")")"
+    sleep 3
+    deadline=$((SECONDS + READY_SECS))
+    until [ -n "$ms" ]; do
+        kill -0 "$pid" 2>/dev/null || die "app（pid ${pid}）在画出第一帧前退出了"
+        [ "$SECONDS" -lt "$deadline" ] || die "等了 ${READY_SECS} 秒没查到第一帧的记录"
+        out="$(xcrun simctl spawn "$udid" log show --start "$since" --signpost --style ndjson --predicate \
+            "(process == \"SpringBoard\" AND eventMessage CONTAINS \":${pid}] Bootstrap success\") OR (processIdentifier == $pid AND signpostName == \"ApplicationFirstFramePresentation\")" 2>/dev/null)"
+        ms="$(/usr/bin/python3 -I -c '
+import datetime, json, sys
+at = {}
+for line in sys.stdin:
+    if line.startswith("{\"") and "timestamp" in line:
+        e = json.loads(line)
+        kind = "start" if "Bootstrap success" in (e.get("eventMessage") or "") else e.get("signpostType")
+        at[kind] = datetime.datetime.strptime(e["timestamp"], "%Y-%m-%d %H:%M:%S.%f%z")
+if "start" in at and "end" in at:
+    print(round((at["end"] - at["start"]).total_seconds() * 1000))
+' <<<"$out")"
+        [ -n "$ms" ] || sleep 0.5
+    done
+    # footprint 不能往标准输出写 JSON。
+    footprint -j "$PERF_TMP/footprint.json" "$pid" >/dev/null || die "读不到 app（pid ${pid}）的内存，它可能退出了"
+    echo "$ms $(/usr/bin/python3 -I -c 'import json, sys; print(round(json.load(open(sys.argv[1]))["processes"][0]["footprint"] / 1e6))' "$PERF_TMP/footprint.json")"
+}
+
+cmd_perf() {
+    local udid derived="$IOS/build/dd-perf" app was i ms mb best="" memory="" size judge bad=0
+    mkdir "$STATE" 2>/dev/null || die "模拟器正用着（状态目录 ${STATE}），先 sim.sh down"
+    echo "$ROOT" >"$STATE/root"
+    PERF_TMP="$(mktemp -d)"
+    trap 'rm -rf "$PERF_TMP" "$STATE"' EXIT
+    udid="$(ensure_udid)"
+    was="$(device_state "$udid")"
+    # shellcheck disable=SC2064 # 现在就展开：退出时局部变量已经没了
+    trap "rm -rf '$PERF_TMP' '$STATE'; xcrun simctl uninstall '$udid' '$BUNDLE' 2>/dev/null || true; [ '$was' = Booted ] || xcrun simctl shutdown '$udid' 2>/dev/null || true" EXIT
+    [ "$was" = Booted ] || xcrun simctl boot "$udid"
+    "$IOS/scripts/build-ghostty-vt.sh" --if-missing
+    # 发布配置默认连 x86_64 也编，libghostty-vt 没有那一份。
+    if ! nice -n 10 xcodebuild -project "$IOS/Runode.xcodeproj" -scheme Runode -configuration Release \
+        -destination "platform=iOS Simulator,id=$udid" -derivedDataPath "$derived" -quiet ONLY_ACTIVE_ARCH=YES build \
+        >"$PERF_TMP/build.log" 2>&1; then
+        { grep -E 'error:' "$PERF_TMP/build.log" || tail -n 40 "$PERF_TMP/build.log"; } | head -n 40 >&2 || true
+        die "发布构建失败"
+    fi
+    app="$derived/Build/Products/Release-iphonesimulator/Runode.app"
+    bounded "$BOOT_SECS" xcrun simctl bootstatus "$udid" -b >/dev/null
+    xcrun simctl uninstall "$udid" "$BUNDLE"
+    xcrun simctl install "$udid" "$app"
+    # 装完第一次启动要建系统的缓存，不算。
+    perf_round "$udid" >/dev/null
+    for ((i = 0; i < PERF_ROUNDS; i++)); do
+        read -r ms mb <<<"$(perf_round "$udid")"
+        [ -n "$ms" ] || die "没量到，看上面的报错"
+        if [ -z "$best" ] || [ "$ms" -lt "$best" ]; then best="$ms"; fi
+        if [ -z "$memory" ] || [ "$mb" -lt "$memory" ]; then memory="$mb"; fi
+    done
+    size="$(du -sm "$app" | cut -f1)"
+    judge=1
+    [ "$(sysctl -n hw.model)" = "$PERF_MACHINE" ] || judge=0
+    perf_row() {
+        local mark="ok  "
+        if [ "$judge" = 1 ] && [ "$2" -gt "$3" ]; then mark=FAIL; bad=1; fi
+        echo "$mark  $1  $2 $4（上限 $3）"
+    }
+    perf_row "冷启动到第一帧" "$best" "$PERF_LAUNCH_MS" 毫秒
+    perf_row "启动后的内存" "$memory" "$PERF_MEMORY_MB" MB
+    perf_row "模拟器包的大小" "$size" "$PERF_SIZE_MB" MB
+    [ "$judge" = 1 ] || echo "上限是在 ${PERF_MACHINE} 上量的，这台不判"
+    return "$bad"
+}
+
 case "${1:-}" in
     device) ensure_udid ;;
     up) cmd_up ;;
@@ -384,5 +474,6 @@ case "${1:-}" in
     logs) cmd_logs ;;
     shot) shift; cmd_shot "${1:-}" ;;
     down) cmd_down ;;
+    perf) cmd_perf ;;
     *) sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
