@@ -1,6 +1,7 @@
 //! 远程桌面不碰界面的部分：被看的电脑上采集一块屏幕、编成低延迟的硬件 HEVC 或 H.264（`Capture`），把观看端
 //! （手机或桌面 app）发来的鼠标和键盘输入注入系统（`Injector`）；桌面 app 当观看端时把画面解回来
-//! （`Decoder`）。传输和协议不在这里。
+//! （`Decoder`）。手机模拟器的画面也在这里换成观看端认的帧：没编过的编出来（`SurfaceFeed`），编过的换个写法
+//! （`AnnexB`）。传输和协议不在这里。
 //!
 //! macOS 上 ScreenCaptureKit 采集，VideoToolbox 编解码，CoreGraphics 注入；采集要「屏幕录制」的授权，
 //! 注入要「辅助功能」的授权，都按调用进程的责任进程记（`permissions`）。Windows 上 DXGI 桌面复制
@@ -34,7 +35,9 @@ pub use keys::key_strokes;
 #[cfg(target_os = "linux")]
 pub use linux::adopt_session;
 #[cfg(target_os = "macos")]
-pub use mac::PixelBuffer;
+pub use mac::{PixelBuffer, Shrinker, SurfaceFeed};
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+pub use nal::AnnexB;
 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 pub use platform::{Capture, Injector, KeepAwake, Keyframes};
 #[cfg(any(target_os = "macos", windows))]

@@ -5,14 +5,20 @@ mod awake;
 mod capture;
 mod decoder;
 mod encoder;
+mod feed;
 mod input;
 mod mode;
+mod shrink;
+mod surface;
 
 pub use awake::KeepAwake;
-pub use capture::{Capture, Keyframes};
+pub use capture::Capture;
 pub use decoder::{Decoded, Decoder, PixelBuffer};
+pub use feed::Keyframes;
 pub use input::Injector;
 pub(crate) use mode::{apply, current, modes, reset};
+pub use shrink::Shrinker;
+pub use surface::SurfaceFeed;
 
 use crate::{Display, Permissions};
 

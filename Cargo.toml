@@ -128,6 +128,9 @@ objc2-core-media = { version = "0.3", default-features = false }
 objc2-core-video = { version = "0.3", default-features = false }
 objc2-core-graphics = { version = "0.3", default-features = false }
 objc2-core-foundation = { version = "0.3", default-features = false }
+# iOS 模拟器的屏幕是一块 IOSurface，编之前用 CoreImage 转正、缩放。
+objc2-io-surface = { version = "0.3", default-features = false }
+objc2-core-image = { version = "0.3", default-features = false }
 objc2-security = { version = "0.3", default-features = false }
 # 语音输入：用 AVAudioEngine 的语音处理录麦克风，系统消掉本机外放的声音。
 objc2-avf-audio = { version = "0.3", default-features = false }

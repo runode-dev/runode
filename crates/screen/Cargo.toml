@@ -12,19 +12,21 @@ tracing.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2.workspace = true
-objc2-foundation = { workspace = true, features = ["std", "NSArray", "NSError", "NSString"] }
+objc2-foundation = { workspace = true, features = ["std", "NSArray", "NSDictionary", "NSError", "NSNull", "NSString"] }
 objc2-core-foundation = { workspace = true, features = ["std", "CFArray", "CFBase", "CFDictionary", "CFNumber", "CFString", "CFCGTypes"] }
 objc2-core-graphics = { workspace = true, features = ["std", "CGDirectDisplay", "CGDisplayConfiguration", "CGError", "CGEvent", "CGEventTypes", "CGRemoteOperation", "CGSession", "CGWindow", "libc"] }
 objc2-core-media = { workspace = true, features = ["std", "objc2-core-video", "CMBase", "CMBlockBuffer", "CMFormatDescription", "CMSampleBuffer", "CMSync", "CMTime"] }
-objc2-core-video = { workspace = true, features = ["std", "CVBuffer", "CVImageBuffer", "CVPixelBuffer"] }
-objc2-video-toolbox = { workspace = true, features = ["std", "objc2-core-media", "objc2-core-video", "VTBase", "VTCompressionProperties", "VTCompressionSession", "VTDecompressionSession", "VTErrors", "VTSession"] }
+objc2-core-image = { workspace = true, features = ["std", "CIContext", "CIImage", "objc2-core-foundation", "objc2-core-graphics", "objc2-core-video", "objc2-io-surface"] }
+objc2-core-video = { workspace = true, features = ["std", "CVBase", "CVBuffer", "CVImageBuffer", "CVPixelBuffer", "CVPixelBufferPool", "CVReturn"] }
+objc2-io-surface = { workspace = true, features = ["std", "objc2-core-foundation", "IOSurfaceRef"] }
+objc2-video-toolbox = { workspace = true, features = ["std", "objc2-core-media", "objc2-core-video", "VTBase", "VTCompressionProperties", "VTCompressionSession", "VTDecompressionSession", "VTErrors", "VTPixelTransferSession", "VTSession"] }
 objc2-screen-capture-kit = { workspace = true, features = ["std", "block2", "dispatch2", "objc2-core-media", "objc2-core-graphics", "SCError", "SCShareableContent", "SCStream"] }
 block2.workspace = true
 dispatch2 = { workspace = true, features = ["std", "alloc", "objc2"] }
 
-# 往返测试要自己建、填 `CVPixelBuffer`。
+# 编码的测试要自己往 IOSurface 里画。
 [target.'cfg(target_os = "macos")'.dev-dependencies]
-objc2-core-video = { workspace = true, features = ["CVBase", "CVReturn"] }
+objc2-io-surface = { workspace = true, features = ["IOSurfaceTypes", "libc"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # portal 的恢复令牌存在数据目录里。

@@ -54,7 +54,6 @@ fn kind(codec: Codec, unit: &[u8]) -> Unit {
 
 /// Annex B 码流里依次的 NAL 单元：`00 00 01` 起始码之间的字节，去掉结尾补的 0（四字节起始码多出的那个
 /// 0 也在里面）。
-#[cfg(any(windows, target_os = "linux", test))]
 fn annex_b_units(data: &[u8]) -> Vec<&[u8]> {
     let starts: Vec<usize> =
         data.windows(3).enumerate().filter(|(_, w)| *w == [0, 0, 1]).map(|(at, _)| at + 3).collect();
@@ -73,7 +72,6 @@ fn annex_b_units(data: &[u8]) -> Vec<&[u8]> {
 
 /// 把 Annex B 的一帧换成 `VideoFrame` 的写法：参数集单拿出来（不带长度字段），访问单元分隔符丢掉，
 /// 其余的 NAL 单元前面换成长度字段。
-#[cfg(any(windows, target_os = "linux", test))]
 pub(crate) fn from_annex_b(codec: Codec, data: &[u8]) -> (Vec<u8>, Vec<Vec<u8>>) {
     let mut out = Vec::with_capacity(data.len() + 16);
     let mut parameter_sets = Vec::new();
@@ -103,10 +101,22 @@ pub(crate) fn to_annex_b(data: &[u8], parameter_sets: &[Vec<u8>]) -> Vec<u8> {
     out
 }
 
+/// 把别处编好的 H.264 一帧帧换成 `VideoFrame`，记着流里最近一份参数集。
+#[derive(Default)]
+pub struct AnnexB {
+    parameter_sets: Vec<Vec<u8>>,
+}
+
+impl AnnexB {
+    /// 换一帧 Annex B 码流；没有画面、或者关键帧前面一直没来过参数集时为空。
+    pub fn frame(&mut self, data: &[u8], pts_us: i64) -> Option<crate::VideoFrame> {
+        video_frame(Codec::H264, data, &mut self.parameter_sets, Vec::new, pts_us)
+    }
+}
+
 /// 一帧 Annex B 码流换成 `VideoFrame`。关键帧里带了参数集就记进 `known`；没带时补上 `known` 里记着的，`known`
 /// 也空着时先记下 `fallback` 给的。关键帧怎么也拿不到参数集、或者码流里没有画面时为 `None`，前者调用方要再要
 /// 一帧关键帧。
-#[cfg(any(windows, target_os = "linux", test))]
 pub(crate) fn video_frame(
     codec: Codec,
     annex_b: &[u8],
