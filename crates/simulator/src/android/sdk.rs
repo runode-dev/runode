@@ -65,10 +65,17 @@ impl Sdk {
         })
     }
 
-    /// 对编号是 `serial` 的模拟器跑 adb。
+    /// 对编号是 `serial` 的模拟器里的手机跑 adb。先等它连上：从快照恢复的手机说开机完成以后，adb 还可能断开重连一次。
     pub(super) fn adb(&self, serial: &str) -> Command {
         let mut command = Command::new(&self.adb);
-        command.args(["-s", serial]);
+        command.args(["-s", serial, "wait-for-device"]);
+        command
+    }
+
+    /// 给编号是 `serial` 的模拟器自己的控制台发命令，手机还没连上、连不上时也行。
+    pub(super) fn console(&self, serial: &str) -> Command {
+        let mut command = Command::new(&self.adb);
+        command.args(["-s", serial, "emu"]);
         command
     }
 
@@ -84,7 +91,7 @@ impl Sdk {
             .into_iter()
             .filter_map(|(serial, online)| {
                 // 刚起来、正在退出的模拟器问不到名字。
-                let said = tool::text(self.adb(&serial).args(["emu", "avd", "name"]), QUICK).ok()?;
+                let said = tool::text(self.console(&serial).args(["avd", "name"]), QUICK).ok()?;
                 let avd = said.lines().next()?.trim().to_owned();
                 Some(Emulator { serial, avd, online })
             })

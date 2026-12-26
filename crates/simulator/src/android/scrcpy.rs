@@ -186,8 +186,8 @@ impl Device for Phone {
             SimulatorButton::Rotate => {
                 let (width, height) = self.sdk.screen_size(&self.serial)?;
                 let gravity = if width > height { "0:9.81:0" } else { "9.81:0:0" };
-                let args = ["emu", "sensor", "set", "acceleration", gravity];
-                return tool::run(self.sdk.adb(&self.serial).args(args), QUICK).map(drop);
+                let args = ["sensor", "set", "acceleration", gravity];
+                return tool::run(self.sdk.console(&self.serial).args(args), QUICK).map(drop);
             }
         };
         self.keycode(code, 0)

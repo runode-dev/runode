@@ -69,7 +69,7 @@ pub(crate) fn manage(avd: &str, action: &SimulatorAction, logs: &Path) -> io::Re
     let serial = sdk.serial(avd)?;
     match action {
         SimulatorAction::Shutdown => {
-            tool::run(sdk.adb(&serial).args(["emu", "kill"]), QUICK)?;
+            tool::run(sdk.console(&serial).arg("kill"), QUICK)?;
             let deadline = Instant::now() + SHUTDOWN_TIMEOUT;
             while sdk.attached()?.iter().any(|(attached, _)| *attached == serial) {
                 if Instant::now() >= deadline {
