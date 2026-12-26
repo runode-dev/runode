@@ -175,6 +175,8 @@ fn verify(file: &Path, thumbprint: &str, version: &str) -> Result<(), Error> {
 fn signature(file: &Path) -> Result<authenticode::Signed, String> {
     let mut command = Command::new("powershell.exe");
     command
+        // app 从 PowerShell 7 里打开时这里指着它的模块，Windows 自带的这一版载不了，用不了 Get-AuthenticodeSignature。
+        .env_remove("PSModulePath")
         .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", authenticode::SCRIPT])
         .env("RUNODE_FILE", file);
     runode_subprocess::hide_window(&mut command);

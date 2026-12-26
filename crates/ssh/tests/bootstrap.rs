@@ -423,13 +423,21 @@ fn uploads_are_private() {
 }
 
 /// 像 Windows 的 OpenSSH 那样把命令行原样交给 cmd 解释，家目录设成 `home`。stdin 先写进文件再交过去：
-/// tar.exe 从匿名管道读 zip 时报错，sshd 交来的 stdin 不是匿名管道。
+/// tar.exe 从匿名管道读 zip 时报错，sshd 交来的 stdin 不是匿名管道。命令自己起 cmd 的，`PSModulePath` 设成默认
+/// shell 是 PowerShell 7 时的样子；别的由默认 shell 直接起 PowerShell，PowerShell 7 那时会自己换掉这个变量。
 #[cfg(windows)]
 fn run_cmd(home: &std::path::Path, command: &str, stdin: &[u8]) -> std::process::Output {
     use std::{os::windows::process::CommandExt as _, process::Stdio};
     let input = home.join(format!("stdin-{}", std::time::SystemTime::UNIX_EPOCH.elapsed().unwrap().as_nanos()));
     std::fs::write(&input, stdin).unwrap();
-    let output = Command::new("cmd.exe")
+    let mut cmd = Command::new("cmd.exe");
+    if command.starts_with("cmd ") {
+        cmd.env(
+            "PSModulePath",
+            r"C:\Program Files\PowerShell\7\Modules;C:\Windows\System32\WindowsPowerShell\v1.0\Modules",
+        );
+    }
+    let output = cmd
         .raw_arg(format!("/c {command}"))
         .env("USERPROFILE", home)
         .stdin(Stdio::from(std::fs::File::open(&input).unwrap()))

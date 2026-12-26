@@ -24,10 +24,11 @@ const CMD_LINE_MAX: usize = 8191;
 /// 家目录（最长是 Windows 路径的上限 260）。
 const CMD_LINE_ROOM: usize = 512;
 
-/// 交给 ssh 的一行远端命令：进家目录，再跑 `script`。
+/// 交给 ssh 的一行远端命令：进家目录，再跑 `script`。默认 shell 是 PowerShell 7 时，`PSModulePath` 指着它的模块，
+/// Windows 自带的 PowerShell 载不了，没有 `Get-FileHash`，所以先清掉。
 fn wrap(script: &str) -> String {
     debug_assert!(!script.contains(['"', '$', '`', '\n', '^']), "脚本里有远端 shell 解释不了的字符：{script}");
-    format!(r#"cmd /d /v:on /c "cd /d !USERPROFILE! || exit 1 & {script}""#)
+    format!(r#"cmd /d /v:on /c "set PSModulePath=& cd /d !USERPROFILE! || exit 1 & {script}""#)
 }
 
 /// 家目录下的相对路径，cmd 的写法。
