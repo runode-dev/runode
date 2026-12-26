@@ -36,6 +36,8 @@ pub(crate) struct Proc {
     pub memory: u64,
     pub cpu: f32,
     pub helper: Option<Helper>,
+    /// 是一台开着的手机模拟器。
+    pub simulator: bool,
 }
 
 /// runode 按需拉起的子进程，按命令行认：这个 app 的可执行文件加一个参数。采集进程和拉起它的进程脱开，
@@ -109,6 +111,11 @@ impl Procs {
         let mut helpers: Vec<_> = self.procs.iter().filter_map(|(&pid, proc)| Some((proc.helper?, pid))).collect();
         helpers.sort_unstable();
         helpers
+    }
+
+    /// 有手机模拟器开着，正在开机、关机的也算。
+    pub(crate) fn runs_simulator(&self) -> bool {
+        self.procs.values().any(|proc| proc.simulator)
     }
 
     /// 只算 `pid` 这一个进程。
@@ -323,7 +330,8 @@ fn parse_ps(text: &str, exe: &str) -> HashMap<u32, Proc> {
                 Some((&flag, command)) if command.iter().copied().eq(exe.split_whitespace()) => Helper::from_flag(flag),
                 _ => None,
             };
-            Some((pid, Proc { ppid, memory: rss, cpu, helper }))
+            let simulator = runode_simulator::is_simulator_process(&args);
+            Some((pid, Proc { ppid, memory: rss, cpu, helper, simulator }))
         })
         .collect()
 }
@@ -487,7 +495,7 @@ mod tests {
             exe,
         );
         assert_eq!(procs.len(), 5);
-        assert_eq!(procs[&200], Proc { ppid: 1, memory: 2048 * 1024, cpu: 12.5, helper: None });
+        assert_eq!(procs[&200], Proc { ppid: 1, memory: 2048 * 1024, cpu: 12.5, helper: None, simulator: false });
         assert_eq!(procs[&500].helper, None);
         assert_eq!(Procs::new(procs).helpers(), [(Helper::Speech, 300), (Helper::Screen, 400)]);
     }

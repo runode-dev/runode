@@ -1867,6 +1867,7 @@ screen_viewer:
   mode_failed: "换不了分辨率：%{reason}"
 simulators:
   title: 模拟器
+  title_running: 模拟器（有正在运行的）
   listing: 正在查找模拟器…
   list_failed: 列不出模拟器
   booted: 运行中

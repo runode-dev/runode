@@ -1,7 +1,7 @@
 //! 标题栏右上角的模拟器按钮：当前 workspace 所在的主机（本机或 SSH 主机）装了 Xcode、Android SDK 或 DevEco 时才有。弹出
 //! 的菜单列出那台机器上的手机模拟器，开着的在最上面一组、行尾有关机按钮，别的按平台分组、行尾有删除按钮，点一台就开
 //! 机、把它的画面吸附到右侧面板上（`screen_viewer`）。平台标题旁的加号打开新建的对话框（`create`）。菜单每次打开时重列
-//! 一次，列好之前先给上回的。命令行的 `runode simulator show` 也从这里打开画面。
+//! 一次，列好之前先给上回的。有模拟器开着时按钮上带个绿点（`set_running`）。命令行的 `runode simulator show` 也从这里打开画面。
 
 mod create;
 
@@ -9,8 +9,8 @@ use std::{collections::HashMap, time::Duration};
 
 use create::{CreateEvent, CreateSimulator};
 use gpui::{
-    Action, App, Context, Entity, Focusable as _, Global, PromptButton, PromptLevel, Subscription, Window, prelude::*,
-    px,
+    Action, App, Context, Entity, Focusable as _, Global, PromptButton, PromptLevel, Subscription, Window, div,
+    prelude::*, px,
 };
 use runode_protocol::{ClientMsg, HostMsg};
 use runode_types::simulator::{Simulator, SimulatorAction, SimulatorId, SimulatorPlatform, SimulatorState};
@@ -30,6 +30,7 @@ use crate::{
         button::Toggle,
         icons::{PHONE_ICON, PLUS_ICON, POWER_ICON, TRASH_ICON},
         menu::{MenuButton, MenuHost as _, MenuItem, MenuTrigger as _},
+        theme::ActiveTheme as _,
         tooltip::tooltip,
     },
 };
@@ -51,6 +52,8 @@ struct HostSimulators {
     platforms: Vec<SimulatorPlatform>,
     /// 上回列出的，列不出时是原因；还没列过时为空。
     listed: Option<Result<Vec<Simulator>, String>>,
+    /// 有开着的，正在开机、关机的也算。
+    running: bool,
 }
 
 /// 模拟器菜单里点了一台：打开它的画面，关着的先开机。
@@ -129,6 +132,25 @@ pub(crate) fn find_simulator_tools(host: HostId, cx: &mut App) {
         Err(err) => tracing::info!("cannot tell which simulators {host:?} has: {err}"),
     })
     .detach();
+}
+
+/// 主机 `host` 上装了哪个平台的工具。
+pub(super) fn equipped(host: &HostId, cx: &App) -> bool {
+    cx.try_global::<Simulators>().and_then(|known| known.0.get(host)).is_some_and(|known| !known.platforms.is_empty())
+}
+
+/// 记下各主机上有没有模拟器开着，变了就重画标题栏。
+pub(crate) fn set_running(running: impl IntoIterator<Item = (HostId, bool)>, cx: &mut App) {
+    let simulators = cx.default_global::<Simulators>();
+    let mut changed = false;
+    for (host, running) in running {
+        if let Some(known) = simulators.0.get_mut(&host) {
+            changed |= std::mem::replace(&mut known.running, running) != running;
+        }
+    }
+    if changed {
+        cx.refresh_windows();
+    }
 }
 
 /// 问主机 `host` 装了哪些平台的工具、有哪些模拟器（`platforms_only` 时不列）。会阻塞，在后台线程上调。
@@ -260,7 +282,7 @@ fn item(host: &HostId, simulator: &Simulator) -> MenuItem {
 impl WindowView {
     /// 标题栏右上角有模拟器按钮：当前 workspace 所在的主机装了工具，它的画面在这里又看得了。
     pub(super) fn simulators_button_shown(&self, cx: &App) -> bool {
-        self.known_simulators(cx).is_some_and(|known| !known.platforms.is_empty())
+        equipped(&self.workspace().host, cx)
     }
 
     /// 当前 workspace 所在主机上的模拟器；还没查过时为空。
@@ -426,15 +448,20 @@ impl WindowView {
         cx.notify();
     }
 
-    /// 标题栏右上角、命令按钮左边的模拟器按钮，菜单挂在它下面，开着时底色亮一些。
+    /// 标题栏右上角、命令按钮左边的模拟器按钮，菜单挂在它下面，开着时底色亮一些；有模拟器开着时图标右上角带个绿点，
+    /// 名字里也说。
     pub(super) fn render_simulators_button(&self, window: &Window, cx: &mut Context<Self>) -> Toggle {
         let open = self.simulators_menu_open();
-        let label = tr("simulators.title");
+        let running = self.known_simulators(cx).is_some_and(|known| known.running);
+        let label = tr(if running { "simulators.title_running" } else { "simulators.title" });
+        let dot = running
+            .then(|| div().absolute().top(px(3.)).right(px(5.)).size(px(6.)).rounded_full().bg(cx.theme().success));
         Toggle::new("simulators", PHONE_ICON, label.clone())
             .pressed(open)
             .aria_expanded(open)
             .w(px(TOGGLE_WIDTH))
             .h(px(TOGGLE_HEIGHT))
+            .children(dot)
             // 菜单开着时不挂提示：按下就开，鼠标停在按钮上，提示到点会盖在菜单上面。
             .when(!open, |button| button.tooltip(tooltip(label, Some(&ToggleSimulators))))
             .opens_menu(cx, Self::simulators_menu_open, |this, a11y, _, cx| this.open_simulators_menu(a11y, cx))

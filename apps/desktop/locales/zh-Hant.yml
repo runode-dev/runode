@@ -1867,6 +1867,7 @@ screen_viewer:
   mode_failed: "無法變更解析度：%{reason}"
 simulators:
   title: 模擬器
+  title_running: 模擬器（有執行中的）
   listing: 正在尋找模擬器…
   list_failed: 無法列出模擬器
   booted: 執行中

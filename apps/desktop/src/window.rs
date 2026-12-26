@@ -98,7 +98,7 @@ pub(crate) use new_workspace::add_remote_host;
 pub(crate) use onboarding::show_onboarding;
 pub(crate) use screen_viewer::show_remote_desktop;
 pub(crate) use settings_page::show_settings;
-pub(crate) use simulators::find_simulator_tools;
+pub(crate) use simulators::{find_simulator_tools, set_running as set_simulators_running};
 pub use status_bar::watch as watch_status;
 pub(crate) use status_bar::{
     hidden_lines as status_bar_hidden_lines, item_icon_and_title as status_item_icon_and_title,

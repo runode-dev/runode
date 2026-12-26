@@ -455,6 +455,10 @@ fn handle(event: RemoteEvent, seen: &mut Seen, cx: &mut App) {
             terminal_view::announce_reconnected(host, alive, cx);
         }
         RemoteEvent::Status(host) => {
+            // 断开以后问不到了。
+            if !matches!(hosts::status_of(&host), Status::Connected(_)) {
+                window::set_simulators_running([(host.clone(), false)], cx);
+            }
             for front in window::windows(cx) {
                 front.update(cx, |view, _, cx| view.remote_status_changed(&host, cx)).ok();
             }

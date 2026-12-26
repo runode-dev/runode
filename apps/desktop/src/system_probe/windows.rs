@@ -51,7 +51,14 @@ static CPU_TIMES: LazyLock<Mutex<HashMap<u32, CpuSample>>> = LazyLock::new(Mutex
 pub(crate) fn processes(roots: &HashSet<u32>) -> Procs {
     let snapshot = snapshot();
     let mut procs = Procs::new(
-        snapshot.iter().map(|(&pid, &(ppid, _))| (pid, Proc { ppid, memory: 0, cpu: 0., helper: None })).collect(),
+        snapshot
+            .iter()
+            .map(|(&pid, (ppid, name))| {
+                // Android 和鸿蒙的模拟器都由叫这个名字的程序看着，它和模拟器一起退出。
+                let simulator = name.eq_ignore_ascii_case("emulator.exe");
+                (pid, Proc { ppid: *ppid, memory: 0, cpu: 0., helper: None, simulator })
+            })
+            .collect(),
     );
     let exe = std::env::current_exe().ok();
     let exe_name = exe.as_deref().and_then(Path::file_name).map(|name| name.to_string_lossy().into_owned());

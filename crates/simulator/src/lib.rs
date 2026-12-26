@@ -141,6 +141,20 @@ pub fn list() -> Vec<Simulator> {
     simulators
 }
 
+/// `ps` 列出的一个进程的命令行，按空白切开的，是一台开着的模拟器；正在开机、关机的也算。
+pub fn is_simulator_process(args: &[&str]) -> bool {
+    // Xcode 的预览和并行测试另有自己的目录放设备，`list` 不列它们。
+    if args.first() == Some(&"launchd_sim") {
+        return args.iter().any(|arg| arg.contains("/CoreSimulator/Devices/"));
+    }
+    // 程序的路径里可能有空格，切成了几段；AVD 也能写成 `@名字`。
+    let options = args.iter().position(|arg| arg.starts_with(['-', '@'])).unwrap_or(args.len());
+    let (program, options) = args.split_at(options);
+    let Some(&last) = program.last() else { return false };
+    let started = || options.first().is_some_and(|option| ["-start", "-hvd"].contains(option));
+    last.contains("/emulator/qemu/") && last.contains("/qemu-system-") || last.ends_with("/Emulator") && started()
+}
+
 /// 模拟器 `id` 开着机，正在开机的也算。
 pub fn is_on(id: &SimulatorId) -> io::Result<bool> {
     match id.platform {
@@ -411,6 +425,29 @@ fn work(mut controls: Controls, queue: &mpsc::Receiver<Command>, on_event: &OnEv
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Xcode 预览用的设备、别的程序用的 QEMU、只是查一下就退出的 `Emulator`、命令行里提到模拟器的 shell 都不算。
+    #[test]
+    fn running_simulators_are_told_from_other_processes() {
+        let is_simulator = |line: &str| is_simulator_process(&line.split_whitespace().collect::<Vec<_>>());
+        for line in [
+            "launchd_sim /Users/me/Library/Developer/CoreSimulator/Devices/A/data/var/run/launchd_bootstrap.plist",
+            "/Volumes/My Disk/sdk/emulator/qemu/darwin-aarch64/qemu-system-aarch64-headless -avd Pixel_9 -no-window",
+            "/sdk/emulator/qemu/darwin-aarch64/qemu-system-aarch64 @Pixel_9",
+            "/Applications/DevEco-Studio.app/Contents/tools/emulator/Emulator -start Mate -noWindow",
+        ] {
+            assert!(is_simulator(line), "{line}");
+        }
+        for line in [
+            "",
+            "launchd_sim /Users/me/Library/Developer/Xcode/UserData/Previews/Simulator Devices/A/data/var/run/launchd_bootstrap.plist",
+            "/opt/homebrew/bin/qemu-system-aarch64 -machine virt",
+            "/Applications/DevEco-Studio.app/Contents/tools/emulator/Emulator -list -details",
+            "/bin/zsh -c pgrep /sdk/emulator/qemu/darwin-aarch64/qemu-system-aarch64",
+        ] {
+            assert!(!is_simulator(line), "{line}");
+        }
+    }
 
     /// 积下的滚轮中间夹着指针的挪动也并成一次，别的操作照先后办。
     #[test]

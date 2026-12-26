@@ -182,6 +182,18 @@ impl ProjectHost {
         }
     }
 
+    /// 这台机器上有没有手机模拟器开着。会阻塞。
+    pub(crate) fn simulator_running(&self) -> Result<bool, String> {
+        let client = match self {
+            Self::Local => return Ok(crate::system_probe::processes(&Default::default()).runs_simulator()),
+            Self::Remote(client) => client,
+        };
+        match client.call(Call::SimulatorRunning, QUERY_TIMEOUT)? {
+            (Reply::SimulatorRunning(running), _) => Ok(running),
+            (other, _) => Err(unexpected(&other)),
+        }
+    }
+
     /// 远端项目的监听（`Call::Watch`）：等编号 `token` 的那个监听攒下改动交回。第一次问时开始听、马上交回
     /// `None`，连接断了又连上后再问也是这样，期间的改动听不到。`cancel` 置位时不再等。本机的项目直接用
     /// `runode_files::watch`，这里只办远端的。会阻塞。

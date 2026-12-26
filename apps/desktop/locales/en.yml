@@ -1790,6 +1790,7 @@ screen_viewer:
   mode_failed: "Cannot change the resolution: %{reason}"
 simulators:
   title: Simulators
+  title_running: Simulators (some are running)
   listing: Looking for simulators…
   list_failed: Cannot list the simulators
   booted: Running
