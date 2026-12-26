@@ -20,8 +20,8 @@ fi
 
 cd "$repo"
 # PATH 上另有 Homebrew 之类装的 cargo 时，也用 rust-toolchain.toml 定的那个工具链。
-arches=("${@#wsl-}")
-rustup target add "${arches[@]/%/-unknown-linux-musl}"
+# 同一个目标写两遍，rustup 会同时下载同一个文件，互相撞上。
+printf '%s-unknown-linux-musl\n' "${@#wsl-}" | sort -u | xargs rustup target add
 PATH="$(dirname "$(rustup which cargo)"):$PATH"
 export PATH
 # 静态的 musl 程序不用系统的链接器，在哪个系统上都用 Rust 自带的。
