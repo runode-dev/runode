@@ -6,9 +6,11 @@
 #![cfg(unix)]
 
 use std::{
+    cell::OnceCell,
+    fs::File,
     os::{
         fd::{AsFd as _, AsRawFd as _, BorrowedFd},
-        unix::net::UnixStream,
+        unix::{fs::OpenOptionsExt as _, net::UnixStream},
     },
     sync::{Arc, Condvar, Mutex, mpsc},
     thread,
@@ -322,9 +324,19 @@ fn a_host_session_resumes_reading() {
 /// 一个字节都不丢，也不和之后的输入交错。
 #[test]
 fn input_the_program_has_not_read_is_handed_over() {
+    // 程序停在读管道上、不读终端，直到测试关掉 `gate`：机器再慢，它也不会先把输入读走。
+    let fifo = std::env::temp_dir().join(format!("runode-handoff-{}", std::process::id()));
+    assert!(std::process::Command::new("mkfifo").arg(&fifo).status().unwrap().success());
     let (mut old, mut old_output) = shell();
-    old.writer.write(b"stty raw -echo; sleep 2; head -c 70000 | wc -c; stty sane\n");
-    eventually("sleep in the foreground", || !old.foreground_is_shell());
+    let command = format!("stty raw -echo; cat '{}'; head -c 70000 | wc -c; stty sane\n", fifo.display());
+    old.writer.write(command.as_bytes());
+    // 不阻塞地打开管道来写，要等 `cat` 已经打开它来读才成功。
+    let gate = OnceCell::new();
+    eventually("cat to open the pipe", || {
+        let opened = File::options().write(true).custom_flags(libc::O_NONBLOCK).open(&fifo);
+        opened.is_ok_and(|file| gate.set(file).is_ok())
+    });
+    std::fs::remove_file(&fifo).unwrap();
     old.writer.send(vec![b'x'; 70000]);
     // 让写线程写满终端的输入队列、卡住。
     thread::sleep(Duration::from_millis(300));
@@ -337,6 +349,7 @@ fn input_the_program_has_not_read_is_handed_over() {
     old_output.drain();
     let (sink, mut new_output) = output();
     let new = Pty::adopt(send_across(handoff), sink).unwrap();
+    drop(gate);
     new_output.wait_for("70000");
     new.writer.write(b"exit\n");
     new_output.wait_exit();
