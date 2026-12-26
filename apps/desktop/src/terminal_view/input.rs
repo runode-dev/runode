@@ -283,18 +283,19 @@ impl TerminalView {
     /// `active` 为假时清掉。
     fn hover_link(&mut self, active: bool, at: GridPoint, cx: &mut Context<Self>) {
         let candidates = if active { self.links_at(at) } else { None };
-        self.look_up_link(candidates, cx);
+        self.look_up_link(candidates, at, cx);
     }
 
     fn clear_hovered_link(&mut self, cx: &mut Context<Self>) {
-        self.look_up_link(None, cx);
+        self.link_lookup = None;
+        self.set_hovered_link(None, cx);
     }
 
     /// ⌘ 点在 `at` 上：是链接就打开，还在查就等查完再打开，这两种都算点中了链接，返回真；
     /// 查过不是链接时返回假，照常选择或上报。
     fn click_link(&mut self, at: GridPoint, cx: &mut Context<Self>) -> bool {
         let candidates = self.links_at(at);
-        self.look_up_link(candidates, cx);
+        self.look_up_link(candidates, at, cx);
         match &self.link_lookup {
             Some(LinkLookup { check: Some(check), .. }) => {
                 // 松开 ⌘、指针挪开都不撤回这一下：后台查完是链接就打开。查完不是时这一下什么都不做，
@@ -316,15 +317,15 @@ impl TerminalView {
         }
     }
 
-    /// 换成 `candidates` 这一份候选：和手上的一样时什么都不做（同一个词上挪动不重复查）；网址当场就有
-    /// 结果，路径交给后台查。查的时候先不画下划线，查出存在才画。
-    fn look_up_link(&mut self, candidates: Option<LinkCandidates>, cx: &mut Context<Self>) {
+    /// 换成 `at` 这一格上的 `candidates` 这一份候选：和手上的一样时什么都不做（同一个词上挪动不重复查）；网址
+    /// 当场就有结果，路径交给后台查，查出存在才画下划线。同一条路径各段上的候选不一样，`at` 还在已经画着的
+    /// 链接上时先留着它，等有了结果再换，下划线不闪。
+    fn look_up_link(&mut self, candidates: Option<LinkCandidates>, at: GridPoint, cx: &mut Context<Self>) {
         if self.link_lookup.as_ref().map(|lookup| &lookup.candidates) == candidates.as_ref() {
             return;
         }
         let Some(candidates) = candidates else {
-            self.link_lookup = None;
-            self.set_hovered_link(None, cx);
+            self.clear_hovered_link(cx);
             return;
         };
         if !candidates.checks_paths() {
@@ -332,7 +333,9 @@ impl TerminalView {
             self.link_lookup = Some(LinkLookup { candidates, check: None, _task: Task::ready(()) });
             return;
         }
-        self.set_hovered_link(None, cx);
+        if !self.hovered_link.as_ref().is_some_and(|link| link.contains(at.x as u16, at.y as u16)) {
+            self.set_hovered_link(None, cx);
+        }
         let check = cx
             .background_executor()
             .spawn({

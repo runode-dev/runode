@@ -83,6 +83,58 @@ fn a_path_hard_wrapped_with_an_indent_is_joined() {
     assert_eq!(link.spans, [LinkSpan { y: 0, x: 7..20 }]);
 }
 
+/// 路径在中文处硬换行，折开的几截照样接成一条：宽字符正好写满最后一列，或者只剩一列、放不下它而空着，
+/// 中间也可以隔着整整一行。
+#[test]
+fn a_path_hard_wrapped_at_a_wide_character_is_joined() {
+    let wrapped = [
+        ("* ~/Downloads/2.3-对\r\n  比/a.md：", "Downloads/2.3-对比/a.md", vec![(0, 2..20), (1, 2..9)]),
+        ("* ~/Downloads/2.3.0\r\n  对比/a.md：", "Downloads/2.3.0对比/a.md", vec![(0, 2..19), (1, 2..11)]),
+        (
+            "* ~/一二三四五六七八\r\n  一二三四五六七八九\r\n  十/a.md",
+            "一二三四五六七八一二三四五六七八九十/a.md",
+            vec![(0, 2..20), (1, 2..20), (2, 2..9)],
+        ),
+    ];
+    for (text, path, spans) in wrapped {
+        let mut session = idle_session();
+        session.feed(text.as_bytes());
+        let expected = Path::new("/home/far").join(path);
+        let spans: Vec<LinkSpan> = spans.into_iter().map(|(y, x)| LinkSpan { y, x }).collect();
+        for span in &spans {
+            let pointer = at(f32::from(span.x.start) + 0.5, f32::from(span.y) + 0.5);
+            let candidates = session.links_at(pointer, Some(Path::new("/home/far"))).unwrap();
+            let link = candidates.resolve_with(|path| path == expected).unwrap();
+            assert_eq!(link.spans, spans, "{text}");
+        }
+    }
+}
+
+/// 路径正好写满一行，下一行缩进后是别的字：打开的是这条路径，不是它存在的上级目录。
+#[test]
+fn a_full_width_path_does_not_fall_back_to_its_parent() {
+    let mut session = idle_session();
+    session.feed("* ~/文档/abcdefgh.md\r\n  - next".as_bytes());
+    let home = Path::new("/home/far");
+    let exists = [home.to_path_buf(), home.join("文档"), home.join("文档/abcdefgh.md")];
+    for x in [2.5, 5.5, 12.5] {
+        let candidates = session.links_at(at(x, 0.5), Some(home)).unwrap();
+        let link = candidates.resolve_with(|path| exists.iter().any(|known| known == path)).unwrap();
+        assert_eq!(link.target, LinkTarget::Path(home.join("文档/abcdefgh.md")));
+        assert_eq!(link.spans, [LinkSpan { y: 0, x: 2..20 }]);
+    }
+}
+
+/// 网址写满一行，下一行缩进后是中文：中文不算进网址。
+#[test]
+fn a_full_width_url_is_not_joined_with_wide_characters() {
+    let mut session = idle_session();
+    session.feed("https://example.org/\r\n  对比/a".as_bytes());
+    let link = link_at(&session, at(5.5, 0.5)).unwrap();
+    assert_eq!(link.target, LinkTarget::Url("https://example.org/".into()));
+    assert_eq!(link.spans, [LinkSpan { y: 0, x: 0..20 }]);
+}
+
 /// 网址正好写满 20 列，下一行顶格是别的输出：不接上，网址还是原来那个。
 #[test]
 fn a_full_width_url_is_not_joined_with_the_next_line() {

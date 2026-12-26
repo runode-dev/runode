@@ -141,17 +141,15 @@ impl Session {
                 })
                 .collect()
         };
-        // 接上硬换行的续行后认不出（比如本来就到行尾为止的路径接上了下一行的字）时，只在这一行里找。
+        // 接上硬换行的续行后，跨行的先试；不跨行的只在这一行里找：本来就到行尾为止的路径接上下一行的字就
+        // 不存在了，轮到的会是它前面的一截，比如上级目录。
         let joined = log_err("read hard-wrapped lines", join_hard_wraps(&self.terminal, &line, size.rows)).flatten();
-        let mut links: Vec<Link> = Vec::new();
-        for link in joined.as_deref().map(find_in).unwrap_or_default().into_iter().chain(find_in(&line)) {
-            // 网址一定能打开，后面的轮不到；同一个路径前面查过不在，后面也不用再查。
-            if links.last().is_some_and(|last| matches!(last.target, LinkTarget::Url(_))) {
-                break;
-            }
-            if !links.iter().any(|seen| seen.target == link.target) {
-                links.push(link);
-            }
+        let mut links: Vec<Link> = joined.as_deref().map(find_in).unwrap_or_default();
+        let (top, bottom) = (line[0].y, line[line.len() - 1].y);
+        links.retain(|link| link.spans.iter().any(|span| !(top..=bottom).contains(&span.y)));
+        // 网址一定能打开，后面的轮不到。
+        if !matches!(links.first(), Some(Link { target: LinkTarget::Url(_), .. })) {
+            links.extend(find_in(&line));
         }
         (!links.is_empty()).then_some(LinkCandidates(links))
     }
@@ -161,32 +159,31 @@ impl Session {
 /// 终端不知道它们是一行。`line` 的头尾这样接着上下的逻辑行时，把它们接上并去掉续行开头的缩进；
 /// 没有可接的时为 `None`。
 fn join_hard_wraps(terminal: &Terminal<'_>, line: &[LineCell], rows: u16) -> Result<Option<Vec<LineCell>>> {
-    // 逻辑行的每一列都在 `cells` 里，最后一格就在最后一列。
-    let ends_in_link = |cells: &[LineCell]| cells.last().is_some_and(|cell| cell.text.chars().all(link_char));
-    let indent = |cells: &[LineCell]| cells.iter().take_while(|cell| cell.text == " ").count();
-    // 没有缩进的下一行多半是另一段输出：写满最后一列的网址接上它就成了另一个网址，网址又不查在不在。
-    let continues = |cells: &[LineCell]| {
-        let indent = indent(cells);
-        indent > 0 && cells.get(indent).is_some_and(|cell| cell.text.chars().all(link_char))
+    let in_path = |cell: &LineCell| cell.text.chars().all(path_char);
+    // 上下两行接得上时，上一行留下几格、下一行跳过几格缩进。
+    let seam = |above: &[LineCell], below: &[LineCell]| {
+        let indent = below.iter().take_while(|cell| cell.text == " ").count();
+        // 没有缩进的下一行多半是另一段输出：写满最后一列的网址接上它就成了另一个网址，网址又不查在不在。
+        let first = below.get(indent).filter(|cell| indent > 0 && in_path(cell))?;
+        // 逻辑行的每一列都在 `above` 里，最后一格就在最后一列；只剩这一列、放不下宽字符时它空着。
+        let blank = first.width == 2 && above.last()?.text == " ";
+        let kept = above.len() - usize::from(blank);
+        in_path(above[..kept].last()?).then_some((kept, indent))
     };
     let mut cells = line.to_vec();
     let mut joined = false;
-    while cells[0].y > 0 && continues(&cells) {
-        let above = logical_line(terminal, cells[0].y - 1, rows)?;
-        if !ends_in_link(&above) {
-            break;
-        }
-        cells.drain(..indent(&cells));
-        cells.splice(0..0, above);
+    while cells[0].y > 0 {
+        let mut above = logical_line(terminal, cells[0].y - 1, rows)?;
+        let Some((kept, indent)) = seam(&above, &cells) else { break };
+        above.truncate(kept);
+        cells.splice(..indent, above);
         joined = true;
     }
-    while let Some(next) = cells.last().map(|cell| cell.y + 1).filter(|&next| next < rows && ends_in_link(&cells)) {
+    while let Some(next) = cells.last().map(|cell| cell.y + 1).filter(|&next| next < rows) {
         let below = logical_line(terminal, next, rows)?;
-        if !continues(&below) {
-            break;
-        }
-        let skip = indent(&below);
-        cells.extend(below.into_iter().skip(skip));
+        let Some((kept, indent)) = seam(&cells, &below) else { break };
+        cells.truncate(kept);
+        cells.extend(below.into_iter().skip(indent));
         joined = true;
     }
     Ok(joined.then_some(cells))
@@ -259,8 +256,8 @@ fn spans(cells: &[LineCell]) -> Vec<LinkSpan> {
 }
 
 /// 在 `chars` 里找盖住第 `pointer` 个字的网址或路径，按先后返回各个候选在 `chars` 里的范围和打开的目标：
-/// 网址只有一个；路径有几种读法（带不带 git 的前缀、从不从等号后面算），存在的第一个才是。
-/// `path_of` 把像路径的文字换成完整路径，不查存在与否，换不了时为 `None`。
+/// 网址只有一个；路径有几种读法（带不带 git 的前缀、从不从等号后面算、两头粘着的中文算不算），长的在前，
+/// 存在的第一个才是。`path_of` 把像路径的文字换成完整路径，不查存在与否，换不了时为 `None`。
 fn find(chars: &[char], pointer: usize, path_of: impl Fn(&str) -> Option<PathBuf>) -> Vec<(Range<usize>, LinkTarget)> {
     if let Some(url) = find_url(chars, pointer) {
         return vec![url];
@@ -270,41 +267,50 @@ fn find(chars: &[char], pointer: usize, path_of: impl Fn(&str) -> Option<PathBuf
     }
     let start = chars[..pointer].iter().rposition(|&c| !path_char(c)).map_or(0, |i| i + 1);
     let end = chars[pointer..].iter().position(|&c| !path_char(c)).map_or(chars.len(), |i| pointer + i);
-    let mut range = trim(chars, start..end);
-    // 网址从协议名开始，前面粘着的（比如 `url=`）不算。
-    if let Some(scheme) = scheme_start(&chars[range.clone()]) {
-        range.start += scheme;
-        // 反斜杠不是网址里的字，带着它的不当网址打开。
-        if !range.contains(&pointer) || chars[range.clone()].contains(&'\\') {
-            return Vec::new();
-        }
-        let url: String = chars[range.clone()].iter().collect();
-        return vec![(range, LinkTarget::Url(url))];
-    }
-    if !range.contains(&pointer) {
-        return Vec::new();
-    }
+    // 中文和中文标点可能是文件名里的，也可能是紧挨着路径的正文，所以它们的两边都可能是路径的头尾，只有连着的
+    // 文字中间不断开；`S=路径`、`--out=路径` 这样前面粘着变量名或选项的，也可能从等号后面开始。
+    let prose = |c: char| !link_char(c) && c != '\\';
+    let word = |c: char| prose(c) && (c.is_alphanumeric() || crate::cell_width(c) == 0);
+    let splits = |i: usize| !(word(chars[i - 1]) && word(chars[i]));
+    let mut starts: Vec<usize> = (start + 1..=pointer)
+        .rev()
+        .filter(|&i| chars[i - 1] == '=' || (prose(chars[i - 1]) && splits(i)))
+        .take(MAX_SPLITS)
+        .collect();
+    starts.push(start);
+    let mut ends: Vec<usize> = (pointer + 1..end).filter(|&i| prose(chars[i]) && splits(i)).take(MAX_SPLITS).collect();
+    ends.push(end);
+    let run = trim(chars, start..end).len();
     let mut found = Vec::new();
-    let mut add = |range: Range<usize>| {
-        let text: String = chars[range.clone()].iter().collect();
-        // git diff 的 `a/`、`b/` 前缀。
-        let unprefixed = text.strip_prefix("a/").or_else(|| text.strip_prefix("b/"));
-        for text in [Some(text.as_str()), unprefixed].into_iter().flatten() {
-            if let Some(path) = path_of(strip_location(text)) {
-                found.push((range.clone(), LinkTarget::Path(path)));
+    for &start in starts.iter().rev() {
+        for &end in ends.iter().rev() {
+            let range = trim(chars, start..end);
+            let reading = &chars[range.clone()];
+            // 带着协议名的是网址，不当路径。
+            if !range.contains(&pointer) || scheme_start(reading).is_some() {
+                continue;
             }
-        }
-    };
-    add(range.clone());
-    // `S=路径`、`--out=路径` 这样前面粘着变量名或选项的，从等号后面算。
-    if let Some(eq) = chars[range.clone()].iter().position(|&c| c == '=') {
-        range.start += eq + 1;
-        if range.contains(&pointer) {
-            add(range);
+            // 从一段中文里截出来的，没有分隔符和点就当是正文，不拿去查：路径在别的机器上时，查一次要走网络。
+            if range.len() < run && reading.iter().any(|&c| prose(c)) && !reading.iter().any(|c| r"/\.".contains(*c)) {
+                continue;
+            }
+            let text: String = reading.iter().collect();
+            // git diff 的 `a/`、`b/` 前缀。
+            let unprefixed = text.strip_prefix("a/").or_else(|| text.strip_prefix("b/"));
+            for text in [Some(text.as_str()), unprefixed].into_iter().flatten() {
+                if let Some(path) = path_of(strip_location(text)) {
+                    found.push((range.clone(), LinkTarget::Path(path)));
+                }
+            }
         }
     }
     found
 }
+
+/// 路径的开头、结尾各最多试几处离指针最近的分界，候选的个数才不随行长增加。中文的目录每一级有一处，名字里的
+/// 数字和括号另算。
+/// shortcut: 头尾离指针超过这么多处分界的路径认不全，遇到真有这么长的再改成逐级目录查。
+const MAX_SPLITS: usize = 24;
 
 /// 在 `chars` 里找盖住第 `pointer` 个字的网址。网址里还能有括号和方括号（维基百科的
 /// `Function_(mathematics)`、IPv6 的 `http://[::1]:3000/`），配对的一起算进来；没配对的右括号是网址的
@@ -349,7 +355,7 @@ fn find_url(chars: &[char], pointer: usize) -> Option<(Range<usize>, LinkTarget)
     }
 }
 
-/// 能出现在网址和路径里的字。中日韩这类宽字符不算，免得把紧挨着路径的中文也吞进去。
+/// 网址和路径里都能出现的字。中日韩这类宽字符不算：网址不查在不在，分不出紧挨着它的中文是不是正文。
 fn link_char(c: char) -> bool {
     match c {
         'a'..='z' | 'A'..='Z' | '0'..='9' => true,
@@ -360,9 +366,10 @@ fn link_char(c: char) -> bool {
     }
 }
 
-/// 能出现在路径里的字：`link_char` 之外还有 Windows 路径的分隔符 `\`。
+/// 能出现在路径里的字：`link_char` 之外还有 Windows 路径的分隔符 `\`，以及 ASCII 以外的字（中日韩文字和
+/// 标点、组合字符），空白不算。
 fn path_char(c: char) -> bool {
-    link_char(c) || c == '\\'
+    link_char(c) || c == '\\' || (!c.is_ascii() && !c.is_whitespace())
 }
 
 /// 去掉句末的标点：结尾的 `.,:;!?`，开头的 `,:;!?`（开头的 `.` 是 `./`、`../` 的一部分）。
@@ -376,16 +383,18 @@ fn trim(chars: &[char], mut range: Range<usize>) -> Range<usize> {
     range
 }
 
-/// `chars` 里 `协议名://` 开头的位置；协议名由字母开头，后面是字母、数字和 `+.-`。
+/// `chars` 里第一个 `协议名://` 开头的位置；协议名由字母开头，后面是字母、数字和 `+.-`。`file` 之外没有主机的
+/// （`unix:///…`）不算。
 fn scheme_start(chars: &[char]) -> Option<usize> {
-    let colon = chars.windows(3).position(|w| w == [':', '/', '/'])?;
-    let start = chars[..colon]
-        .iter()
-        .rposition(|&c| !(c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-')))
-        .map_or(0, |i| i + 1);
-    let scheme = &chars[start..colon];
-    let host = chars.get(colon + 3).is_some_and(|&c| c != '/' || scheme == ['f', 'i', 'l', 'e']);
-    (scheme.first().is_some_and(char::is_ascii_alphabetic) && host).then_some(start)
+    chars.windows(3).enumerate().filter(|(_, w)| *w == [':', '/', '/']).find_map(|(colon, _)| {
+        let start = chars[..colon]
+            .iter()
+            .rposition(|&c| !(c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-')))
+            .map_or(0, |i| i + 1);
+        let scheme = &chars[start..colon];
+        let host = chars.get(colon + 3).is_some_and(|&c| c != '/' || scheme == ['f', 'i', 'l', 'e']);
+        (scheme.first().is_some_and(char::is_ascii_alphabetic) && host).then_some(start)
+    })
 }
 
 /// 去掉路径后面的位置：`:行`、`:行:列`、`#L行`。
@@ -408,9 +417,9 @@ fn strip_location(text: &str) -> &str {
 
 /// 像路径的文字换成完整路径：`~/` 开头的按家目录 `home`，相对路径按 `cwd`。不查存在与否。Windows 的
 /// 绝对路径（`C:\`、`C:/` 开头的和 UNC 的 `\\服务器\共享`）不管本机是什么系统都原样用：shell 可能在
-/// 别的机器上。
+/// 别的机器上。单独的 `~` 和斜杠不算：多半是正文和代码里的（「和/或」、`//` 开头的注释），又总是存在。
 fn path_of(text: &str, cwd: Option<&Path>, home: Option<&Path>) -> Option<PathBuf> {
-    if text.is_empty() || text == "~" {
+    if text == "~" || text.chars().all(|c| c == '/') {
         return None;
     }
     let drive = |text: &str| {
@@ -485,6 +494,10 @@ mod tests {
             Some(("https://x.com/a".into(), url("https://x.com/a")))
         );
         assert_eq!(found("[doc](https://x.com/a)", "doc", &[]), None);
+        assert_eq!(
+            found("[unix:///run/x.sock](https://x.com/a)", "x.com", &[]),
+            Some(("https://x.com/a".into(), url("https://x.com/a")))
+        );
     }
 
     /// 紧挨着的两个 Markdown 链接各是各的：没配对的右括号是网址的结尾，不只在末尾才去掉。
@@ -518,13 +531,103 @@ mod tests {
     }
 
     #[test]
-    fn brackets_quotes_and_wide_characters_end_a_path() {
+    fn brackets_quotes_and_prose_end_a_path() {
         assert_eq!(
             found("⏺ Update(src/lib.rs)", "lib", &["src/lib.rs"]),
             Some(("src/lib.rs".into(), path("src/lib.rs")))
         );
         assert_eq!(found("改了`a.rs`和b.rs文件", "b.rs", &["b.rs"]), Some(("b.rs".into(), path("b.rs"))));
         assert_eq!(found("\"./x/y\"", "x", &["./x/y"]), Some(("./x/y".into(), path("./x/y"))));
+    }
+
+    /// 路径里可以有中文；紧挨着路径的中文是正文还是文件名，看哪种读法的文件存在，都存在时取长的。
+    #[test]
+    fn a_path_keeps_its_wide_characters() {
+        let dir = "~/Downloads/app-2.3.0-对比/";
+        for line in [format!("图在 {dir}："), format!("图在{dir}里面")] {
+            for needle in ["Down", "对", "比", "/：", "/里"] {
+                if line.contains(needle) {
+                    assert_eq!(found(&line, needle, &[dir]), Some((dir.into(), path(dir))), "{line} {needle}");
+                }
+            }
+            assert_eq!(found(&line, "图", &[dir]), None);
+        }
+        let line = "看docs/设计/说明.md:12处";
+        let file = "docs/设计/说明.md";
+        assert_eq!(found(line, "说明", &[file, "docs/"]), Some((format!("{file}:12"), path(file))));
+        assert_eq!(found("--out=对比/a.rs", "比", &["对比/a.rs"]), Some(("对比/a.rs".into(), path("对比/a.rs"))));
+        assert_eq!(found("和b.rs", "b.rs", &["和b.rs", "b.rs"]), Some(("和b.rs".into(), path("和b.rs"))));
+    }
+
+    /// 每一级目录都是中文的路径，点在哪一段都是整条，不落到中间的某一级目录。
+    #[test]
+    fn a_deep_path_is_found_from_every_part() {
+        let file = "~/文档/项目/设计/资料/归档/说明/a.md";
+        let exists = ["~/文档/", "~/文档/项目/设计/", "~/文档/项目/设计/资料/归档/说明/", file];
+        for line in [format!("存到 {file}里"), format!("图在{file}，")] {
+            for needle in ["~", "文档", "设计", "说明", "a.md"] {
+                assert_eq!(found(&line, needle, &exists), Some((file.into(), path(file))), "{line} {needle}");
+            }
+        }
+        let file = "~/工作/2024年度/12月26日（周四）/第3次会议（终稿）/纪要v2（定稿）.md";
+        let exists = [
+            "~/工作/",
+            "~/工作/2024年度/12月26日（周四）/",
+            "~/工作/2024年度/12月26日（周四）/第3次会议（终稿）/",
+            file,
+        ];
+        for line in [format!("存到 {file}，"), format!("在{file}里")] {
+            for needle in ["~", "工作", "周四", "纪要"] {
+                assert_eq!(found(&line, needle, &exists), Some((file.into(), path(file))), "{line} {needle}");
+            }
+        }
+        let file = "/data/year=2024/month=12/day=26/hour=03/part.parquet";
+        assert_eq!(found(&format!("--out={file}"), "part", &[file]), Some((file.into(), path(file))));
+    }
+
+    /// 中文标点、分解写法的浊音符也能在文件名里；路径后面的标点不算。
+    #[test]
+    fn a_path_keeps_chinese_punctuation_and_combining_marks() {
+        for file in ["~/报告（终稿）/《说明》、a.md", "~/報告/シ\u{3099}ェ/a.md", "~/报告（终稿）"]
+        {
+            for line in [format!("在{file}，还有别的。"), format!("（{file}）。")] {
+                for needle in ["~", "告"] {
+                    assert_eq!(found(&line, needle, &["~/", file]), Some((file.into(), path(file))), "{line} {needle}");
+                }
+            }
+        }
+        assert_eq!(found("改了a.rs，b.rs。", "b.rs", &["b.rs"]), Some(("b.rs".into(), path("b.rs"))));
+        let file = "~/文档/关于“十四五”规划——草稿….md";
+        for needle in ["文档", "十四五", ".md"] {
+            assert_eq!(found(&format!("在“{file}”里"), needle, &["~/文档/", file]), Some((file.into(), path(file))));
+        }
+    }
+
+    /// 普通的中文正文不拿去查。
+    #[test]
+    fn prose_has_few_readings() {
+        let chars: Vec<char> = "两边连的，是同一份、预发数据（共5张、15组）。".chars().collect();
+        for pointer in 0..chars.len() {
+            assert!(find(&chars, pointer, |text| Some(PathBuf::from(text))).len() <= 2, "{pointer}");
+        }
+    }
+
+    /// 网址不查在不在，紧挨着它的中文不算进去，点在中文上也不打开它。
+    #[test]
+    fn a_url_ends_at_a_wide_character() {
+        let line = "见https://x.com/a和src/b.rs";
+        assert_eq!(found(line, "x.com", &[]), Some(("https://x.com/a".into(), url("https://x.com/a"))));
+        assert_eq!(found(line, "见", &[]), None);
+        assert_eq!(found(line, "和", &[]), None);
+        assert_eq!(found(line, "src", &["src/b.rs"]), Some(("src/b.rs".into(), path("src/b.rs"))));
+    }
+
+    /// 中文和英文反复相接时，候选的个数有上限，不随一行的长度增长。
+    #[test]
+    fn mixed_text_has_few_readings() {
+        let chars: Vec<char> = "a中".repeat(5_000).chars().collect();
+        let readings = find(&chars, 5_000, |text| Some(PathBuf::from(text)));
+        assert!(readings.len() <= (MAX_SPLITS + 1).pow(2), "{}", readings.len());
     }
 
     #[test]
@@ -568,6 +671,13 @@ mod tests {
         }
         assert_eq!(path_of(r"src\a.rs", cwd, None), Some(Path::new("/cwd").join(r"src\a.rs")));
         assert_eq!(path_of("C:", cwd, None), Some(Path::new("/cwd").join("C:")));
+    }
+
+    #[test]
+    fn slashes_alone_are_not_a_path() {
+        for text in ["", "/", "//", "///"] {
+            assert_eq!(path_of(text, Some(Path::new("/cwd")), None), None, "{text}");
+        }
     }
 
     #[test]
