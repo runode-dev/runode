@@ -1747,6 +1747,7 @@ simulators:
   booting: Starting…
   shutdown: "Shut Down (%{key})"
   shutdown_failed: "Cannot shut down %{name}"
+  shutdown_failed_because: "Couldn't shut down %{name}: %{reason}"
   none: No simulators to show
   no_tools: Install Xcode for iOS simulators, the Android SDK for Android emulators, or DevEco Studio for HarmonyOS emulators, then try again.
   paired: Simulators on a paired computer cannot be shown here yet. Connect to it over SSH instead.
@@ -1766,7 +1767,9 @@ simulators:
   rotate: Rotate
   volume_down: Volume Down
   volume_up: Volume Up
-  power: Power
+  lock: Lock or Wake
+  turn_off: Shut Down
+  shutting_down: Shutting down…
 divider:
   sidebar: Resize Sidebar
   panel: Resize Side Panel

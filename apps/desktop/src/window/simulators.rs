@@ -1,12 +1,12 @@
 //! 标题栏右上角的模拟器按钮：当前 workspace 所在的主机（本机或 SSH 主机）装了 Xcode、Android SDK 或 DevEco 时才有。弹出
-//! 的菜单按平台列出那台机器上的手机模拟器，点一台就开机、把它的画面吸附到右侧面板上（`screen_viewer`），开着的行尾有
-//! 关机按钮。菜单每次打开时重列一次，列好之前先给上回的。命令行的 `runode simulator show` 也从这里打开画面。
+//! 的菜单列出那台机器上的手机模拟器，开着的在最上面一组、行尾有关机按钮，别的按平台分组，点一台就开机、把它的画面
+//! 吸附到右侧面板上（`screen_viewer`）。菜单每次打开时重列一次，列好之前先给上回的。命令行的 `runode simulator show` 也从这里打开画面。
 
 use std::{collections::HashMap, time::Duration};
 
 use gpui::{Action, App, Context, Focusable as _, Global, Window, prelude::*, px};
 use runode_protocol::{ClientMsg, HostMsg};
-use runode_types::simulator::{Simulator, SimulatorAction, SimulatorId, SimulatorPlatform, SimulatorState};
+use runode_types::simulator::{Simulator, SimulatorId, SimulatorPlatform, SimulatorState};
 
 use super::{
     Dropdown, TITLEBAR_HEIGHT, ToggleSimulators, WindowView,
@@ -15,7 +15,7 @@ use super::{
 use crate::{
     host_client::{
         hosts::{self, HostId},
-        remote_screen::Target,
+        remote_screen::{self, Target},
     },
     i18n::tr,
     screen_viewer::SUPPORTED,
@@ -29,8 +29,6 @@ use crate::{
 
 /// 列模拟器最多等这么久：管模拟器的进程没在跑时要先拉起来。
 const LIST_TIMEOUT: Duration = Duration::from_secs(30);
-/// 关机最多等这么久：Android 模拟器要先把内存存成快照。
-const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(90);
 
 /// 各主机上的模拟器，整个 app 一份。
 #[derive(Default)]
@@ -129,7 +127,7 @@ pub(super) fn show_simulator(host: &HostId, id: SimulatorId, name: String, cx: &
         .map_err(|err| format!("{err:#}"))
 }
 
-/// 菜单的各项：每个平台一组，开着的排在前面。
+/// 菜单的各项。
 fn items(host: &HostId, known: &HostSimulators) -> Vec<Option<MenuItem>> {
     let simulators = match &known.listed {
         Some(Ok(simulators)) => simulators,
@@ -140,38 +138,55 @@ fn items(host: &HostId, known: &HostSimulators) -> Vec<Option<MenuItem>> {
         None => return vec![Some(MenuItem::label(tr("simulators.listing"), None, None))],
     };
     let mut items = Vec::new();
-    for platform in &known.platforms {
-        let none = match platform {
-            SimulatorPlatform::Ios => "simulators.no_ios",
-            SimulatorPlatform::Android => "simulators.no_android",
-            SimulatorPlatform::Harmony => "simulators.no_harmony",
-        };
-        let group = running_first(simulators, *platform);
+    for (title, none, group) in groups(&known.platforms, simulators) {
         if !items.is_empty() {
             items.push(None);
         }
-        let title = MenuItem::label(platform.system_name().into(), None, None);
-        items.push(Some(if group.is_empty() { title.with_description(tr(none)) } else { title }));
+        let title = MenuItem::label(title, None, None);
+        items.push(Some(match none {
+            Some(none) => title.with_description(tr(none)),
+            None => title,
+        }));
         items.extend(group.into_iter().map(|simulator| Some(item(host, simulator))));
     }
     items
 }
 
-/// `platform` 的几台，开着的在前，别的照原来的先后。
-fn running_first(simulators: &[Simulator], platform: SimulatorPlatform) -> Vec<&Simulator> {
-    let mut group: Vec<_> = simulators.iter().filter(|simulator| simulator.id.platform == platform).collect();
-    group.sort_by_key(|simulator| simulator.state == SimulatorState::Shutdown);
-    group
+/// 菜单分成的几组：标题、一台也没有时的说明（译文键）和各台。开着的不分平台放在最上面一组，免得被别的平台挤到菜单
+/// 底下看不见；关着的每个平台一组。
+fn groups<'a>(
+    platforms: &[SimulatorPlatform],
+    simulators: &'a [Simulator],
+) -> Vec<(String, Option<&'static str>, Vec<&'a Simulator>)> {
+    let (running, off): (Vec<_>, Vec<_>) =
+        simulators.iter().partition(|simulator| simulator.state != SimulatorState::Shutdown);
+    let mut groups = Vec::new();
+    if !running.is_empty() {
+        groups.push((tr("simulators.booted"), None, running));
+    }
+    for platform in platforms {
+        let group: Vec<_> = off.iter().copied().filter(|simulator| simulator.id.platform == *platform).collect();
+        let none = match platform {
+            _ if simulators.iter().any(|simulator| simulator.id.platform == *platform) => None,
+            SimulatorPlatform::Ios => Some("simulators.no_ios"),
+            SimulatorPlatform::Android => Some("simulators.no_android"),
+            SimulatorPlatform::Harmony => Some("simulators.no_harmony"),
+        };
+        if none.is_some() || !group.is_empty() {
+            groups.push((platform.system_name().into(), none, group));
+        }
+    }
+    groups
 }
 
 fn item(host: &HostId, simulator: &Simulator) -> MenuItem {
     let Simulator { id, name, system, state } = simulator.clone();
     let open = OpenSimulator { host: host.clone(), id: id.clone(), name: name.clone() };
     let item = MenuItem::label(name.clone(), Some(system.into()), Some(Box::new(open))).with_tooltip(name.clone());
-    let state = match state {
+    let item = match state {
         SimulatorState::Shutdown => return item,
-        SimulatorState::Booting => tr("simulators.booting"),
-        SimulatorState::Booted => tr("simulators.booted"),
+        SimulatorState::Booting => item.with_description(tr("simulators.booting")),
+        SimulatorState::Booted => item,
     };
     let button = MenuButton {
         icon: POWER_ICON,
@@ -179,7 +194,7 @@ fn item(host: &HostId, simulator: &Simulator) -> MenuItem {
         secondary_key: Some("s"),
     };
     let shutdown = ShutDownSimulator { host: host.clone(), id, name };
-    item.with_description(state).with_button(button, Box::new(shutdown))
+    item.with_button(button, Box::new(shutdown))
 }
 
 impl WindowView {
@@ -267,10 +282,7 @@ impl WindowView {
         cx: &mut Context<Self>,
     ) {
         let ShutDownSimulator { host, id, name } = action.clone();
-        let job = cx.background_spawn(async move {
-            let make = |req| ClientMsg::Simulator { req, simulator: id, action: SimulatorAction::Shutdown };
-            hosts::link_of(&host).request(make, SHUTDOWN_TIMEOUT)
-        });
+        let job = cx.background_spawn(async move { remote_screen::shut_down(&host, id) });
         cx.spawn_in(window, async move |this, cx| {
             let Err(err) = job.await else { return };
             this.update_in(cx, |_, window, cx| {
@@ -308,18 +320,23 @@ mod tests {
     }
 
     #[test]
-    fn running_simulators_come_first_in_their_platform() {
+    fn running_simulators_come_first_whatever_the_platform() {
         use {SimulatorPlatform::*, SimulatorState::*};
         let simulators = vec![
             simulator(Ios, "iPad", Shutdown),
-            simulator(Ios, "iPhone 17", Shutdown),
             simulator(Ios, "iPhone 18", Booted),
             simulator(Android, "Pixel 9", Booting),
         ];
-        let names: Vec<_> = running_first(&simulators, Ios).into_iter().map(|simulator| &simulator.name).collect();
-        assert_eq!(names, ["iPhone 18", "iPad", "iPhone 17"]);
-        // 两组各有标题，中间一条分隔线。
-        let known = HostSimulators { platforms: vec![Ios, Android], listed: Some(Ok(simulators)) };
-        assert_eq!(items(&HostId::Local, &known).len(), 7);
+        let groups: Vec<_> = groups(&[Ios, Android, Harmony], &simulators)
+            .into_iter()
+            .map(|(title, none, group)| (title, none.is_some(), group.iter().map(|s| s.name.as_str()).collect()))
+            .collect();
+        // Android 的都开着，不再单列一组；鸿蒙一台也没有，留着标题说明去哪里加。
+        let expected: [(String, bool, Vec<_>); 3] = [
+            (tr("simulators.booted"), false, vec!["iPhone 18", "Pixel 9"]),
+            ("iOS".into(), false, vec!["iPad"]),
+            ("HarmonyOS".into(), true, vec![]),
+        ];
+        assert_eq!(groups, expected);
     }
 }

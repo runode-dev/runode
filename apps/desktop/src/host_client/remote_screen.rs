@@ -22,16 +22,19 @@ use std::{
 };
 
 use runode_protocol::{
-    Frame, FrameKind, read_frame,
+    ClientMsg, Frame, FrameKind, read_frame,
     screen::{SCREEN_VERSION, ScreenClientMsg, ScreenHostMsg, decode_video},
     write_frame,
 };
 use runode_remote::datagram;
-use runode_types::{screen::VideoFrame, simulator::SimulatorId};
+use runode_types::{
+    screen::VideoFrame,
+    simulator::{SimulatorAction, SimulatorId},
+};
 
 use super::{
     UnixStream,
-    hosts::{HostId, Status},
+    hosts::{self, HostId, Status},
     paired,
     ssh::{self, deploy},
 };
@@ -66,6 +69,15 @@ impl PartialEq for Target {
         };
         self.host() == other.host() && id(self) == id(other)
     }
+}
+
+/// 关机最多等这么久：Android 模拟器要先把内存存成快照。
+const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(90);
+
+/// 关掉主机 `host` 上的模拟器 `id`，等它关完。会阻塞，在后台线程上调。
+pub fn shut_down(host: &HostId, id: SimulatorId) -> anyhow::Result<()> {
+    let make = |req| ClientMsg::Simulator { req, simulator: id, action: SimulatorAction::Shutdown };
+    hosts::link_of(host).request(make, SHUTDOWN_TIMEOUT).map(drop)
 }
 
 /// 远端交来的东西，在读线程上交出。

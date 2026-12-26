@@ -1824,6 +1824,7 @@ simulators:
   booting: 正在啟動…
   shutdown: "關機（%{key}）"
   shutdown_failed: "無法關閉 %{name}"
+  shutdown_failed_because: "無法關閉 %{name}：%{reason}"
   none: 沒有可以顯示的模擬器
   no_tools: iOS 模擬器要先安裝 Xcode，Android 模擬器要先安裝 Android SDK，鴻蒙模擬器要先安裝 DevEco Studio，裝好後再試。
   paired: 還無法顯示配對電腦上的模擬器，可以改用 SSH 連那台電腦。
@@ -1843,7 +1844,9 @@ simulators:
   rotate: 旋轉
   volume_down: 調低音量
   volume_up: 調高音量
-  power: 電源
+  lock: 鎖定或喚醒
+  turn_off: 關機
+  shutting_down: 正在關機…
 divider:
   sidebar: 調整側欄的寬度
   panel: 調整右側面板的寬度

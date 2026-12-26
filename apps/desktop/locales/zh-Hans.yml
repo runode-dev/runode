@@ -1824,6 +1824,7 @@ simulators:
   booting: 正在启动…
   shutdown: "关机（%{key}）"
   shutdown_failed: "没能关掉 %{name}"
+  shutdown_failed_because: "没能关掉 %{name}：%{reason}"
   none: 没有可以显示的模拟器
   no_tools: iOS 模拟器要先装 Xcode，Android 模拟器要先装 Android SDK，鸿蒙模拟器要先装 DevEco Studio，装好后再试。
   paired: 还看不了配对电脑上的模拟器，可以改用 SSH 连那台电脑。
@@ -1843,7 +1844,9 @@ simulators:
   rotate: 旋转
   volume_down: 音量减
   volume_up: 音量加
-  power: 电源
+  lock: 锁屏或唤醒
+  turn_off: 关机
+  shutting_down: 正在关机…
 divider:
   sidebar: 调整侧栏的宽度
   panel: 调整右侧面板的宽度

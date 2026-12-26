@@ -46,9 +46,9 @@ use crate::{
     remote_hosts::status_text,
     terminal_view::mouse_button,
     ui::icons::{
-        APP_SWITCHER_ICON, CHEVRON_LEFT_ICON, CLOSE_ICON, HOME_ICON, MAXIMIZE_ICON, MINIMIZE_ICON, MONITOR_ICON,
-        PIN_ICON, PLAY_ICON, POP_IN_ICON, POP_OUT_ICON, POWER_ICON, REFRESH_ICON, ROTATE_ICON, VOLUME_DOWN_ICON,
-        VOLUME_ICON, system_logos,
+        APP_SWITCHER_ICON, CHEVRON_LEFT_ICON, CLOSE_ICON, HOME_ICON, LOCK_ICON, MAXIMIZE_ICON, MINIMIZE_ICON,
+        MONITOR_ICON, PIN_ICON, PLAY_ICON, POP_IN_ICON, POP_OUT_ICON, POWER_ICON, REFRESH_ICON, ROTATE_ICON,
+        VOLUME_DOWN_ICON, VOLUME_ICON, system_logos,
     },
     ui::{
         a11y::{Press as _, StaticText},
@@ -193,8 +193,8 @@ fn mode_failed(modes: &mut HashMap<u32, ScreenMode>, requests: &mut VecDeque<Mod
     }
 }
 
-/// 换不了分辨率的提示显示这么久。
-const MODE_ERROR_TIMEOUT: Duration = Duration::from_secs(6);
+/// 换不了分辨率、关不了模拟器的提示显示这么久。
+const FAILURE_TIMEOUT: Duration = Duration::from_secs(6);
 /// 用记住的密码自动解锁以后这么久还锁着，就当密码不对，请用户重新输入。
 const AUTO_UNLOCK_WAIT: Duration = Duration::from_secs(8);
 
@@ -279,9 +279,12 @@ pub struct ScreenViewer {
     /// 发出去、远端还没回 `Displays` 的换分辨率请求（`ModeRequest`）。远端按顺序回，每个请求先回可能的
     /// `ModeFailed`、再回 `Displays`。
     mode_requests: VecDeque<ModeRequest>,
-    /// 远端说换不了分辨率的原因，显示一阵（`MODE_ERROR_TIMEOUT`）。
-    mode_error: Option<String>,
-    mode_error_timer: Option<Task<()>>,
+    /// 换不了分辨率、关不了模拟器的提示，显示一阵（`FAILURE_TIMEOUT`）。
+    failure: Option<Reason>,
+    failure_timer: Option<Task<()>>,
+    /// 用户在这一页点了关机，模拟器还没关完；其间又打开了它，关完接着开。
+    shutting_down: bool,
+    reopen: bool,
     picture: Option<Picture>,
     locked: bool,
     unlock_failed: bool,
@@ -402,8 +405,10 @@ impl ScreenViewer {
             menu_for: Dropdown::Quality,
             modes: HashMap::new(),
             mode_requests: VecDeque::new(),
-            mode_error: None,
-            mode_error_timer: None,
+            failure: None,
+            failure_timer: None,
+            shutting_down: false,
+            reopen: false,
             picture: None,
             locked: false,
             unlock_failed: false,
@@ -705,15 +710,8 @@ impl ScreenViewer {
             UiEvent::Message(ScreenHostMsg::ModeFailed { reason }) => {
                 tracing::info!("the remote desktop of {:?} cannot change its resolution: {reason}", self.host());
                 mode_failed(&mut self.modes, &mut self.mode_requests);
-                self.mode_error = Some(reason);
-                self.mode_error_timer = Some(cx.spawn(async move |this, cx| {
-                    cx.background_executor().timer(MODE_ERROR_TIMEOUT).await;
-                    this.update(cx, |this, cx| {
-                        this.mode_error = None;
-                        cx.notify();
-                    })
-                    .ok();
-                }));
+                let failure = move || rust_i18n::t!("screen_viewer.mode_failed", reason = reason.as_str()).into_owned();
+                self.show_failure(Box::new(failure), cx);
             }
             UiEvent::Message(ScreenHostMsg::Incompatible { .. }) => {
                 self.phase = Phase::Stopped(Box::new(|| rust_i18n::t!("screen_viewer.incompatible").into_owned()));
@@ -810,6 +808,73 @@ impl ScreenViewer {
         cx.notify();
     }
 
+    /// 在画面上提示 `failure` 一阵。
+    fn show_failure(&mut self, failure: Reason, cx: &mut Context<Self>) {
+        self.failure = Some(failure);
+        self.failure_timer = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(FAILURE_TIMEOUT).await;
+            this.update(cx, |this, cx| {
+                this.failure = None;
+                cx.notify();
+            })
+            .ok();
+        }));
+        cx.notify();
+    }
+
+    /// 关掉正在看的模拟器。关上这一页也照样关完；还没出画面时先断开，免得这回连接带着的开机请求在关完以后才到。
+    fn shut_down(&mut self, cx: &mut Context<Self>) {
+        let Target::Simulator { host, id, name } = self.target.clone() else { return };
+        let retries = self.retries;
+        if !matches!(self.phase, Phase::Live) {
+            self.suspend(cx);
+        }
+        self.shutting_down = true;
+        self.failure = None;
+        let job = cx.background_spawn(async move { screen::shut_down(&host, id) });
+        cx.spawn(async move |this, cx| {
+            let done = job.await;
+            if let Err(err) = &done {
+                tracing::info!("cannot shut down {name}: {err:#}");
+            }
+            this.update(cx, |this, cx| {
+                this.shutting_down = false;
+                let reopen = std::mem::take(&mut this.reopen);
+                match done {
+                    Ok(()) if reopen => this.reconnect_now(cx),
+                    Ok(()) => {
+                        this.disconnect();
+                        this.phase = Phase::ShutDown;
+                    }
+                    Err(err) => {
+                        let reason = format!("{err:#}");
+                        let failure = move || {
+                            let (name, reason) = (name.as_str(), reason.as_str());
+                            rust_i18n::t!("simulators.shutdown_failed_because", name = name, reason = reason)
+                                .into_owned()
+                        };
+                        this.show_failure(Box::new(failure), cx);
+                        this.retries = retries;
+                        this.resume(cx);
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// 断开连接，也不再重连。
+    fn disconnect(&mut self) {
+        self.connection = None;
+        self.retry = None;
+        self.retries = 0;
+        self.link = None;
+        self.drop_picture();
+    }
+
     /// 过一会儿重连，等得一次比一次久（`RECONNECT_DELAYS`）。
     fn reconnect_later(&mut self, cx: &mut Context<Self>) {
         self.retries += 1;
@@ -829,11 +894,7 @@ impl ScreenViewer {
             return;
         }
         tracing::info!("suspending the hidden screen of {:?}", self.target);
-        self.connection = None;
-        self.retry = None;
-        self.retries = 0;
-        self.link = None;
-        self.drop_picture();
+        self.disconnect();
         self.phase = Phase::Suspended;
         cx.notify();
     }
@@ -854,15 +915,23 @@ impl ScreenViewer {
         matches!(self.phase, Phase::Stopped(_) | Phase::ShutDown)
     }
 
-    /// 用户又从菜单或命令行打开这台模拟器：画面停着或断开着的从头连，关着机的先开机。
+    /// 用户又从菜单或命令行打开这台模拟器：画面停着或断开着的从头连，关着机的先开机，正在关的等它
+    /// 关完再开。
     pub fn reopen_simulator(&mut self, cx: &mut Context<Self>) {
-        if self.target.is_simulator() && (self.stopped() || self.suspended()) {
+        if self.target.is_simulator() && (self.stopped() || self.suspended() || self.shutting_down) {
             self.reconnect_now(cx);
         }
     }
 
     /// 用户点了「重新连接」或「启动」：不等计时，从头连。
     fn reconnect_now(&mut self, cx: &mut Context<Self>) {
+        if self.shutting_down {
+            self.reopen = true;
+            self.disconnect();
+            self.phase = Phase::Suspended;
+            cx.notify();
+            return;
+        }
         self.retry = None;
         self.retries = 0;
         self.connect(true, cx);
@@ -1102,7 +1171,7 @@ impl ScreenViewer {
             None => self.modes.remove(&display),
         };
         self.mode_requests.push_back(ModeRequest { display, requested: mode, previous });
-        self.mode_error = None;
+        self.failure = None;
         self.send(ScreenClientMsg::SetMode { display, mode });
         cx.notify();
     }
@@ -1460,7 +1529,7 @@ impl ScreenViewer {
             .into_any_element()
     }
 
-    /// 看模拟器时画面下面的一条：机身上的键，没有画面时按不了。
+    /// 看模拟器时画面下面的一条：机身上的键，没有画面时按不了；最右边是关机。
     fn render_simulator_keys(&self, platform: SimulatorPlatform, cx: &mut Context<Self>) -> AnyElement {
         let live = matches!(self.phase, Phase::Live);
         let keys: Vec<Button> = simulator_keys(platform)
@@ -1479,19 +1548,30 @@ impl ScreenViewer {
                 }
             })
             .collect();
-        div()
-            .id("simulator-keys")
-            .role(Role::Group)
-            .aria_label(rust_i18n::t!("simulators.keys").into_owned())
+        let label = rust_i18n::t!("simulators.turn_off").into_owned();
+        let on = !self.shutting_down && !matches!(self.phase, Phase::ShutDown);
+        let turn_off = Button::new("simulator-turn-off", label.clone())
+            .icon(POWER_ICON)
+            .with_size(ButtonSize::IconSm)
+            .tooltip(tooltip(label, None))
+            .disabled(!on);
+        let border = cx.theme().border;
+        let row = || div().flex().items_center().gap(px(6.));
+        row()
             .flex_none()
             .h(scaled(32.))
-            .flex()
-            .items_center()
             .justify_center()
-            .gap(px(6.))
             .border_t_1()
-            .border_color(cx.theme().border)
-            .children(keys)
+            .border_color(border)
+            .child(
+                row()
+                    .id("simulator-keys")
+                    .role(Role::Group)
+                    .aria_label(rust_i18n::t!("simulators.keys").into_owned())
+                    .children(keys),
+            )
+            .child(div().flex_none().w(px(1.)).h(px(14.)).bg(border))
+            .child(if on { turn_off.on_press(cx, |this, _, cx| this.shut_down(cx)) } else { turn_off })
             .into_any_element()
     }
 
@@ -1499,6 +1579,10 @@ impl ScreenViewer {
     fn notice(&self, cx: &App) -> Option<String> {
         if let Target::Simulator { name, .. } = &self.target {
             match &self.phase {
+                Phase::Live => {}
+                _ if self.shutting_down && !self.reopen => {
+                    return Some(rust_i18n::t!("simulators.shutting_down").into_owned());
+                }
                 Phase::Connecting | Phase::Suspended | Phase::Opening => {
                     return Some(rust_i18n::t!("simulators.opening", name = name).into_owned());
                 }
@@ -1649,6 +1733,7 @@ impl Render for ScreenViewer {
         // 提示可能很长，限宽、折行、居中，不在一行里两头截断。
         // 停下了要用户来办的，提示下面直接给「重新连接」或「启动」：标题条上那个小图标不显眼。
         let retry = match self.phase {
+            _ if self.shutting_down => None,
             Phase::Stopped(_) => Some((rust_i18n::t!("screen_viewer.reconnect"), REFRESH_ICON)),
             Phase::ShutDown => Some((rust_i18n::t!("simulators.boot"), PLAY_ICON)),
             _ => None,
@@ -1687,10 +1772,10 @@ impl Render for ScreenViewer {
             && !self.locked;
         let banner_text = if readonly {
             Some(rust_i18n::t!("screen_viewer.no_post_event").into_owned())
+        } else if self.shutting_down && matches!(self.phase, Phase::Live) {
+            Some(rust_i18n::t!("simulators.shutting_down").into_owned())
         } else {
-            self.mode_error
-                .as_ref()
-                .map(|reason| rust_i18n::t!("screen_viewer.mode_failed", reason = reason).into_owned())
+            self.failure.as_ref().map(|failure| failure())
         };
         let banner = banner_text.map(|text| {
             div()
@@ -1805,7 +1890,7 @@ fn simulator_keys(platform: SimulatorPlatform) -> Vec<(SimulatorButton, &'static
         (SimulatorButton::Rotate, ROTATE_ICON, "simulators.rotate"),
         (SimulatorButton::VolumeDown, VOLUME_DOWN_ICON, "simulators.volume_down"),
         (SimulatorButton::VolumeUp, VOLUME_ICON, "simulators.volume_up"),
-        (SimulatorButton::Power, POWER_ICON, "simulators.power"),
+        (SimulatorButton::Power, LOCK_ICON, "simulators.lock"),
     ];
     if platform != SimulatorPlatform::Ios {
         keys.insert(0, (SimulatorButton::Back, CHEVRON_LEFT_ICON, "simulators.back"));

@@ -11,6 +11,7 @@ use std::{
     io::{self, Read as _},
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    sync::{Mutex, MutexGuard, PoisonError},
     time::{Duration, Instant},
 };
 
@@ -122,11 +123,23 @@ fn parse_list(json: &[u8]) -> io::Result<Vec<Simulator>> {
         .collect())
 }
 
+/// 关机时一直拿着：没关完的 `simctl` 开不了，要等它关完。
+fn shutting_down() -> MutexGuard<'static, ()> {
+    static SHUTTING_DOWN: Mutex<()> = Mutex::new(());
+    SHUTTING_DOWN.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 pub(crate) fn manage(udid: &str, action: &SimulatorAction) -> io::Result<()> {
     match action {
         // 关着的先开，等到主屏幕能用。
-        SimulatorAction::Boot => tool::run(&mut simctl(["bootstatus", udid, "-b"]), BOOT_TIMEOUT),
-        SimulatorAction::Shutdown => tool::run(&mut simctl(["shutdown", udid]), SLOW),
+        SimulatorAction::Boot => {
+            drop(shutting_down());
+            tool::run(&mut simctl(["bootstatus", udid, "-b"]), BOOT_TIMEOUT)
+        }
+        SimulatorAction::Shutdown => {
+            let _shutting_down = shutting_down();
+            tool::run(&mut simctl(["shutdown", udid]), SLOW)
+        }
         SimulatorAction::Install { path } => tool::run(simctl(["install", udid]).arg(path), INSTALL_TIMEOUT),
         SimulatorAction::Launch { app } => tool::run(&mut simctl(["launch", udid, app]), SLOW),
         SimulatorAction::Screenshot { path } => {

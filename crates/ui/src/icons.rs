@@ -107,11 +107,12 @@ crate::icons! {
     pub MONITOR_ICON = "monitor",
     /// 试听提示音，手机模拟器的音量加。
     pub VOLUME_ICON = "volume",
-    /// 手机模拟器机身上的键：音量减、主屏幕、最近任务、旋转、电源。
+    /// 手机模拟器机身上的键：音量减、主屏幕、最近任务、旋转、锁屏，和关掉模拟器。
     pub VOLUME_DOWN_ICON = "volume-down",
     pub HOME_ICON = "home",
     pub APP_SWITCHER_ICON = "app-switcher",
     pub ROTATE_ICON = "rotate",
+    pub LOCK_ICON = "lock",
     pub POWER_ICON = "power",
     /// 代码编辑器的查找栏用的：区分大小写、整词、替换和上一个匹配。文件名是 gpui-component 定的。
     pub CASE_SENSITIVE_ICON = "case-sensitive",
