@@ -4,6 +4,8 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use crate::engine::{EngineCommand, EngineStatus, OwnEngine};
+
 /// 引擎是哪一类。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -378,6 +380,16 @@ pub enum ContainerRequest {
         #[serde(flatten)]
         action: ContainerAction,
     },
+    /// 自带的引擎怎么样了，回 `ContainerReply::OwnEngine`。有 `seen` 时等到和它不一样，或者等满 `WATCH_WAIT_SECS` 秒。
+    OwnEngine {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        seen: Option<EngineStatus>,
+    },
+    /// 吩咐自带的引擎，回 `ContainerReply::Done`。
+    Engine {
+        #[serde(flatten)]
+        command: EngineCommand,
+    },
 }
 
 /// `ContainerRequest::Watch` 没有变化时最多等这么多秒。
@@ -388,10 +400,22 @@ pub const WATCH_WAIT_SECS: u64 = 25;
 #[serde(tag = "answer", rename_all = "snake_case")]
 pub enum ContainerReply {
     Engines(Engines),
-    Resources { resources: Resources },
-    Details { details: ContainerDetails },
-    Stats { stats: Vec<ContainerStats> },
-    Revision { revision: u64 },
+    Resources {
+        resources: Resources,
+    },
+    Details {
+        details: ContainerDetails,
+    },
+    Stats {
+        stats: Vec<ContainerStats>,
+    },
+    Revision {
+        revision: u64,
+    },
+    /// 这台电脑上不能用自带的引擎时为空。
+    OwnEngine {
+        engine: Option<OwnEngine>,
+    },
     Done,
 }
 

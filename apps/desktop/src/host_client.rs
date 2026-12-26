@@ -680,7 +680,11 @@ pub(crate) fn expose_cli(host: &Host) {
     let exe = bridge::stable_exe(&dirs, &exe);
     #[cfg(target_os = "linux")]
     let exe = named_runode(&dirs, exe);
-    if let Some(path) = exe.parent().and_then(|dir| path_with(std::env::var_os("PATH"), dir)) {
+    let path = exe.parent().and_then(|dir| path_with(std::env::var_os("PATH"), dir));
+    // 用户没装 docker 时，敲的是自带的引擎下载的那份。
+    #[cfg(target_os = "macos")]
+    let path = crate::engine_process::bin_dir(&dirs).and_then(|dir| path_with(path.clone(), &dir)).or(path);
+    if let Some(path) = path {
         host.set_env("PATH", path);
     }
     // Windows 上这个程序是界面程序，在终端里跑不出输出，命令行交给旁边的控制台程序 `rn.exe`。

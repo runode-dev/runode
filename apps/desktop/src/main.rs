@@ -24,6 +24,8 @@ mod desktop_entry;
 #[cfg(windows)]
 mod desktop_session;
 mod dictation;
+#[cfg(target_os = "macos")]
+mod engine_process;
 mod file_tree;
 mod fs_probe;
 mod gh;
@@ -151,6 +153,10 @@ fn main() {
     }
     if args == ["--containers"] {
         std::process::exit(container_process::run());
+    }
+    #[cfg(target_os = "macos")]
+    if args == ["--engine"] {
+        std::process::exit(engine_process::run());
     }
     #[cfg(target_os = "macos")]
     if args == ["--screen-permissions"] {
@@ -310,6 +316,8 @@ fn windows_opened(first: bool, open_paths: UnboundedReceiver<Vec<PathBuf>>, cx: 
     let scripts_dir = dirs.schedule_scripts_dir();
     cx.background_executor()
         .spawn(async move {
+            #[cfg(target_os = "macos")]
+            engine_process::refresh();
             match runode_agent_skill::refresh(&skill_env) {
                 Ok(true) => tracing::info!("updated the agent skill to this version"),
                 Ok(false) => {}

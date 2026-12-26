@@ -220,7 +220,11 @@ pub fn quit(cx: &mut App) {
 pub fn quit_and_end_sessions(cx: &mut App) {
     cx.defer(|cx| {
         let window = super::front_any_window(cx);
-        run(QuitAction::QuitAndEndSessions, window, cx, |cx| cx.quit());
+        run(QuitAction::QuitAndEndSessions, window, cx, |cx| {
+            #[cfg(target_os = "macos")]
+            crate::engine_process::stop_soon();
+            cx.quit();
+        });
     });
 }
 

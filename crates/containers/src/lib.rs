@@ -23,6 +23,11 @@ pub fn set_path(path: OsString) {
     tool::set_search_path(path);
 }
 
+/// `context` 是自带的引擎：查和操作它时不经 context 连，地址现问 `reach`，它给不出来就是引擎关着。只有第一次给的算数。
+pub fn set_own(context: &'static str, reach: fn(EngineKind) -> Option<String>) {
+    tool::set_own(context, reach);
+}
+
 /// 这台电脑上装没装 docker 或 kubectl。只看文件在不在，不起进程。
 pub fn available() -> bool {
     tool::find("docker").is_some() || tool::kubectl().is_some()

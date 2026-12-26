@@ -12,6 +12,7 @@ use std::{
 };
 
 use runode_subprocess::{RunError, output_within};
+use runode_types::container::EngineKind;
 
 /// 列东西、查状态最多等这么久：context 可能在 ssh 后面。
 pub(crate) const QUICK: Duration = Duration::from_secs(30);
@@ -22,6 +23,35 @@ pub(crate) const SLOW: Duration = Duration::from_secs(120);
 const K3S_CONFIG: &str = "/etc/rancher/k3s/k3s.yaml";
 
 static SEARCH_PATH: OnceLock<OsString> = OnceLock::new();
+
+/// 自带的引擎。
+struct Own {
+    context: &'static str,
+    /// 不经 context 连到它的地址。
+    reach: fn(EngineKind) -> Option<String>,
+}
+
+static OWN: OnceLock<Own> = OnceLock::new();
+
+pub(crate) fn set_own(context: &'static str, reach: fn(EngineKind) -> Option<String>) {
+    let _ = OWN.set(Own { context, reach });
+}
+
+/// 告诉 `command` 连 `context`；是自带的引擎时用 `flag` 换成直接连的地址。
+fn choose(command: &mut Command, context: &str, kind: EngineKind, flag: &str) -> io::Result<()> {
+    let own = OWN.get().filter(|own| own.context == context);
+    let address = own.map(|own| {
+        (own.reach)(kind).ok_or_else(|| io::Error::new(io::ErrorKind::NotConnected, "the engine is stopped"))
+    });
+    // docker 不许同时写 context 和地址；kubectl 的地址只换掉 context 里的那一项，凭据照旧要它。
+    if kind == EngineKind::Kubernetes || address.is_none() {
+        command.args(["--context", context]);
+    }
+    if let Some(address) = address {
+        command.args([flag, &address?]);
+    }
+    Ok(())
+}
 
 pub(crate) fn set_search_path(path: OsString) {
     let _ = SEARCH_PATH.set(path);
@@ -60,7 +90,7 @@ pub(crate) fn kubectl() -> Option<Kubectl> {
 /// 跑 docker 的命令，`context` 里的。
 pub(crate) fn docker_in(context: &str) -> io::Result<Command> {
     let mut command = docker()?;
-    command.args(["--context", context]);
+    choose(&mut command, context, EngineKind::Docker, "--host")?;
     Ok(command)
 }
 
@@ -71,7 +101,7 @@ pub(crate) fn docker() -> io::Result<Command> {
 /// 跑 kubectl 的命令，`context` 里的。
 pub(crate) fn kubectl_in(context: &str) -> io::Result<Command> {
     let mut command = kubectl_command()?;
-    command.args(["--context", context]);
+    choose(&mut command, context, EngineKind::Kubernetes, "--server")?;
     Ok(command)
 }
 

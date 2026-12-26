@@ -5,5 +5,8 @@
 	<!-- 语音输入录麦克风：开了 hardened runtime 的 app 没有这一项，系统不弹授权、录到的全是静音。 -->
 	<key>com.apple.security.device.audio-input</key>
 	<true/>
+	<!-- 自带的引擎跑在虚拟机里。 -->
+	<key>com.apple.security.virtualization</key>
+	<true/>
 </dict>
 </plist>

@@ -4,6 +4,8 @@
 //! （`runode --host`，手机远程访问靠它在后台等着）和桌面 app（Linux 上没有）。app 登记成系统的
 //! 登录项（`SMAppService`），登录项不可用（`login_item::available`）时也写 LaunchAgent。
 //! 有没有装就看服务文件在不在、登录项登没登记，不另存状态；命令行（`runode service`）和设置页用的是同一套。
+//!
+//! macOS 上另管自带的 Docker 引擎的 LaunchAgent（`engine`）：它不在登录时起，有人连才起。
 
 use std::{
     fmt::Write as _,
@@ -14,6 +16,8 @@ use std::{
 
 use runode_paths::Dirs;
 
+#[cfg(target_os = "macos")]
+pub mod engine;
 #[cfg(target_os = "macos")]
 mod login_item;
 #[cfg(windows)]
@@ -486,6 +490,15 @@ fn app_bundle(exe: &Path) -> Option<&Path> {
 /// launchd 的 LaunchAgent。`restart_on_crash` 时只在崩溃（被信号杀掉）后重启：宿主收到 `Shutdown` 退出、
 /// 抢不到宿主锁（已经有一个宿主在跑）时返回非零，都不能拉回来，不然 launchd 会每十秒重启一次。
 fn plist(label: &str, args: &[&str], restart_on_crash: bool) -> String {
+    let mut more = String::from("\t<key>RunAtLoad</key>\n\t<true/>\n");
+    if restart_on_crash {
+        more.push_str("\t<key>KeepAlive</key>\n\t<dict>\n\t\t<key>Crashed</key>\n\t\t<true/>\n\t</dict>\n");
+    }
+    plist_with(label, args, &more)
+}
+
+/// 起 `args` 的 LaunchAgent，`more` 是写好了的另外几项。
+fn plist_with(label: &str, args: &[&str], more: &str) -> String {
     let mut out = String::from(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
          <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
@@ -496,10 +509,8 @@ fn plist(label: &str, args: &[&str], restart_on_crash: bool) -> String {
     for arg in args {
         let _ = writeln!(out, "\t\t<string>{}</string>", xml_escape(arg));
     }
-    out.push_str("\t</array>\n\t<key>RunAtLoad</key>\n\t<true/>\n");
-    if restart_on_crash {
-        out.push_str("\t<key>KeepAlive</key>\n\t<dict>\n\t\t<key>Crashed</key>\n\t\t<true/>\n\t</dict>\n");
-    }
+    out.push_str("\t</array>\n");
+    out.push_str(more);
     out.push_str("</dict>\n</plist>\n");
     out
 }

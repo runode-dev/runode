@@ -17,9 +17,11 @@ pub fn run() -> i32 {
     let dirs = runode_paths::Dirs::from_env();
     crate::logging::init_file(dirs.containers_log_file());
     // 从程序坞打开的 app 拉起它时 PATH 里没有用户装的 docker 和 kubectl。
-    if let Some(path) = crate::process_env::user_path(None) {
+    if let Some(path) = tool_path(&dirs) {
         runode_containers::set_path(path);
     }
+    #[cfg(target_os = "macos")]
+    runode_containers::set_own(runode_types::engine::CONTEXT, crate::engine_process::reach);
     let (listener, socket, _lock) = match listen(&dirs, dirs.containers_socket_file(), dirs.containers_lock_file()) {
         Ok(listening) => listening,
         Err(err) => {
@@ -34,6 +36,16 @@ pub fn run() -> i32 {
     let _ = std::fs::remove_file(&socket);
     tracing::info!("container process {} exits", std::process::id());
     0
+}
+
+/// 找 docker 和 kubectl 用的 PATH，自带的引擎下载的那份排在最后。
+pub(crate) fn tool_path(dirs: &runode_paths::Dirs) -> Option<std::ffi::OsString> {
+    let path = crate::process_env::user_path(None);
+    #[cfg(target_os = "macos")]
+    let path = path.map(|path| crate::engine_process::with_bin_dir(path, dirs));
+    #[cfg(not(target_os = "macos"))]
+    let _ = dirs;
+    path
 }
 
 fn connection(stream: UnixStream) -> io::Result<()> {
@@ -69,5 +81,18 @@ fn answer(request: &ContainerRequest) -> io::Result<ContainerReply> {
             runode_containers::act(engine, action)?;
             ContainerReply::Done
         }
+        #[cfg(target_os = "macos")]
+        ContainerRequest::OwnEngine { seen } => {
+            ContainerReply::OwnEngine { engine: crate::engine_process::answer(seen.clone())? }
+        }
+        #[cfg(target_os = "macos")]
+        ContainerRequest::Engine { command } => {
+            crate::engine_process::command(command)?;
+            ContainerReply::Done
+        }
+        #[cfg(not(target_os = "macos"))]
+        ContainerRequest::OwnEngine { .. } => ContainerReply::OwnEngine { engine: None },
+        #[cfg(not(target_os = "macos"))]
+        ContainerRequest::Engine { .. } => return Err(io::ErrorKind::Unsupported.into()),
     })
 }
