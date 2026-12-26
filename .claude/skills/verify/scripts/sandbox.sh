@@ -4,7 +4,9 @@
 # `$HOME/.config` 下；再去掉宿主给终端设的 RUNODE_SOCKET、RUNODE_SESSION、RUNODE_BIN，命令行才不会
 # 连到正在用的那个 runode。换了 HOME 后连配置、看板和窗口存档也是沙盒自己的一份。
 #
-# 用法：sandbox.sh host|app|rn ARGS...|smoke|perf|perf-app|status|logs|stop
+# 用法：sandbox.sh engine|host|app|rn ARGS...|smoke|perf|perf-app|status|logs|stop
+#   engine  验自带的 Docker 引擎前，先于 host、app 跑：给可执行文件签上开虚拟机的权限，把 target/vm-image 里自己做的
+#           镜像放进沙盒，启用时不下载
 #   host    只起宿主（`runode --host --stay`），给它一个空工作区，等到命令行连得上
 #   app     起桌面 app（它自己拉起宿主），等到宿主连得上、窗口开出来；ONBOARDING=1 时第一次启动打开引导页；
 #           接着副屏时窗口开在副屏上，不挡主屏（验引导页时除外）
@@ -127,6 +129,38 @@ wait_host() {
         sleep 0.1
     done
     die "等了 ${READY_SECS} 秒宿主还连不上（${SOCK}），看 sandbox.sh logs"
+}
+
+cmd_engine() {
+    [ -z "$(host_pid)$(app_pid)" ] || die "沙盒里已经在跑，先 stop：签名会改掉可执行文件"
+    prepare
+    # 打好的 .app 签过名，已经有这个权限。
+    codesign -d --entitlements - "$BIN" 2>/dev/null | grep -qF com.apple.security.virtualization ||
+        codesign -f -s - --entitlements "$ROOT/apps/desktop/runode.entitlements" "$BIN" 2>/dev/null
+    local arch image dir="$SANDBOX/.runode/engine$DEV"
+    arch="$(uname -m)"
+    image="${CARGO_TARGET_DIR:-$ROOT/target}/vm-image/runode-vm-$(cat "$ROOT/crates/linux-vm/image/VERSION")-${arch/arm64/aarch64}.tar.xz"
+    [ -e "$image" ] || { echo "没有 ${image}，启用时从 Release 下载"; return; }
+    mkdir -p "$dir"
+    # 下载时认这个名字：校验值的前 12 位。大小和校验值对不上的会当成坏的重新下载。
+    cp "$image" "$dir/$(shasum -a 256 "$image" | cut -c1-12).part"
+    echo "可以起 host 或 app 了，镜像用 $image"
+}
+
+# 自带的引擎由 launchd 拉起，不是宿主的后代；退出前它自己关好虚拟机。
+stop_engine() {
+    local domain label="dev.runode.engine$DEV" plist
+    domain="gui/$(id -u)"
+    plist="$SANDBOX/Library/LaunchAgents/$label.plist"
+    [ -e "$plist" ] || return 0
+    # 别的家目录里启用的同名引擎不动。
+    launchctl print "$domain/$label" 2>/dev/null | grep -qF "$plist" || return 0
+    launchctl bootout "$domain/$label" 2>/dev/null || true
+    for _ in $(seq 1 120); do
+        launchctl print "$domain/$label" >/dev/null 2>&1 || break
+        sleep 0.5
+    done
+    echo "已停用沙盒里的引擎"
 }
 
 cmd_host() {
@@ -416,6 +450,7 @@ cmd_stop() {
     for pid in $kids; do started+=("$(ps -o lstart= -p "$pid" 2>/dev/null || true)"); done
     [ -z "$app" ] || stop_pid "$app" app
     rm -f "$STATE/app.pid"
+    stop_engine
     # 宿主不跟着 app 退出，收到 SIGTERM 时结束所有会话再退出。
     [ -z "$host" ] || stop_pid "$host" 宿主
     for pid in $kids; do
@@ -443,6 +478,7 @@ cmd_stop() {
 }
 
 case "${1:-}" in
+    engine) cmd_engine ;;
     host) cmd_host ;;
     app) cmd_app ;;
     rn) shift; cmd_rn "$@" ;;

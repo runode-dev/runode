@@ -49,6 +49,7 @@ cargo build -p runode
 
 ```sh
 S=.claude/skills/verify/scripts/sandbox.sh
+$S engine   # 验自带的 Docker 引擎前先跑，见「容器和自带的引擎」
 $S host     # 只起宿主（runode --host --stay），给它一个空工作区；不开窗口，约 1 秒就绪
 $S app      # 起桌面 app，它自己拉起宿主；等到宿主连得上、日志里出现 open_window，约 1 秒
 $S rn ...   # 在沙盒里跑一条命令行，比如 $S rn list
@@ -120,6 +121,26 @@ $S app && $S smoke      # 先确认 app 连着的宿主是好的
   - iOS 和鸿蒙的系统装在整台电脑共用的地方，一个有几 GB，只测开始、进度和取消，不装完。
   - 没同意过的许可协议只看到显示出来为止，不替用户点同意。
 - 界面：`$S app` 后从标题栏的手机图标打开一台，看画面、点按、旋转、浮动、搬进单独的窗口、关机后的提示和「启动」；`$S rn simulator show <名字>` 能从命令行打开同一页。
+
+### 容器和自带的引擎（`containers`、`linux-vm`、`vm-guest`、`container_process`、`engine_process`、`runode engine`）
+
+沙盒的家目录里没有 docker 和 kubectl 的配置，用户的 context（可能是生产环境）不在里面；验的时候也只对自带的引擎写。改了 `vm-guest` 或 `crates/linux-vm/image` 时先 `make vm-image` 重做镜像（要能用的 docker），把 `Package::source` 里的大小和 SHA-256 换成新的。
+
+```sh
+D=$($S status | sed -n 's/^沙盒：//p')
+$S engine && $S host && $S rn engine enable    # 几秒；之后 docker 连 $D 里的 socket
+HOME=$D docker --context runode-dev run -d --name web1 -p 18080:80 nginx:alpine
+curl -s http://127.0.0.1:18080 | head -4
+$S rn engine k3s on                            # 头一次下载约 74 MB
+$S rn engine status
+$S rn engine delete --yes
+```
+
+- 按需开机：`$S rn engine stop` 后直接 `docker ps`，约一秒有结果。空闲关机：`$D/.runode/engine-dev/settings.json` 的 `idle_minutes` 改成 1、不留容器，一分钟出头后 `engine status` 是 `Stopped`，再过二十秒 `runode --engine` 的进程也没了。
+- `vm-guest` 的单测只能在 Linux 上跑：编 `aarch64-unknown-linux-musl` 的测试程序（`--no-run`，链接器用 `rust-lld`），挂进自带引擎的 alpine 容器里跑。
+- 引擎的日志是 `.runode/cache/engine-dev.log`，虚拟机的控制台是旁边的 `engine-dev-console.log`；dockerd、containerd、k3s 的日志在虚拟机的 `/data/log`。
+- 界面：`$S app` 后从「显示」菜单打开容器页，看介绍、下载进度、停着和在跑四种样子，以及设置页的「容器」。
+- `$S stop` 会停用沙盒里的引擎；没经它停的，用 `launchctl bootout gui/$(id -u)/dev.runode.engine-dev` 去掉登记。
 
 ### 系统通知和 agent 的状态（`window::agents`、`alerts`、`agent` 的规则）
 
