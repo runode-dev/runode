@@ -93,8 +93,8 @@ impl Package {
         match self {
             Self::Image => Source {
                 url: None,
-                size: 40_330_500,
-                sha256: "d235ad51b852b7f3484299200500510bbaae9d5218c13d3aa4ec5a4873afa256",
+                size: 40_330_796,
+                sha256: "d7ba5536331f5507417f398099408398c2e7e8856164c92b4fcb0508516e23c3",
             },
             Self::K3s => Source {
                 url: Some("https://github.com/k3s-io/k3s/releases/download/v1.37.4%2Bk3s1/k3s"),
@@ -134,13 +134,13 @@ impl Package {
         match (self, cfg!(target_arch = "aarch64")) {
             (Self::Image, true) => Source {
                 url: None,
-                size: 67_310_692,
-                sha256: "6e0a7935d121fdca6b867dceef26702a096091e815186cb1956d7de8b3abe92d",
+                size: 67_310_696,
+                sha256: "049299a4309886d593638695d00cc4dfcc35d1b0101573b3bf2ac02878db0480",
             },
             (Self::Image, false) => Source {
                 url: None,
-                size: 83_676_092,
-                sha256: "8e4aa8c668edab979ff68be1d08d5a1c02347b7d87fad9811cf8530339b5ecc0",
+                size: 83_650_004,
+                sha256: "db0fd705db6c4c9253872b6d7e8c866a67a7694a0ff0be5896cb82849f59572a",
             },
             (Self::K3s, true) => Source {
                 url: Some("https://github.com/k3s-io/k3s/releases/download/v1.37.4%2Bk3s1/k3s-arm64"),

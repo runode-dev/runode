@@ -140,7 +140,7 @@ cmd_engine() {
     local arch image dir="$SANDBOX/.runode/engine$DEV"
     arch="$(uname -m)"
     image="${CARGO_TARGET_DIR:-$ROOT/target}/vm-image/runode-vm-$(cat "$ROOT/crates/linux-vm/image/VERSION")-${arch/arm64/aarch64}.tar.xz"
-    [ -e "$image" ] || { echo "没有 ${image}，启用时从 Release 下载"; return; }
+    [ -e "$image" ] || { echo "没有 ${image}，启用时从 ghcr.io 或 docker.io 下载"; return; }
     mkdir -p "$dir"
     # 下载时认这个名字：校验值的前 12 位。大小和校验值对不上的会当成坏的重新下载。
     cp "$image" "$dir/$(shasum -a 256 "$image" | cut -c1-12).part"
