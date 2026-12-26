@@ -5,7 +5,7 @@
 
 mod common;
 
-use std::{thread, time::Duration, time::Instant};
+use std::{ops::RangeInclusive, thread, time::Duration, time::Instant};
 
 use common::{CAT, Peer, WAIT, contains, listen, script, temp_dir};
 use runode_host::{ClientMsg, HostMsg, SessionId};
@@ -31,13 +31,12 @@ fn spawn_attached(peer: &mut Peer, shell: &str) -> (SessionId, u32) {
     (id, channel)
 }
 
-/// 等到回话 `Done { req }`、输出里也出现了 `needle`。宿主先把输入交给会话再回话，程序的输出可能抢在
+/// 等到 `reqs` 依次都回了 `Done`、输出里也出现了 `needle`。宿主先把输入交给会话再回话，程序的输出可能抢在
 /// 回话前面到，所以两样一起等，不先读回话：先读回话会把抢先到的输出跳过去。
-fn wait_done_and_output(peer: &Peer, channel: u32, req: u32, needle: &[u8]) {
-    let mut done = false;
+fn wait_done_and_output(peer: &Peer, channel: u32, mut reqs: RangeInclusive<u32>, needle: &[u8]) {
     peer.wait(channel, |message, output| {
         match message {
-            Some(HostMsg::Done { req: replied }) if *replied == req => done = true,
+            Some(HostMsg::Done { req }) if reqs.next() == Some(*req) => {}
             Some(
                 HostMsg::Meta { .. }
                 | HostMsg::CommandFinished { .. }
@@ -45,9 +44,9 @@ fn wait_done_and_output(peer: &Peer, channel: u32, req: u32, needle: &[u8]) {
                 | HostMsg::SizeOwner { .. },
             )
             | None => {}
-            Some(other) => panic!("expected done for {req}: {other:?}"),
+            Some(other) => panic!("expected done for {reqs:?}: {other:?}"),
         }
-        done && contains(output, needle)
+        reqs.is_empty() && contains(output, needle)
     });
 }
 
@@ -61,7 +60,7 @@ fn keys_reach_the_program_encoded_for_its_modes() {
     peer.wait_for_output(channel, b"ready");
     let keys = vec!["up".into(), "ctrl-c".into(), "x*2".into(), "enter".into()];
     peer.send(&ClientMsg::SendKeys { req: 1, id, keys });
-    wait_done_and_output(&peer, channel, 1, b"^[[A^Cxx");
+    wait_done_and_output(&peer, channel, 1..=1, b"^[[A^Cxx");
     // 写错的键：回 `Error`，什么都不写，连接照旧。
     peer.send(&ClientMsg::SendKeys { req: 2, id, keys: vec!["enter".into(), "hyper-x".into()] });
     assert!(matches!(peer.reply(), HostMsg::Error { req: Some(2), id: Some(errored), .. } if errored == id));
@@ -76,7 +75,7 @@ fn keys_reach_the_program_encoded_for_its_modes() {
     // 程序打开应用光标键的序列在 `ready` 之前，宿主的 VT 已经处理过它。
     peer.wait_for_output(channel, b"ready");
     peer.send(&ClientMsg::SendKeys { req: 1, id, keys: vec!["up".into(), "enter".into()] });
-    wait_done_and_output(&peer, channel, 1, b"^[OA");
+    wait_done_and_output(&peer, channel, 1..=1, b"^[OA");
     peer.send(&ClientMsg::Kill { id });
 }
 
@@ -89,9 +88,8 @@ fn pastes_are_bracketed_when_the_program_asks() {
     let (id, channel) = spawn_attached(&mut peer, &visible_cat(&dir, "\\033[?2004h"));
     peer.wait_for_output(channel, b"ready");
     peer.send(&ClientMsg::Paste { req: 4, id, text: "pasted".into() });
-    assert!(matches!(peer.reply(), HostMsg::Done { req: 4 }));
     peer.send(&ClientMsg::SendKeys { req: 5, id, keys: vec!["enter".into()] });
-    wait_done_and_output(&peer, channel, 5, b"^[[200~pasted^[[201~");
+    wait_done_and_output(&peer, channel, 4..=5, b"^[[200~pasted^[[201~");
     peer.send(&ClientMsg::Kill { id });
 }
 
@@ -104,11 +102,9 @@ fn pasted_paths_are_escaped_and_followed_by_a_space() {
     let (id, channel) = spawn_attached(&mut peer, &visible_cat(&dir, "\\033[?2004h"));
     peer.wait_for_output(channel, b"ready");
     peer.send(&ClientMsg::PastePath { req: 4, id, path: "/tmp/shot.png".into() });
-    assert!(matches!(peer.reply(), HostMsg::Done { req: 4 }));
     peer.send(&ClientMsg::PastePath { req: 5, id, path: "/tmp/my shot.png".into() });
-    assert!(matches!(peer.reply(), HostMsg::Done { req: 5 }));
     peer.send(&ClientMsg::SendKeys { req: 6, id, keys: vec!["enter".into()] });
-    wait_done_and_output(&peer, channel, 6, b"^[[200~/tmp/shot.png ^[[201~^[[200~/tmp/my\\ shot.png ^[[201~");
+    wait_done_and_output(&peer, channel, 4..=6, b"^[[200~/tmp/shot.png ^[[201~^[[200~/tmp/my\\ shot.png ^[[201~");
     peer.send(&ClientMsg::Kill { id });
 }
 
