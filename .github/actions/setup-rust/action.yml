@@ -8,7 +8,7 @@ inputs:
     description: 另装的编译目标，空格分隔
     default: ""
   cache:
-    description: 为 "false" 时不读也不存构建缓存
+    description: 为 "false" 时不读也不存构建缓存；为 "restore" 时只读，给和别的任务同名、编得比它少的任务用
     default: "true"
   zig-cache-key:
     description: 交给 setup-zig 的 cache-key
@@ -34,28 +34,36 @@ runs:
         if [[ -n "$TARGETS" ]]; then rustup target add $TARGETS; fi
     # 缓存里存的主要是依赖的编译产物，调试信息占了将近一半；CI 上查失败看 panic 的消息和源码位置，用不着它。
     - name: 编译时不带调试信息
-      if: inputs.cache == 'true'
+      if: inputs.cache != 'false'
       shell: bash
       run: echo "CARGO_PROFILE_DEV_DEBUG=0" >> "$GITHUB_ENV"
     - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      if: inputs.cache == 'true'
+      if: inputs.cache != 'false'
       with:
         # 仓库的缓存有总量上限，超了先删最久没用的。PR 和标签读得到 main 存的，自己再各存一份只会把别的缓存挤掉。
-        save-if: ${{ github.ref == 'refs/heads/main' }}
+        save-if: ${{ github.ref == 'refs/heads/main' && inputs.cache == 'true' }}
     # 检出后源码的修改时间都是新的，libghostty-vt-sys 的构建脚本每轮都会重跑，rust-cache 又不存 vendor 下
     # 路径依赖的构建输出；zig 的缓存在它的 OUT_DIR 里、按内容判断，单独存下来，重跑时就不用从头编
     # libghostty。这一步排在 rust-cache 后面，存缓存时先于 rust-cache 的清理执行。键里带上架构和 job 给构建脚本定的
     # 优化级别（LIBGHOSTTY_VT_SYS_OPTIMIZE）：命中了别种构建的缓存用不上，命中后又不会再存。
     - name: 定下 libghostty 构建缓存的键
       id: libghostty
-      if: inputs.cache == 'true'
+      if: inputs.cache != 'false'
       shell: bash
-      run: echo "commits=$(git -C vendor/ghostty rev-parse HEAD)-$(git -C vendor/libghostty-rs rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      env:
+        PREFIX: libghostty-${{ github.job }}-${{ runner.os }}-${{ runner.arch }}-${{ env.LIBGHOSTTY_VT_SYS_OPTIMIZE }}
+        LOCKS: ${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+      run: echo "key=$PREFIX-$(git -C vendor/ghostty rev-parse HEAD)-$(git -C vendor/libghostty-rs rev-parse HEAD)-$LOCKS" >> "$GITHUB_OUTPUT"
     - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       if: inputs.cache == 'true'
       with:
         path: target/*/build/libghostty-vt-sys
-        key: libghostty-${{ github.job }}-${{ runner.os }}-${{ runner.arch }}-${{ env.LIBGHOSTTY_VT_SYS_OPTIMIZE }}-${{ steps.libghostty.outputs.commits }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+        key: ${{ steps.libghostty.outputs.key }}
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      if: inputs.cache == 'restore'
+      with:
+        path: target/*/build/libghostty-vt-sys
+        key: ${{ steps.libghostty.outputs.key }}
     # rust-cache 存缓存前清理 target，会删掉 sherpa-onnx-sys 下到 target/sherpa-onnx-prebuilt 的静态库，它构建脚本的
     # 输出却留着、不再重跑，链接时找不到库；构建脚本重跑时只要 lib 目录在就当库下好了，不再下载。库不在时
     # 整个删掉 target/sherpa-onnx-prebuilt，再按名字删掉它的构建目录（cargo clean -p 只清当前算出的那几份），

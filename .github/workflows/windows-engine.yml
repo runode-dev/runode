@@ -1,0 +1,76 @@
+# 在 GitHub 的 Windows 机器上真的启用一次自带的引擎：系统装进 WSL，跑容器、compose 和 k3s，再关掉、删干净。
+name: Windows engine
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "crates/linux-vm/**"
+      - "apps/desktop/src/engine_process.rs"
+      - "apps/desktop/src/engine_process/**"
+      - "scripts/windows/test-engine.ps1"
+      - ".github/workflows/windows-engine.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: windows-engine-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # 名字和 ci.yml 里的一样，用得上它在 main 上存的编译缓存。
+  check-windows:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache: restore
+      - run: cargo build -p runode --locked
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: runode-windows-debug
+          retention-days: 3
+          path: |
+            target/debug/runode.exe
+            target/debug/rn.exe
+            target/debug/conpty.dll
+            target/debug/OpenConsole.exe
+
+  engine:
+    needs: check-windows
+    # 只有这一版的机器带 WSL 2。
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: runode-windows-debug
+          path: bin
+      - name: 机器上有什么
+        shell: pwsh
+        run: wsl.exe --version; wsl.exe --status; docker context ls; Get-PSDrive -PSProvider FileSystem
+        env:
+          WSL_UTF8: "1"
+      - name: 走一遍
+        shell: pwsh
+        timeout-minutes: 45
+        run: scripts/windows/test-engine.ps1 -Bin bin
+      - name: 日志
+        if: always()
+        shell: pwsh
+        run: |
+          foreach ($log in Get-ChildItem $HOME\.runode\cache\*.log) {
+            "::group::$($log.Name)"; Get-Content $log -Tail 300; "::endgroup::"
+          }
