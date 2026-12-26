@@ -1,5 +1,6 @@
-# 做自带的 Docker 引擎用的虚拟机镜像，手动触发，两种架构一起做。产物下载下来，用同样的文件名传到 `vm-<版本>` 这个
-# Release，notes.md 作它的说明，再把大小和 SHA-256 写进 runode-linux-vm 的 `Package::source`。建 Release 要带
+# 做自带的 Docker 引擎用的虚拟机镜像，手动触发，两种架构一起做。产物下载下来放进 target/vm-image，
+# 用 crates/linux-vm/image/push.sh 推到 app 下载它的仓库，再把大小和 SHA-256 写进 runode-linux-vm 的 `Package::source`。
+# 装了哪些软件包写在 `vm-<版本>` 这个 Release 的说明里（notes.md），仓库里的镜像指着它。建 Release 要带
 # `--latest=false`：app 的自动更新和安装脚本从 releases/latest 下载，那里得一直是 app 的版本。
 name: VM image
 

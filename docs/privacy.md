@@ -2,7 +2,7 @@
 
 [简体中文](privacy.zh-CN.md)
 
-Last updated: November 16, 2026
+Last updated: December 26, 2026
 
 Runode is a terminal for AI coding agents on your Mac, with an iOS app that controls it remotely. This policy covers the Runode Mac app and the Runode iOS app.
 
@@ -17,6 +17,7 @@ Runode has no accounts, no analytics, no advertising and no tracking. We don't r
 - **Notifications from apps you build yourself.** A phone app you build from source without the relay gives its push token directly to the Macs it is paired with, which keep it in their list of paired devices. Your Mac then sends notifications straight to Apple Push Notification service with the APNs key you configured, or to FCM with the Firebase service account you configured, without going through our relay. Those notifications are handled under your own Apple or Google developer account, under their terms.
 - **Voice input.** Speech is recognized on your phone with an offline model, or on your Mac. Recordings are not sent to us. If you set up a cloud speech or text service in the Mac app, audio or text is sent to the provider you configured, under that provider's terms.
 - **Speech model downloads.** The offline speech model is downloaded from Hugging Face or ModelScope. Those sites see an ordinary download request.
+- **Docker engine downloads.** Only when you turn on the built-in Docker engine: its system image comes from the container registries of GitHub or Docker, and k3s and the command-line tools you lack come from GitHub, Docker and Kubernetes. Those sites see ordinary download requests.
 - **Updates.** The Mac app checks GitHub Releases for new versions and downloads them from GitHub.
 - **Stored on your devices.** Paired Macs, settings, and a Mac login password you choose to save (kept in the iOS Keychain and unlocked with Face ID, or on Android encrypted with a key in the Android Keystore and unlocked with your fingerprint or face) stay on your devices.
 

@@ -6,13 +6,22 @@ use std::{
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::Command,
-    sync::atomic::AtomicBool,
+    sync::atomic::{AtomicBool, Ordering},
     time::Duration,
 };
 
 use runode_subprocess::{RunError, download, output_within};
 use runode_types::engine::Download;
 use sha2::{Digest, Sha256};
+
+/// 放虚拟机镜像的仓库，先试前面的：不登录时向哪里要令牌，和仓库的地址。
+const REGISTRIES: [(&str, &str); 2] = [
+    ("https://ghcr.io/token?scope=repository:runode-dev/engine:pull", "https://ghcr.io/v2/runode-dev/engine"),
+    (
+        "https://auth.docker.io/token?service=registry.docker.io&scope=repository:runode/engine:pull",
+        "https://registry-1.docker.io/v2/runode/engine",
+    ),
+];
 
 const UNPACK_LIMIT: Duration = Duration::from_secs(120);
 
@@ -29,14 +38,21 @@ pub enum Package {
 }
 
 struct Source {
-    url: &'static str,
+    /// 为空的在 `REGISTRIES` 里，按 SHA-256 取。
+    url: Option<&'static str>,
     size: u64,
     sha256: &'static str,
 }
 
 impl Source {
-    fn file_name(&self) -> &'static str {
-        self.url.rsplit('/').next().unwrap_or(self.url)
+    /// 能从哪些地址下，要令牌的带着向哪里要。
+    fn places(&self) -> Vec<(String, Option<&'static str>)> {
+        match self.url {
+            Some(url) => vec![(url.to_owned(), None)],
+            None => (REGISTRIES.into_iter())
+                .map(|(token, repository)| (format!("{repository}/blobs/sha256:{}", self.sha256), Some(token)))
+                .collect(),
+        }
     }
 }
 
@@ -72,62 +88,62 @@ impl Package {
     fn source(self) -> Source {
         match (self, cfg!(target_arch = "aarch64")) {
             (Self::Image, true) => Source {
-                url: "https://github.com/runode-dev/runode/releases/download/vm-1/runode-vm-1-aarch64.tar.xz",
+                url: None,
                 size: 67_275_252,
                 sha256: "255bf0c9aa6674a3eaf26df3b676afc45af09f34d1c1fdcd1337fe102971bbfe",
             },
             (Self::Image, false) => Source {
-                url: "https://github.com/runode-dev/runode/releases/download/vm-1/runode-vm-1-x86_64.tar.xz",
+                url: None,
                 size: 83_600_712,
                 sha256: "bda1fdd5cb8326bd2361759b88f4ecdbf2e34ceecbfce03e9bed080ef9190d50",
             },
             (Self::K3s, true) => Source {
-                url: "https://github.com/k3s-io/k3s/releases/download/v1.37.4%2Bk3s1/k3s-arm64",
+                url: Some("https://github.com/k3s-io/k3s/releases/download/v1.37.4%2Bk3s1/k3s-arm64"),
                 size: 73_728_162,
                 sha256: "01b36617b995c4f796072a711c52eb82631cb7340e0de07884b80ff6125118f0",
             },
             (Self::K3s, false) => Source {
-                url: "https://github.com/k3s-io/k3s/releases/download/v1.37.4%2Bk3s1/k3s",
+                url: Some("https://github.com/k3s-io/k3s/releases/download/v1.37.4%2Bk3s1/k3s"),
                 size: 81_477_794,
                 sha256: "ad6b0a993104a25431e33689048daa021c446e0dbe084da22ab3efe4cea65107",
             },
             (Self::Docker, true) => Source {
-                url: "https://download.docker.com/mac/static/stable/aarch64/docker-29.10.2.tgz",
+                url: Some("https://download.docker.com/mac/static/stable/aarch64/docker-29.10.2.tgz"),
                 size: 10_342_428,
                 sha256: "d014808f55a299eb8f61c8c13c47fc673bf8092a92ff87c48b33dc975fe895f6",
             },
             (Self::Docker, false) => Source {
-                url: "https://download.docker.com/mac/static/stable/x86_64/docker-29.10.2.tgz",
+                url: Some("https://download.docker.com/mac/static/stable/x86_64/docker-29.10.2.tgz"),
                 size: 11_242_426,
                 sha256: "9c6e016313cca6e838e902a8506e3da2aed0ebcbe0f1d40ca483e65e5523a14d",
             },
             (Self::Compose, true) => Source {
-                url: "https://github.com/docker/compose/releases/download/v5.8.1/docker-compose-darwin-aarch64",
+                url: Some("https://github.com/docker/compose/releases/download/v5.8.1/docker-compose-darwin-aarch64"),
                 size: 31_680_242,
                 sha256: "775ddf9cfad37b21a29dd83707481d3806c2a83ed2139bc5f19543857d341d81",
             },
             (Self::Compose, false) => Source {
-                url: "https://github.com/docker/compose/releases/download/v5.8.1/docker-compose-darwin-x86_64",
+                url: Some("https://github.com/docker/compose/releases/download/v5.8.1/docker-compose-darwin-x86_64"),
                 size: 34_056_496,
                 sha256: "59ddcb7f6a077b2b11b361fca4c62a1de20fd44054ec6c98188c9bb993db4fbb",
             },
             (Self::Buildx, true) => Source {
-                url: "https://github.com/docker/buildx/releases/download/v0.39.1/buildx-v0.39.1.darwin-arm64",
+                url: Some("https://github.com/docker/buildx/releases/download/v0.39.1/buildx-v0.39.1.darwin-arm64"),
                 size: 65_238_528,
                 sha256: "7a7f10602f0826d36b046e8db012b4cbfaa4ba56f9d2a5d374fe5bb7ae864fc4",
             },
             (Self::Buildx, false) => Source {
-                url: "https://github.com/docker/buildx/releases/download/v0.39.1/buildx-v0.39.1.darwin-amd64",
+                url: Some("https://github.com/docker/buildx/releases/download/v0.39.1/buildx-v0.39.1.darwin-amd64"),
                 size: 70_487_664,
                 sha256: "52f6c18ba57d1d103aaaecd9c38087af124909c83aa8aa66fd6f130fc6c0619d",
             },
             (Self::Kubectl, true) => Source {
-                url: "https://dl.k8s.io/release/v1.37.4/bin/darwin/arm64/kubectl",
+                url: Some("https://dl.k8s.io/release/v1.37.4/bin/darwin/arm64/kubectl"),
                 size: 59_660_194,
                 sha256: "8d1fa50cc2f7d4bce004a0fd91c3e4d25cb4f8af4ba72c0ca2f6087c594b4e70",
             },
             (Self::Kubectl, false) => Source {
-                url: "https://dl.k8s.io/release/v1.37.4/bin/darwin/amd64/kubectl",
+                url: Some("https://dl.k8s.io/release/v1.37.4/bin/darwin/amd64/kubectl"),
                 size: 63_273_712,
                 sha256: "c05ca5243893c412800aae8f5fbec76408775bc4df5bff20c0d174cc8a51f410",
             },
@@ -151,16 +167,45 @@ pub fn install(packages: &[Package], root: &Path, cancel: &AtomicBool, progress:
     Ok(())
 }
 
-/// 把 `source` 下到 `part` 并核对。
+/// 把 `source` 下到 `part` 并核对，一个地方取不到就换下一个。
 fn fetch(source: &Source, part: &Path, cancel: &AtomicBool, progress: &dyn Fn(u64)) -> io::Result<()> {
+    let mut errors = Vec::new();
+    for (url, token) in source.places() {
+        match fetch_from(&url, token, source, part, cancel, progress) {
+            Ok(()) => return Ok(()),
+            Err(err) if cancel.load(Ordering::Relaxed) => return Err(err),
+            Err(err) => {
+                tracing::warn!("cannot download {url}: {err}");
+                errors.push(format!("{}: {err}", url.split('/').nth(2).unwrap_or(&url)));
+            }
+        }
+    }
+    Err(io::Error::other(errors.join("\n")))
+}
+
+fn fetch_from(
+    url: &str,
+    token: Option<&str>,
+    source: &Source,
+    part: &Path,
+    cancel: &AtomicBool,
+    progress: &dyn Fn(u64),
+) -> io::Result<()> {
     // 上次已经下全、只差核对的不再请求：续传位置在文件末尾时服务器回 416。
     if !fs::metadata(part).is_ok_and(|part| part.len() >= source.size) {
-        download(source.url, part, cancel, progress).map_err(|err| {
-            let host = source.url.split('/').nth(2).unwrap_or(source.url);
-            io::Error::new(err.kind(), format!("{host}: {err}"))
-        })?;
+        let token = token.map(|url| anonymous_token(url, &part.with_extension("token"), cancel)).transpose()?;
+        download(url, token.as_deref(), part, cancel, progress)?;
     }
     verify(source, part)
+}
+
+/// 向仓库的 `url` 要一个不登录也给的令牌，经 `file` 取。
+fn anonymous_token(url: &str, file: &Path, cancel: &AtomicBool) -> io::Result<String> {
+    remove(file)?;
+    download(url, None, file, cancel, &|_| {})?;
+    let answer: serde_json::Value = serde_json::from_slice(&fs::read(file)?)?;
+    fs::remove_file(file)?;
+    answer["token"].as_str().map(str::to_owned).ok_or_else(|| io::Error::other("the registry gave no token"))
 }
 
 /// 核对下完的文件，不对就删掉。
@@ -179,7 +224,7 @@ fn verify(source: &Source, part: &Path) -> io::Result<()> {
         return Ok(());
     }
     fs::remove_file(part)?;
-    Err(io::Error::other(format!("{} is damaged", source.file_name())))
+    Err(io::Error::other("the download is damaged"))
 }
 
 /// 解开下好的 `part`，换掉原来装着的。
@@ -244,14 +289,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_image_is_the_one_this_version_talks_to() {
-        let version = include_str!("../image/VERSION").trim();
-        let source = Package::Image.source();
-        assert!(source.url.contains(&format!("/vm-{version}/runode-vm-{version}-")), "{}", source.url);
-        assert_eq!(source.sha256.len(), 64);
-    }
-
-    #[test]
     fn a_damaged_download_is_thrown_away() {
         let dir = std::env::temp_dir().join(format!("runode-packages-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
@@ -259,7 +296,7 @@ mod tests {
         // 只有头几个字节是对的。
         fs::write(&part, b"hell").unwrap();
         let sha256 = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
-        let source = Source { url: "https://example.com/hello", size: 5, sha256 };
+        let source = Source { url: Some("https://example.invalid/hello"), size: 5, sha256 };
         assert!(verify(&source, &part).is_err());
         assert!(!part.exists());
         fs::write(&part, b"hello").unwrap();

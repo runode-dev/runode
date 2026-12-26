@@ -11,14 +11,20 @@ use std::{
 };
 
 /// 把 `url` 下到 `part`，接着上次没下完的部分下，不时调 `progress(已有的字节)`；`cancel` 置位时停下，报
-/// `Interrupted`。跟环境变量里的代理；macOS、
+/// `Interrupted`。要令牌才给的带上 `bearer`，它会出现在进程表里，只能是谁都拿得到的那种。跟环境变量里的代理；macOS、
 /// Windows 10 起和常见的 Linux 发行版都自带 curl，不必为下载另带 HTTP 和 TLS 库。Windows 上的 curl 用
 /// Schannel，查不到证书吊销状态（代理或网络拦了吊销列表）时整个握手失败，这时不查吊销重下一次，所以下完的
 /// 文件要由调用方另外核对内容。
-pub fn download(url: &str, part: &Path, cancel: &AtomicBool, progress: &dyn Fn(u64)) -> io::Result<()> {
-    match download_once(url, part, cancel, progress, false) {
+pub fn download(
+    url: &str,
+    bearer: Option<&str>,
+    part: &Path,
+    cancel: &AtomicBool,
+    progress: &dyn Fn(u64),
+) -> io::Result<()> {
+    match download_once(url, bearer, part, cancel, progress, false) {
         Err(err) if cfg!(windows) && crate::revocation_unchecked(&err.to_string()) => {
-            download_once(url, part, cancel, progress, true)
+            download_once(url, bearer, part, cancel, progress, true)
         }
         result => result,
     }
@@ -26,6 +32,7 @@ pub fn download(url: &str, part: &Path, cancel: &AtomicBool, progress: &dyn Fn(u
 
 fn download_once(
     url: &str,
+    bearer: Option<&str>,
     part: &Path,
     cancel: &AtomicBool,
     progress: &dyn Fn(u64),
@@ -45,6 +52,10 @@ fn download_once(
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped());
+    if let Some(bearer) = bearer {
+        // 跳转到别的主机时 curl 自己不带它。
+        command.args(["--oauth2-bearer", bearer]);
+    }
     if no_revoke {
         command.arg("--ssl-no-revoke");
     }

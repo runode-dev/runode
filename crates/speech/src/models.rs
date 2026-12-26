@@ -170,7 +170,7 @@ pub fn download(
             let fetched = if complete {
                 Ok(())
             } else {
-                runode_subprocess::download(&url, &part, cancel, &|got| progress(done + got, total))
+                runode_subprocess::download(&url, None, &part, cancel, &|got| progress(done + got, total))
             };
             match fetched.map_err(Into::into).and_then(|()| verify(asset, &part)) {
                 Ok(()) => {
