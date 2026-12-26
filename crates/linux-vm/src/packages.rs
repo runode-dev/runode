@@ -6,16 +6,13 @@ use std::{
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::Command,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::atomic::AtomicBool,
     time::Duration,
 };
 
 use runode_subprocess::{RunError, download, output_within};
 use runode_types::engine::Download;
 use sha2::{Digest, Sha256};
-
-/// 国内连得上的镜像，每个文件放在以它的 SHA-256 开头几位为名的目录里。
-const MODELSCOPE: &str = "https://modelscope.cn/models/runode/engine/resolve/master";
 
 const UNPACK_LIMIT: Duration = Duration::from_secs(120);
 
@@ -40,11 +37,6 @@ struct Source {
 impl Source {
     fn file_name(&self) -> &'static str {
         self.url.rsplit('/').next().unwrap_or(self.url)
-    }
-
-    fn urls(&self, china_first: bool) -> [String; 2] {
-        let mirror = format!("{MODELSCOPE}/{}/{}", &self.sha256[..12], self.file_name());
-        if china_first { [mirror, self.url.into()] } else { [self.url.into(), mirror] }
     }
 }
 
@@ -143,15 +135,8 @@ impl Package {
     }
 }
 
-/// 装好 `packages` 里还缺的，阻塞到装完、出错或 `cancel` 置位（报 `Interrupted`）。`china_first` 时先试国内的镜像，
-/// 一个下载源失败就换另一个。不时调 `progress`。
-pub fn install(
-    packages: &[Package],
-    root: &Path,
-    china_first: bool,
-    cancel: &AtomicBool,
-    progress: &dyn Fn(Download),
-) -> io::Result<()> {
+/// 装好 `packages` 里还缺的，阻塞到装完、出错或 `cancel` 置位（报 `Interrupted`）。不时调 `progress`。
+pub fn install(packages: &[Package], root: &Path, cancel: &AtomicBool, progress: &dyn Fn(Download)) -> io::Result<()> {
     let missing: Vec<_> = packages.iter().filter(|package| !package.is_installed(root)).collect();
     let total = missing.iter().map(|package| package.download_size()).sum();
     let mut done = 0;
@@ -159,7 +144,7 @@ pub fn install(
         let source = package.source();
         let part = root.join(format!("{}.part", &source.sha256[..12]));
         fs::create_dir_all(root)?;
-        fetch(&source, &part, china_first, cancel, &|got| progress(Download { got: done + got, total }))?;
+        fetch(&source, &part, cancel, &|got| progress(Download { got: done + got, total }))?;
         put(*package, root, &part)?;
         done += source.size;
     }
@@ -167,29 +152,15 @@ pub fn install(
 }
 
 /// 把 `source` 下到 `part` 并核对。
-fn fetch(
-    source: &Source,
-    part: &Path,
-    china_first: bool,
-    cancel: &AtomicBool,
-    progress: &dyn Fn(u64),
-) -> io::Result<()> {
-    let mut errors = Vec::new();
-    for url in source.urls(china_first) {
-        // 上次已经下全、只差核对的不再请求：续传位置在文件末尾时服务器回 416。
-        let complete = fs::metadata(part).is_ok_and(|part| part.len() >= source.size);
-        let fetched = if complete { Ok(()) } else { download(&url, part, cancel, progress) };
-        match fetched.and_then(|()| verify(source, part)) {
-            Ok(()) => return Ok(()),
-            Err(err) if cancel.load(Ordering::Relaxed) => return Err(err),
-            Err(err) => {
-                tracing::warn!("cannot download {url}: {err}");
-                let host = url.split('/').nth(2).unwrap_or(&url);
-                errors.push(format!("{host}: {err}"));
-            }
-        }
+fn fetch(source: &Source, part: &Path, cancel: &AtomicBool, progress: &dyn Fn(u64)) -> io::Result<()> {
+    // 上次已经下全、只差核对的不再请求：续传位置在文件末尾时服务器回 416。
+    if !fs::metadata(part).is_ok_and(|part| part.len() >= source.size) {
+        download(source.url, part, cancel, progress).map_err(|err| {
+            let host = source.url.split('/').nth(2).unwrap_or(source.url);
+            io::Error::new(err.kind(), format!("{host}: {err}"))
+        })?;
     }
-    Err(io::Error::other(errors.join("\n")))
+    verify(source, part)
 }
 
 /// 核对下完的文件，不对就删掉。
@@ -294,7 +265,7 @@ mod tests {
         fs::write(&part, b"hello").unwrap();
         verify(&source, &part).unwrap();
         // 已经下全的不再请求，这个地址连不上也行。
-        fetch(&source, &part, false, &AtomicBool::new(false), &|_| {}).unwrap();
+        fetch(&source, &part, &AtomicBool::new(false), &|_| {}).unwrap();
         fs::remove_dir_all(&dir).unwrap();
     }
 

@@ -58,8 +58,6 @@ pub struct Options {
     pub tools: Wanted,
     /// 要用的都下载好了，正要开机：让用户的 docker 找得到它。没办成也照样开机。
     pub installed: Box<dyn Fn() -> io::Result<()> + Send + Sync>,
-    /// 先试国内的下载源。
-    pub china_first: bool,
     /// k3s 能连了：照它的 kubeconfig 让用户的 kubectl 找得到它。
     pub kubeconfig: Told,
 }
@@ -241,7 +239,7 @@ impl Engine {
             wanted.push(Package::K3s);
         }
         wanted.extend((self.options.tools)(settings));
-        packages::install(&wanted, &self.options.root, self.options.china_first, &self.cancel, &|download| {
+        packages::install(&wanted, &self.options.root, &self.cancel, &|download| {
             let mut state = self.lock();
             // 虚拟机自己停了以后，还没下完的不算在启动。
             if matches!(state.status.phase, EnginePhase::Starting | EnginePhase::On) {
@@ -656,7 +654,6 @@ mod tests {
             root: root.to_owned(),
             tools: Box::new(|_| Vec::new()),
             installed: Box::new(installed),
-            china_first: false,
             kubeconfig: Box::new(|config| if config == "taken" { Err(io::Error::other(config)) } else { Ok(()) }),
         };
         Engine::new(options, EngineSettings { kubernetes: false, ..EngineSettings::for_computer(4, 8) })

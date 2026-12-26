@@ -164,7 +164,6 @@ fn serve(dirs: &Dirs, terminated: libc::sigset_t) -> io::Result<()> {
             let link = Arc::clone(&link);
             Box::new(move || link.make())
         },
-        china_first: crate::i18n::system().starts_with("zh"),
         kubeconfig: {
             let (root, path) = (root.clone(), path);
             Box::new(move |config| tools::link_kubernetes(&root, &path, config))
