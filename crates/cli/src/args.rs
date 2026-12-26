@@ -79,6 +79,23 @@ pub(crate) enum Command {
         b: Selector,
         focus: bool,
     },
+    EngineStatus {
+        json: bool,
+    },
+    EngineEnable {
+        /// 把 docker 默认连的换成它。
+        current: bool,
+    },
+    EngineDisable,
+    EngineStart,
+    EngineStop,
+    EngineDelete {
+        yes: bool,
+    },
+    /// 开关 k3s。
+    EngineKubernetes {
+        on: bool,
+    },
     SimulatorList {
         json: bool,
     },
@@ -335,6 +352,8 @@ pub(crate) fn parse(args: &[String]) -> Result<Command, String> {
             "--device" => flags.device = Some(value(&mut rest, arg)?.to_owned()),
             "--system" => flags.system = Some(value(&mut rest, arg)?.to_owned()),
             "--all" => flags.all = true,
+            "--default" => flags.default = true,
+            "--yes" => flags.yes = true,
             "--duration" => {
                 let millis = value(&mut rest, arg)?;
                 flags.duration =
@@ -516,6 +535,28 @@ pub(crate) fn parse(args: &[String]) -> Result<Command, String> {
             no_more(words, 2, name)?;
             let [a, b] = words else { return Err("swap needs two SESSIONs".into()) };
             Command::Swap { a: Selector::parse(a)?, b: Selector::parse(b)?, focus: std::mem::take(&mut flags.focus) }
+        }
+        "engine" => {
+            let (what, words) =
+                words.split_first().ok_or_else(|| format!("engine needs {}", subcommand_list("engine", "or")))?;
+            let name = format!("engine {what}");
+            if what != "k3s" {
+                no_more(words, 0, &name)?;
+            }
+            match what.as_str() {
+                "status" => Command::EngineStatus { json: std::mem::take(&mut flags.json) },
+                "enable" => Command::EngineEnable { current: std::mem::take(&mut flags.default) },
+                "disable" => Command::EngineDisable,
+                "start" => Command::EngineStart,
+                "stop" => Command::EngineStop,
+                "delete" => Command::EngineDelete { yes: std::mem::take(&mut flags.yes) },
+                "k3s" => match only(words, &name, "on or off")?.as_str() {
+                    "on" => Command::EngineKubernetes { on: true },
+                    "off" => Command::EngineKubernetes { on: false },
+                    other => return Err(format!("engine k3s takes on or off, not {other}")),
+                },
+                other => return Err(format!("engine knows {}, not {other}", subcommand_list("engine", "and"))),
+            }
         }
         "simulator"
             if matches!(words.first().map(String::as_str), Some("systems" | "models" | "create" | "download")) =>
@@ -826,6 +867,8 @@ struct Flags {
     device: Option<String>,
     system: Option<String>,
     all: bool,
+    default: bool,
+    yes: bool,
     duration: Option<u32>,
     prompt: Option<String>,
     agent: Option<String>,
@@ -894,6 +937,8 @@ impl Flags {
             (self.device.is_some(), "--device"),
             (self.system.is_some(), "--system"),
             (self.all, "--all"),
+            (self.default, "--default"),
+            (self.yes, "--yes"),
             (self.duration.is_some(), "--duration"),
             (self.prompt.is_some(), "--prompt"),
             (self.agent.is_some(), "--agent"),

@@ -29,6 +29,7 @@ Commands:
   swap         Swap the panes of two sessions
   todo         Put tasks for agents on the task board and start them
   schedule     Start a task for an agent at set times
+  engine       Run Docker and Kubernetes without installing either
   simulator    Run and operate iOS, Android and HarmonyOS simulators
   remote       Pair phones and computers for remote access and manage them
   service      Start Runode at login, and upgrade the running host
@@ -61,6 +62,7 @@ pub(crate) const PAGES: &[(&str, &str)] = &[
     ("swap", SWAP),
     ("todo", TODO),
     ("schedule", SCHEDULE),
+    ("engine", ENGINE),
     ("simulator", SIMULATOR),
     ("remote", REMOTE),
     ("service", SERVICE),
@@ -468,6 +470,48 @@ keep its state apart), RUNODE_SOCKET and the login shell's PATH with Runode's
 directory added, so it can call runode. A CMD that never prints to stdout only
 runs and never starts an agent. Keeping track across runs, such as not handing
 out the same failure twice, is up to CMD. `schedule fire` first runs CMD too.
+";
+
+const ENGINE: &str = "\
+Run Docker and Kubernetes on this Mac without installing either: Runode has an
+engine of its own, a small Linux virtual machine. It is off until you enable
+it. Once enabled it starts by itself when docker or kubectl connects, and stops
+when nothing uses it, so it takes no memory while idle.
+
+Usage: runode engine status [--json]
+       runode engine enable [--default]
+       runode engine disable
+       runode engine start
+       runode engine stop
+       runode engine k3s on|off
+       runode engine delete --yes
+
+Commands:
+  status   Show whether the engine runs, its limits and what went wrong
+  enable   Turn the engine on and wait until it is ready. Downloads what it
+           needs the first time: the virtual machine, and docker, its compose
+           and buildx plugins and kubectl if you have none
+  disable  Turn the engine off: it no longer starts when something connects.
+           Keeps the images, containers, volumes and settings
+  start    Start the engine now and wait until it is ready
+  stop     Stop the containers and the engine. It starts again as soon as
+           something connects
+  k3s      Turn Kubernetes on, and wait until it is ready, or off. It is k3s,
+           and runs the images you build with docker without pushing them
+  delete   Turn the engine off and delete everything in it: images, containers,
+           volumes, the cluster and the downloads
+
+Options:
+      --default  With `enable`: also make it what docker uses by default
+                 (done anyway if docker has no other engine to reach)
+      --json     With `status`: print JSON instead
+      --yes      With `delete`: really delete
+  -h, --help     Show this help
+
+docker and kubectl reach the engine through a context called runode, like in
+`docker --context runode ps` and `kubectl --context runode get pods`. Ports that
+containers publish, and NodePort and LoadBalancer services, open on localhost.
+Paths under /Users, /Volumes and /tmp can be mounted into containers.
 ";
 
 const SIMULATOR: &str = "\

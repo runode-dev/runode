@@ -1,0 +1,139 @@
+//! `engine` 对着假宿主跑：发了什么请求、等到什么时候、打印了什么。
+
+mod common;
+
+use common::*;
+use runode_cli::exit;
+use runode_protocol::{ClientMsg, HostMsg};
+use runode_types::{
+    container::{ContainerReply, ContainerRequest, Engine, EngineId, EngineKind, Engines},
+    engine::{CONTEXT, Download, EngineCommand, EnginePhase, EngineSettings, EngineStatus, OwnEngine, RefusedPort},
+};
+
+const SETTINGS: EngineSettings = EngineSettings { cpus: 8, memory: 8, disk: 128, idle_minutes: 5, kubernetes: false };
+
+fn status(phase: EnginePhase) -> EngineStatus {
+    EngineStatus { phase, ..EngineStatus::default() }
+}
+
+fn engine(enabled: bool, status: EngineStatus) -> OwnEngine {
+    OwnEngine { enabled, settings: SETTINGS, status, to_download: 0, disk_used: 1_500_000_000, cpus: 10, memory: 16 }
+}
+
+/// 自带的引擎依次是 `engines` 里那样，问完了一直是最后一个；吩咐的事都办成。docker 默认连的是它。
+fn host(name: &str, mut engines: Vec<OwnEngine>) -> FakeHost {
+    FakeHost::start(name, move |message| {
+        let ClientMsg::Containers { req, request } = message else { return vec![] };
+        let reply = match request {
+            ContainerRequest::OwnEngine { .. } => {
+                let now = if engines.len() > 1 { engines.remove(0) } else { engines[0].clone() };
+                ContainerReply::OwnEngine { engine: Some(now) }
+            }
+            ContainerRequest::Engines => ContainerReply::Engines(Engines {
+                docker: Some("docker".into()),
+                kubectl: None,
+                engines: vec![Engine {
+                    id: EngineId { kind: EngineKind::Docker, context: CONTEXT.into() },
+                    endpoint: "unix:///engine.sock".into(),
+                    current: true,
+                }],
+            }),
+            _ => ContainerReply::Done,
+        };
+        vec![HostMsg::Containers { req: *req, reply }]
+    })
+}
+
+fn commands(fake: &FakeHost) -> Vec<EngineCommand> {
+    (controls(fake).into_iter())
+        .filter_map(|message| match message {
+            ClientMsg::Containers { request: ContainerRequest::Engine { command }, .. } => Some(command),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn status_tells_the_limits_and_what_went_wrong() {
+    let refused = vec![RefusedPort { port: 80, udp: false, reason: None }];
+    let running = EngineStatus { containers: 2, refused, ..status(EnginePhase::On) };
+    let fake = host("engine-status", vec![engine(true, running)]);
+    let (code, out, err) = run("engine status", &fake.env);
+    assert_eq!((code, err.as_str()), (exit::OK, ""));
+    for line in [
+        "Running",
+        "Containers: 2",
+        "128 GB of disk (1.5 GB used)",
+        "Port 80/tcp is not open here: another program is using it",
+    ] {
+        assert!(out.contains(line), "{line}: {out}");
+    }
+    let (_, out, _) = run("engine status --json", &fake.env);
+    let json: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!((&json["enabled"], &json["status"]["containers"]), (&true.into(), &2.into()));
+}
+
+#[test]
+fn enable_waits_until_the_engine_is_ready() {
+    let download = Some(Download { got: 34_000_000, total: 68_000_000 });
+    let fake = host(
+        "engine-enable",
+        vec![
+            engine(true, EngineStatus { download, ..status(EnginePhase::Starting) }),
+            engine(true, status(EnginePhase::Starting)),
+            engine(true, status(EnginePhase::On)),
+        ],
+    );
+    let (code, out, err) = run("engine enable", &fake.env);
+    assert_eq!((code, err.as_str()), (exit::OK, ""));
+    assert_eq!(
+        out,
+        format!("Downloading: 50% of 68 MB\nReady. Use it with `docker --context {CONTEXT}`, or just `docker`.\n")
+    );
+    // 没说设不设成默认的，由引擎看有没有别的可连。
+    assert_eq!(commands(&fake), [EngineCommand::Enable { current: None }]);
+
+    let (code, ..) = run("engine enable --default", &fake.env);
+    assert_eq!((code, commands(&fake)), (exit::OK, vec![EngineCommand::Enable { current: Some(true) }]));
+}
+
+#[test]
+fn a_failed_start_says_why() {
+    let problem = Some("no space left".to_owned());
+    let fake = host(
+        "engine-fails",
+        vec![
+            engine(true, status(EnginePhase::Starting)),
+            engine(true, EngineStatus { problem, ..status(EnginePhase::Off) }),
+        ],
+    );
+    let (code, _, err) = run("engine enable", &fake.env);
+    assert_ne!(code, exit::OK);
+    assert!(err.contains("no space left"), "{err}");
+}
+
+#[test]
+fn k3s_changes_only_that_setting_and_needs_the_engine_on() {
+    let ready = EngineStatus { kubernetes: true, ..status(EnginePhase::On) };
+    let fake = host("engine-k3s", vec![engine(true, ready)]);
+    let (code, ..) = run("engine k3s on", &fake.env);
+    let settings = EngineSettings { kubernetes: true, ..SETTINGS };
+    assert_eq!((code, commands(&fake)), (exit::OK, vec![EngineCommand::Set { settings }, EngineCommand::Start]));
+
+    let fake = host("engine-k3s-off", vec![engine(false, status(EnginePhase::Off))]);
+    let (code, _, err) = run("engine k3s on", &fake.env);
+    assert_ne!(code, exit::OK);
+    assert!(err.contains("runode engine enable"), "{err}");
+    assert_eq!(commands(&fake), []);
+}
+
+#[test]
+fn delete_needs_yes() {
+    let fake = host("engine-delete", vec![engine(true, status(EnginePhase::Off))]);
+    let (code, _, err) = run("engine delete", &fake.env);
+    assert_ne!(code, exit::OK);
+    assert!(err.contains("--yes"), "{err}");
+    assert_eq!(commands(&fake), []);
+    let (code, ..) = run("engine delete --yes", &fake.env);
+    assert_eq!((code, commands(&fake)), (exit::OK, vec![EngineCommand::Delete]));
+}

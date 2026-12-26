@@ -1,6 +1,6 @@
 ---
 name: runode
-description: Operate the other terminals of the runode app from inside one of them (RUNODE_SESSION is set) - open panes and tabs, type commands or keys into them, wait for them to finish and read their output. Use it whenever the task involves another terminal - tests, a build or a dev server beside yours, what a neighbouring pane printed - even if the user never names runode. Use it also whenever the user names agent CLIs to bring in (claude, codex, pi, gemini, opencode...), in any language, say for a cross-review or a second opinion. Run each named agent in a pane of its own and talk to it through runode instead of imitating it with your own subagents, even if it is the same agent as you. Use it also to put work for agents on runode's task board (runode todo, runode schedule), to run now, later or on a schedule. Use it also to try a mobile app in an iOS, Android or HarmonyOS simulator (runode simulator): boot it, install the app, read the elements on its screen, tap, type, take screenshots.
+description: Operate the other terminals of the runode app from inside one of them (RUNODE_SESSION is set) - open panes and tabs, type commands or keys into them, wait for them to finish and read their output. Use it whenever the task involves another terminal - tests, a build or a dev server beside yours, what a neighbouring pane printed - even if the user never names runode. Use it also whenever the user names agent CLIs to bring in (claude, codex, pi, gemini, opencode...), in any language, say for a cross-review. Run each named agent in a pane of its own and talk to it through runode instead of imitating it with your own subagents, even if it is the same agent as you. Use it also to put work for agents on runode's task board (runode todo, runode schedule), now or on a schedule. Use it also to try a mobile app in an iOS, Android or HarmonyOS simulator (runode simulator): boot it, install the app, tap, type, take screenshots. Use it also to run Docker or Kubernetes on a Mac without an engine (runode engine).
 ---
 
 # Driving other runode terminals
@@ -243,6 +243,20 @@ runode simulator screenshot /tmp/app.png
 How to read the elements, name a device when several run, type, swipe, press
 buttons, and create a simulator of your own:
 [references/simulators.md](references/simulators.md).
+
+## Run containers
+
+On a Mac, `runode engine` runs Docker and Kubernetes when none is installed:
+
+```sh
+runode engine status                      # whether it is on, and its limits
+runode engine enable                      # downloads it the first time
+docker --context runode compose up -d
+```
+
+Ask the user before you enable it. Kubernetes, ports, mounts and what to check
+before you touch an engine that was already there:
+[references/containers.md](references/containers.md).
 
 ## Be careful
 

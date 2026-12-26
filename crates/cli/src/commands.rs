@@ -266,6 +266,13 @@ pub(crate) fn run(command: Command, env: &Env, out: &mut dyn Write, err: &mut dy
             let req = connection.req();
             connection.request_done(&ClientMsg::SwapPanes { req, a, b, focus })?;
         }
+        Command::EngineStatus { json } => crate::engine::status(env, json, out)?,
+        Command::EngineEnable { current } => crate::engine::enable(env, current, out)?,
+        Command::EngineDisable => crate::engine::disable(env)?,
+        Command::EngineStart => crate::engine::start(env, out)?,
+        Command::EngineStop => crate::engine::stop(env)?,
+        Command::EngineDelete { yes } => crate::engine::delete(env, yes)?,
+        Command::EngineKubernetes { on } => crate::engine::kubernetes(env, on, out)?,
         Command::SimulatorList { json } => crate::simulator::list(env, json, out)?,
         Command::SimulatorShow { device } => crate::simulator::show(env, device.as_deref())?,
         Command::SimulatorElements { device, json } => {

@@ -184,6 +184,9 @@ const SCHEDULE_ADD_OPTS: &[Opt] = &[
 const PAIR_OPTS: &[Opt] =
     &[Opt { flag: "--addr", doc: "Also offer this address to the phone", value: Value::Free, repeatable: true }, HELP];
 
+const ENGINE_DEFAULT: Opt = opt("--default", "Also make it what docker uses by default", Value::None);
+const ENGINE_YES: Opt = opt("--yes", "Really delete", Value::None);
+
 const DEVICE: Opt = opt("--device", "The simulator, if several are running", Value::Simulator);
 const DEVICE_OPTS: &[Opt] = &[DEVICE, HELP];
 const ALL_SYSTEMS: Opt = opt("--all", "Also list what can be downloaded", Value::None);
@@ -207,6 +210,9 @@ fn options(command: &str, sub: Option<&str>) -> &'static [Opt] {
             &[JSON, HELP]
         }
         ("schedule", Some("add")) => SCHEDULE_ADD_OPTS,
+        ("engine", Some("status")) => &[JSON, HELP],
+        ("engine", Some("enable")) => &[ENGINE_DEFAULT, HELP],
+        ("engine", Some("delete")) => &[ENGINE_YES, HELP],
         ("simulator", Some("list")) => &[JSON, HELP],
         ("simulator", Some("systems")) => &[ALL_SYSTEMS, JSON, HELP],
         ("simulator", Some("models")) => &[SYSTEM, JSON, HELP],
@@ -416,7 +422,7 @@ fn candidates(previous: &[String], current: &str, env: &Env) -> (Also, Vec<(Stri
             (Also::Nothing, sessions(env))
         }
         ("open", _, _) if line.literal => (Also::Files, Vec::new()),
-        ("todo" | "schedule" | "simulator" | "remote" | "service" | "skill" | "completions", None, 0) => {
+        ("todo" | "schedule" | "engine" | "simulator" | "remote" | "service" | "skill" | "completions", None, 0) => {
             (Also::Nothing, owned(subcommands(command)))
         }
         ("todo", Some(sub @ ("show" | "start" | "done" | "rm" | "queue" | "unqueue")), 1) => {
@@ -424,6 +430,7 @@ fn candidates(previous: &[String], current: &str, env: &Env) -> (Also, Vec<(Stri
         }
         ("todo", Some("report"), 1) => (Also::Nothing, owned(OUTCOMES)),
         ("schedule", Some("rm" | "pause" | "resume" | "fire" | "runs"), 1) => (Also::Nothing, schedules(env)),
+        ("engine", Some("k3s"), 1) => (Also::Nothing, owned(&[("on", ""), ("off", "")])),
         ("simulator", Some("show" | "boot" | "shutdown" | "delete"), 1) => (Also::Nothing, simulators(env)),
         ("simulator", Some("systems" | "models" | "create" | "download"), 1) => {
             (Also::Nothing, PLATFORMS.iter().map(|&(name, _)| (name.to_owned(), String::new())).collect())
@@ -573,6 +580,18 @@ mod tests {
             (
                 "schedule",
                 &[Some("add"), Some("list"), Some("rm"), Some("pause"), Some("resume"), Some("fire"), Some("runs")],
+            ),
+            (
+                "engine",
+                &[
+                    Some("status"),
+                    Some("enable"),
+                    Some("disable"),
+                    Some("start"),
+                    Some("stop"),
+                    Some("k3s"),
+                    Some("delete"),
+                ],
             ),
             (
                 "simulator",

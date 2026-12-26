@@ -17,6 +17,7 @@ pub(crate) const COMMANDS: &[(&str, &str)] = &[
     ("swap", "Swap the panes of two sessions"),
     ("todo", "Put tasks for agents on the task board and start them"),
     ("schedule", "Start a task for an agent at set times"),
+    ("engine", "Run Docker and Kubernetes without installing either"),
     ("simulator", "Run and operate iOS, Android and HarmonyOS simulators"),
     ("remote", "Pair phones and computers for remote access and manage them"),
     ("service", "Start Runode at login, and upgrade the running host"),
@@ -49,6 +50,15 @@ pub(crate) fn subcommands(command: &str) -> &'static [(&'static str, &'static st
             ("resume", "Let a paused schedule fire again"),
             ("fire", "Fire a schedule once now"),
             ("runs", "List the past --run results of a schedule"),
+        ],
+        "engine" => &[
+            ("status", "Show whether the engine runs"),
+            ("enable", "Turn the engine on"),
+            ("disable", "Turn the engine off and keep its data"),
+            ("start", "Start the engine now"),
+            ("stop", "Stop the engine and its containers"),
+            ("k3s", "Turn Kubernetes on or off"),
+            ("delete", "Turn the engine off and delete its data"),
         ],
         "simulator" => &[
             ("list", "List the simulators"),
