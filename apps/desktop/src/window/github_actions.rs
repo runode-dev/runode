@@ -110,7 +110,10 @@ impl WindowView {
                 let dir = self.actions_dir(cx);
                 // 页只在本机的 workspace 上开，新开的终端跑的是 `default_shell`。
                 let quoting = Quoting::of_program(&runode_terminal::pty::default_shell());
-                let command = argv.iter().map(|arg| quoting.quote(arg)).collect::<Vec<_>>().join(" ");
+                let Some(command) = quoting.join(argv.iter().map(String::as_str)) else {
+                    tracing::warn!("control characters in {argv:?}, not typing it into a terminal");
+                    return;
+                };
                 let Some(view) = self.run_in_terminal(&dir, command, window, cx) else {
                     return;
                 };

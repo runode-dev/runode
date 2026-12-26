@@ -42,6 +42,15 @@ fn quotes_paths_for_windows_shells() {
 }
 
 #[test]
+fn a_command_never_carries_keystrokes() {
+    let join = |args: &[&str]| Quoting::Posix.join(args.iter().copied());
+    assert_eq!(join(&["git", "clone", "--", "a b", "."]).as_deref(), Some("git clone -- 'a b' ."));
+    for keys in ["a\x03rm -rf ~\r", "a\nb", "a\x1b[A", "a\x7f", "a\u{9b}A"] {
+        assert_eq!(join(&["docker", "logs", keys]), None, "{keys:?}");
+    }
+}
+
+#[test]
 fn picks_the_quoting_of_the_foreground_shell() {
     let meta = |foreground: &str, foreground_is_shell| SessionMeta {
         foreground: Some(foreground.to_owned()),

@@ -1,4 +1,4 @@
-//! 看日志、进容器要在终端里跑的命令。
+//! 看日志、进容器要在终端里跑的命令。名字里有控制字符、打不进终端时都为空（`Quoting::join`）。
 
 use runode_types::{
     container::{Container, EngineId, EngineKind, Engines, Pod},
@@ -30,22 +30,22 @@ impl<'a> Commands<'a> {
     }
 
     /// 跟着看容器 `container` 的日志。
-    pub fn container_logs(&self, container: &Container) -> String {
+    pub fn container_logs(&self, container: &Container) -> Option<String> {
         self.join(&["logs", "--follow", TAIL, &container.name])
     }
 
     /// 跟着看 compose 项目 `project` 里各个容器的日志。
-    pub fn project_logs(&self, project: &str) -> String {
+    pub fn project_logs(&self, project: &str) -> Option<String> {
         self.join(&["compose", "--project-name", project, "logs", "--follow", TAIL])
     }
 
     /// 在容器 `container` 里开一个 shell。
-    pub fn container_shell(&self, container: &Container) -> String {
+    pub fn container_shell(&self, container: &Container) -> Option<String> {
         self.join(&["exec", "--interactive", "--tty", &container.name, "sh", "-c", SHELL])
     }
 
     /// 跟着看 `pod` 里各个容器的日志。
-    pub fn pod_logs(&self, pod: &Pod) -> String {
+    pub fn pod_logs(&self, pod: &Pod) -> Option<String> {
         let name = &pod.name;
         self.join(&[
             "logs",
@@ -60,14 +60,13 @@ impl<'a> Commands<'a> {
     }
 
     /// 在 `pod` 的第一个容器里开一个 shell。
-    pub fn pod_shell(&self, pod: &Pod) -> String {
+    pub fn pod_shell(&self, pod: &Pod) -> Option<String> {
         let name = &pod.name;
         self.join(&["exec", "--stdin", "--tty", "--namespace", &name.namespace, &name.name, "--", "sh", "-c", SHELL])
     }
 
-    fn join(&self, args: &[&str]) -> String {
+    fn join(&self, args: &[&str]) -> Option<String> {
         let args = ["--context", &self.engine.context].into_iter().chain(args.iter().copied());
-        let quoted: Vec<_> = args.map(|arg| self.quoting.quote(arg)).collect();
-        format!("{} {}", self.program, quoted.join(" "))
+        Some(format!("{} {}", self.program, self.quoting.join(args)?))
     }
 }

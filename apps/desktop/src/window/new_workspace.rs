@@ -117,9 +117,9 @@ fn list_row(id: impl Into<ElementId>, label: impl Into<SharedString>, hover_bg: 
 }
 
 /// 在 shell 里把 `url` 克隆进当前目录的命令，`quoting` 是那个 shell 加引号的写法。`--` 把地址和选项隔开：
-/// 粘贴进来的文本以 `-` 开头时不能被 git 当成选项。
-pub(super) fn clone_command(url: &str, quoting: Quoting) -> String {
-    format!("git clone -- {} .", quoting.quote(url))
+/// 粘贴进来的文本以 `-` 开头时不能被 git 当成选项。粘贴进来的带着控制字符时报给用户看的原因。
+pub(super) fn clone_command(url: &str, quoting: Quoting) -> Result<String, String> {
+    quoting.join(["git", "clone", "--", url, "."]).ok_or_else(|| crate::i18n::tr("workspace.clone_url_control"))
 }
 
 /// `url` 放进双引号里交给 Windows 上不知道是 cmd 还是 PowerShell 的 shell 也只是一段文字：PowerShell 在双引号里
@@ -316,7 +316,10 @@ impl WindowView {
         }
         // 新开的终端跑的是 `default_shell`，照它的写法加引号。
         let quoting = Quoting::of_program(&runode_terminal::pty::default_shell());
-        self.new_workspace_dir(repo_name(&url), Some(clone_command(&url, quoting)), window, cx);
+        match clone_command(&url, quoting) {
+            Ok(command) => self.new_workspace_dir(repo_name(&url), Some(command), window, cx),
+            Err(reason) => self.report_new_workspace_error(reason, cx),
+        }
     }
 
     /// 弹出系统的存储面板选位置和名字，建好这个目录后在它上面开 workspace；`command` 给了就在新

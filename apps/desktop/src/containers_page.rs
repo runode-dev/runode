@@ -493,7 +493,7 @@ impl ContainersPage {
             return;
         }
         if let Some(command) = self.terminal_command(item, act) {
-            cx.emit(ContainersEvent::OpenTerminal { command, run: true });
+            self.run_in_terminal(command, cx);
             return;
         }
         let Some(action) = item.action(act) else { return };
@@ -511,7 +511,7 @@ impl ContainersPage {
         if act == Act::Logs
             && let Some(commands) = self.commands()
         {
-            cx.emit(ContainersEvent::OpenTerminal { command: commands.project_logs(&title), run: true });
+            self.run_in_terminal(commands.project_logs(&title), cx);
             return;
         }
         let Some(action) = group.action(act) else { return };
@@ -527,7 +527,8 @@ impl ContainersPage {
         Some(Commands::new(engines, &self.engine()?.id, self.computer.quoting))
     }
 
-    fn terminal_command(&self, item: Item, act: Act) -> Option<String> {
+    /// 在终端里做 `act` 要跑的命令，不在终端里做的为空；里面那层照 `Commands`。
+    fn terminal_command(&self, item: Item, act: Act) -> Option<Option<String>> {
         let commands = self.commands()?;
         Some(match (item, act) {
             (Item::Container(it), Act::Logs) => commands.container_logs(it),
@@ -536,6 +537,17 @@ impl ContainersPage {
             (Item::Pod(it), Act::Shell) => commands.pod_shell(it),
             _ => return None,
         })
+    }
+
+    /// 请窗口开一个终端跑 `command`；打不进终端（`Commands`）的说一声。
+    fn run_in_terminal(&mut self, command: Option<String>, cx: &mut Context<Self>) {
+        match command {
+            Some(command) => cx.emit(ContainersEvent::OpenTerminal { command, run: true }),
+            None => {
+                self.failure = Some(tr("containers.unsafe_name"));
+                cx.notify();
+            }
+        }
     }
 
     /// 有 `warning` 时先问，答应了再做；框里写明是哪个引擎，免得把生产环境的删了。

@@ -189,6 +189,7 @@ workspace:
   remote_clone: Clone
   remote_create: Create
   clone_url_unsafe: "The address contains characters a Windows shell would expand ($, `, %, quotes). Check it and try again."
+  clone_url_control: "The address contains invisible control characters. Type it again."
   host_state_waiting: Reconnecting
   host_state_stopped: Can't connect
   host_pair: Runode Pairing
@@ -1991,6 +1992,7 @@ containers:
   confirm_title: "%{act} %{name}?"
   on_engine: "Engine: %{engine}"
   act_failed: "%{act} failed for %{name}: %{reason}"
+  unsafe_name: This name contains control characters, so the command cannot be typed into a terminal.
   scale_failed: "Could not change the replicas of %{name}: %{reason}"
   scale_zero: Scale to 0
   scale_zero_title: "Scale %{name} to 0 replicas?"

@@ -189,6 +189,7 @@ workspace:
   remote_clone: 克隆
   remote_create: 创建
   clone_url_unsafe: 地址里有 Windows 的 shell 会展开的字符（$、`、%、引号），请检查后再试。
+  clone_url_control: 地址里有看不见的控制字符，请重新输入。
   host_state_waiting: 正在重连
   host_state_stopped: 连不上
   host_pair: Runode 配对
@@ -2068,6 +2069,7 @@ containers:
   confirm_title: "%{act} %{name}？"
   on_engine: "引擎：%{engine}"
   act_failed: "没能%{act} %{name}：%{reason}"
+  unsafe_name: 名字里有控制字符，没法把命令打进终端里运行。
   scale_failed: "没能改 %{name} 的副本数：%{reason}"
   scale_zero: 缩到 0
   scale_zero_title: "把 %{name} 缩到 0 个副本？"

@@ -8,7 +8,7 @@ use futures::{FutureExt as _, StreamExt as _, channel::mpsc};
 use gpui::{TestAppContext, VisualTestContext};
 use runode_types::{
     color::Rgb,
-    container::{Container, ContainerState, ContainerStep, Volume},
+    container::{ComposeService, Container, ContainerState, ContainerStep, Volume},
     engine::{CONTEXT, EngineCommand, EnginePhase, EngineSettings, EngineStatus, OwnEngine},
 };
 
@@ -215,6 +215,30 @@ fn logs_open_in_a_terminal() {
     cx.run_until_parked();
     let command = "docker --context default logs --follow --tail=1000 web".to_owned();
     assert_eq!(*opened.borrow(), [(command, true)]);
+}
+
+#[test]
+fn a_project_named_with_keystrokes_opens_no_terminal() {
+    let cx = &mut TestAppContext::single();
+    let host = host("keystrokes");
+    let project = "shop\u{3}echo typed\r".to_owned();
+    let mut listed = containers(&[("web", ContainerState::Running)]);
+    let Resources::Containers(all) = &mut listed else { panic!("not containers") };
+    all[0].compose = Some(ComposeService { project: project.clone(), service: "web".into() });
+    change(&host, listed);
+    let (page, cx) = open(&host, cx);
+    let opened = Rc::new(RefCell::new(0));
+    let _events = cx.update(|_, cx| {
+        let opened = opened.clone();
+        cx.subscribe(&page, move |_, event: &ContainersEvent, _| {
+            *opened.borrow_mut() += u32::from(matches!(event, ContainersEvent::OpenTerminal { .. }));
+        })
+    });
+    let key = format!("project/{project}");
+    page.update_in(cx, |page, window, cx| page.act_on_group(&key, Act::Logs, window, cx));
+    cx.run_until_parked();
+    assert_eq!(*opened.borrow(), 0);
+    assert_eq!(page.read_with(cx, |page, _| page.failure.clone()), Some(tr("containers.unsafe_name")));
 }
 
 #[test]

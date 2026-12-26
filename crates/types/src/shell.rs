@@ -227,6 +227,13 @@ impl Quoting {
         }
     }
 
+    /// 把 `args` 各自括好，拼成打进终端的一行命令。有控制字符时为空：终端把它们当成按键（Ctrl-C、回车），引号拦不住，
+    /// 后面的字就成了另一条命令。
+    pub fn join<'a>(self, args: impl IntoIterator<Item = &'a str>) -> Option<String> {
+        let quoted = args.into_iter().map(|arg| (!arg.contains(char::is_control)).then(|| self.quote(arg)));
+        Some(quoted.collect::<Option<Vec<_>>>()?.join(" "))
+    }
+
     /// 和 `quote` 一样只放过常见字符；sh 和 fish 的写法里其余字符前面加反斜杠，像访达把文件拖进终端时那样，
     /// 别的写法里反斜杠不是转义，照 `quote` 括起来。
     /// 图片路径用这种写法：Claude Code 按「空格后跟 `/`」拆开几个路径，引号只在整段两头时才去掉，

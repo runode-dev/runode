@@ -486,7 +486,14 @@ impl WindowView {
             cx.notify();
             return;
         }
-        let command = clone.then(|| clone_command(&url, quoting));
+        let command = match clone.then(|| clone_command(&url, quoting)).transpose() {
+            Ok(command) => command,
+            Err(reason) => {
+                dialog.error = Some(reason);
+                cx.notify();
+                return;
+            }
+        };
         let host = dialog.host.clone();
         let dir = remote_child(&parent, &dir_name);
         dialog.error = None;
