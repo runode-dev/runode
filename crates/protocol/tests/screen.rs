@@ -174,6 +174,7 @@ fn stop_causes_are_snake_case() {
         (StopCause::NoScreenCapture, "no_screen_capture", false),
         (StopCause::Declined, "declined", false),
         (StopCause::NoEncoder, "no_encoder", false),
+        (StopCause::Deleted, "deleted", false),
     ];
     for (cause, name, signed_out) in causes {
         assert_eq!(serde_json::to_value(cause).unwrap(), name);

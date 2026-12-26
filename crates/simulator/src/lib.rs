@@ -153,6 +153,18 @@ pub fn is_on(id: &SimulatorId) -> io::Result<bool> {
     }
 }
 
+/// 模拟器 `id` 还在，没有删掉；它的系统不在了、开不了机的也算。
+pub fn exists(id: &SimulatorId) -> io::Result<bool> {
+    match id.platform {
+        #[cfg(target_os = "macos")]
+        SimulatorPlatform::Ios => ios::exists(&id.id),
+        #[cfg(not(target_os = "macos"))]
+        SimulatorPlatform::Ios => Err(no_ios()),
+        SimulatorPlatform::Android => android::exists(&id.id),
+        SimulatorPlatform::Harmony => harmony::exists(&id.id),
+    }
+}
+
 /// 等开着的模拟器 `id` 开机完成；它关着，或者没开完就关了时返回 false。
 pub fn wait_booted(id: &SimulatorId) -> io::Result<bool> {
     match id.platform {

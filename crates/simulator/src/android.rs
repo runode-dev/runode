@@ -63,6 +63,13 @@ pub(crate) fn is_on(avd: &str) -> io::Result<bool> {
     Ok(found()?.running()?.iter().any(|emulator| emulator.avd == avd))
 }
 
+pub(crate) fn exists(avd: &str) -> io::Result<bool> {
+    let home = sdk::avd_home().ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "cannot find the AVDs"))?;
+    // 放 AVD 的盘没挂上时读不了目录，不能当成删掉了。
+    fs::read_dir(&home)?;
+    home.join(format!("{avd}.ini")).try_exists()
+}
+
 pub(crate) fn manage(avd: &str, action: &SimulatorAction, logs: &Path) -> io::Result<()> {
     let sdk = found()?;
     if *action == SimulatorAction::Boot {

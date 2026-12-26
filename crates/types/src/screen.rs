@@ -90,6 +90,8 @@ pub enum StopCause {
     NoEncoder,
     /// 看的是模拟器，它关着机。
     ShutDown,
+    /// 看的是模拟器，它已经删掉了，重连也看不了。
+    Deleted,
 }
 
 impl StopCause {

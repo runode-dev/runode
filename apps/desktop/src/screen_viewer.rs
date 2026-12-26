@@ -215,6 +215,8 @@ enum Phase {
     Stopped(Reason),
     /// 看的模拟器关着机，等用户点「启动」。
     ShutDown,
+    /// 看的模拟器已经删掉了，等用户关掉这一页。
+    Deleted,
     /// 窗口把这一页藏起来了，连接断开着（`suspend`），再显示时由窗口叫它重连（`resume`）。
     Suspended,
 }
@@ -723,6 +725,7 @@ impl ScreenViewer {
                 match stop_cause(cause, signed_out, no_encoder, screen_capture) {
                     Some(cause) if cause.waits_for_sign_in() => self.signed_out = Some(cause),
                     Some(StopCause::ShutDown) => self.phase = Phase::ShutDown,
+                    Some(StopCause::Deleted) => self.phase = Phase::Deleted,
                     None if self.target.is_simulator() => {
                         self.phase = Phase::Stopped(Box::new(move || {
                             rust_i18n::t!("simulators.stopped", reason = reason).into_owned()
@@ -798,7 +801,7 @@ impl ScreenViewer {
                 self.drop_picture();
                 let simulator = self.target.is_simulator();
                 match self.phase {
-                    Phase::Stopped(_) | Phase::ShutDown => {}
+                    Phase::Stopped(_) | Phase::ShutDown | Phase::Deleted => {}
                     Phase::Live => self.reconnect_later(cx),
                     _ if self.retries > 0 || self.signed_out.is_some() => self.reconnect_later(cx),
                     _ => self.phase = Phase::Stopped(Box::new(move || closed_text(detail.as_deref(), simulator))),
@@ -912,7 +915,7 @@ impl ScreenViewer {
 
     /// 停下了，等用户来办。
     fn stopped(&self) -> bool {
-        matches!(self.phase, Phase::Stopped(_) | Phase::ShutDown)
+        matches!(self.phase, Phase::Stopped(_) | Phase::ShutDown | Phase::Deleted)
     }
 
     /// 用户又从菜单或命令行打开这台模拟器：画面停着或断开着的从头连，关着机的先开机，正在关的等它
@@ -1423,7 +1426,11 @@ impl ScreenViewer {
                 .tooltip(tooltip(label, None))
                 .on_press(cx, |this, _, cx| this.reconnect_now(cx))
         });
-        let close = if simulator { "simulators.close" } else { "screen_viewer.close" };
+        let close = match self.phase {
+            Phase::Deleted => "simulators.close_deleted",
+            _ if simulator => "simulators.close",
+            _ => "screen_viewer.close",
+        };
         let close = rust_i18n::t!(close).into_owned();
         let mut icon_button =
             |id: &'static str, icon: &'static str, label: String, event: fn() -> ScreenViewerEvent| {
@@ -1549,7 +1556,7 @@ impl ScreenViewer {
             })
             .collect();
         let label = rust_i18n::t!("simulators.turn_off").into_owned();
-        let on = !self.shutting_down && !matches!(self.phase, Phase::ShutDown);
+        let on = !self.shutting_down && !matches!(self.phase, Phase::ShutDown | Phase::Deleted);
         let turn_off = Button::new("simulator-turn-off", label.clone())
             .icon(POWER_ICON)
             .with_size(ButtonSize::IconSm)
@@ -1594,6 +1601,7 @@ impl ScreenViewer {
         }
         let notice = match &self.phase {
             Phase::ShutDown => rust_i18n::t!("simulators.shut_down"),
+            Phase::Deleted => rust_i18n::t!("simulators.deleted"),
             Phase::Connecting | Phase::Suspended => {
                 rust_i18n::t!("screen_viewer.connecting", host = crate::remote_hosts::display_name(self.host(), cx))
             }
@@ -1731,11 +1739,12 @@ impl Render for ScreenViewer {
                 .child(picture.render())
         });
         // 提示可能很长，限宽、折行、居中，不在一行里两头截断。
-        // 停下了要用户来办的，提示下面直接给「重新连接」或「启动」：标题条上那个小图标不显眼。
+        // 停下了要用户来办的，提示下面直接给「重新连接」「启动」或「关闭」：标题条上的小图标不显眼。
         let retry = match self.phase {
             _ if self.shutting_down => None,
             Phase::Stopped(_) => Some((rust_i18n::t!("screen_viewer.reconnect"), REFRESH_ICON)),
             Phase::ShutDown => Some((rust_i18n::t!("simulators.boot"), PLAY_ICON)),
+            Phase::Deleted => Some((rust_i18n::t!("simulators.close_deleted"), CLOSE_ICON)),
             _ => None,
         };
         let notice = self.notice(cx).map(|notice| {
@@ -1763,7 +1772,10 @@ impl Render for ScreenViewer {
                         Button::new("screen-reconnect-notice", label)
                             .variant(ButtonVariant::Secondary)
                             .icon(icon)
-                            .on_press(cx, |this, _, cx| this.reconnect_now(cx)),
+                            .on_press(cx, |this, _, cx| match this.phase {
+                                Phase::Deleted => cx.emit(ScreenViewerEvent::Close),
+                                _ => this.reconnect_now(cx),
+                            }),
                     )
                 })
         });
@@ -2047,6 +2059,7 @@ fn stop_text(cause: Option<StopCause>, reason: &str) -> String {
         Some(StopCause::Declined) => rust_i18n::t!("screen_viewer.declined"),
         Some(StopCause::NoEncoder) => rust_i18n::t!("screen_viewer.no_encoder"),
         Some(StopCause::ShutDown) => rust_i18n::t!("simulators.shut_down"),
+        Some(StopCause::Deleted) => rust_i18n::t!("simulators.deleted"),
         None => rust_i18n::t!("screen_viewer.stopped", reason = reason),
     };
     text.into_owned()

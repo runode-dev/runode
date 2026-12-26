@@ -1805,10 +1805,12 @@ simulators:
   opening: "Opening %{name}…"
   reconnecting: "Lost the picture. Reconnecting (attempt %{attempt})…"
   shut_down: This simulator is shut down.
+  deleted: This simulator has been deleted.
   boot: Start
   stopped: "Cannot show the simulator: %{reason}"
   closed: The connection to the simulator closed.
   close: Close (the simulator keeps running)
+  close_deleted: Close
   keys: Device buttons
   back: Back
   home: Home

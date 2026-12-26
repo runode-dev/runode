@@ -1882,10 +1882,12 @@ simulators:
   opening: "正在打开 %{name}…"
   reconnecting: "画面断了，正在重连（第 %{attempt} 次）…"
   shut_down: 这台模拟器关着。
+  deleted: 这台模拟器已经删掉了。
   boot: 启动
   stopped: "看不了这台模拟器：%{reason}"
   closed: 和模拟器的连接断开了。
   close: 关闭（模拟器继续运行）
+  close_deleted: 关闭
   keys: 机身按键
   back: 返回
   home: 主屏幕

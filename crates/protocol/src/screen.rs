@@ -34,8 +34,8 @@ pub enum ScreenClientMsg {
         version: u32,
     },
     /// 连到模拟器进程时代替 `ScreenHello` 的第一条：看哪一台，能操作了才回 `Ready`，里面只有手机的屏幕。关着的
-    /// `boot` 时先开机，不然回带着 `StopCause::ShutDown` 的 `Stopped`。手机转了向时那边发 `Displays`，客户端按新的
-    /// 尺寸再发 `Start`。
+    /// `boot` 时先开机，不然回带着 `StopCause::ShutDown` 的 `Stopped`；已经删掉的回 `StopCause::Deleted`。手机转了向时
+    /// 那边发 `Displays`，客户端按新的尺寸再发 `Start`。
     SimulatorHello {
         version: u32,
         simulator: SimulatorId,

@@ -1882,10 +1882,12 @@ simulators:
   opening: "正在開啟 %{name}…"
   reconnecting: "畫面中斷，正在重新連線（第 %{attempt} 次）…"
   shut_down: 這台模擬器已關機。
+  deleted: 這台模擬器已經刪除了。
   boot: 啟動
   stopped: "無法顯示這台模擬器：%{reason}"
   closed: 和模擬器的連線中斷了。
   close: 關閉（模擬器繼續執行）
+  close_deleted: 關閉
   keys: 機身按鍵
   back: 返回
   home: 主畫面

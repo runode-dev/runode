@@ -62,6 +62,11 @@ pub(crate) fn is_on(udid: &str) -> io::Result<bool> {
     Ok(list()?.iter().any(|simulator| simulator.id.id == udid && simulator.state != SimulatorState::Shutdown))
 }
 
+pub(crate) fn exists(udid: &str) -> io::Result<bool> {
+    let listing: Listing = serde_json::from_slice(&tool::run(&mut simctl(["list", "-j"]), QUICK)?)?;
+    Ok(listing.devices.values().flatten().any(|device| device.udid == udid))
+}
+
 /// 等开机完成；关着的、没开完就关了的返回 false。
 pub(crate) fn wait_booted(udid: &str) -> io::Result<bool> {
     let deadline = Instant::now() + BOOT_TIMEOUT;

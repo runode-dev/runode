@@ -71,6 +71,10 @@ pub(crate) fn is_on(name: &str) -> io::Result<bool> {
     Ok(found()?.instances()?.iter().any(|instance| instance.name == name && instance.is_on()))
 }
 
+pub(crate) fn exists(name: &str) -> io::Result<bool> {
+    Ok(found()?.instances()?.iter().any(|instance| instance.name == name))
+}
+
 pub(crate) fn manage(name: &str, action: &SimulatorAction, logs: &Path) -> io::Result<()> {
     let sdk = found()?;
     if *action == SimulatorAction::Boot {

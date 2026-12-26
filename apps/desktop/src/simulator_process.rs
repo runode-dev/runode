@@ -92,7 +92,10 @@ fn connection(stream: UnixStream) -> io::Result<()> {
             runode_simulator::wait_booted(&simulator)
         };
         // 开不了机的也关着，但要说的是为什么开不了。
-        if !on.inspect_err(|err| outbox.control(&ScreenHostMsg::stopped(err.to_string(), None)))? {
+        let failed = |err: &io::Error| {
+            ScreenHostMsg::stopped(err.to_string(), deleted(&simulator).then_some(StopCause::Deleted))
+        };
+        if !on.inspect_err(|err| outbox.control(&failed(err)))? {
             outbox.control(&stopped(&simulator, "it is shut down".into()));
             return Ok(());
         }
@@ -215,10 +218,16 @@ fn view(simulator: &SimulatorId, reader: &mut impl io::Read, outbox: &Outbox) ->
     Ok(())
 }
 
-/// 因为 `reason` 看不了开过机的 `simulator` 了；它关了机时说的是关着。
+/// 因为 `reason` 看不了 `simulator` 了；它关着机、删掉了时说的是这个。
 fn stopped(simulator: &SimulatorId, reason: String) -> ScreenHostMsg {
     let off = matches!(runode_simulator::is_on(simulator), Ok(false));
-    ScreenHostMsg::stopped(reason, off.then_some(StopCause::ShutDown))
+    let cause = off.then(|| if deleted(simulator) { StopCause::Deleted } else { StopCause::ShutDown });
+    ScreenHostMsg::stopped(reason, cause)
+}
+
+/// `simulator` 已经删掉了；查不出来时不算。
+fn deleted(simulator: &SimulatorId) -> bool {
+    matches!(runode_simulator::exists(simulator), Ok(false))
 }
 
 /// 一条连接上在发的画面。
@@ -451,17 +460,20 @@ mod tests {
         });
     }
 
-    /// 开不了机时说的是原因，不是关着。
+    /// 看一台删掉了的，说的是删掉了，不管要不要开机。
     #[test]
     #[ignore = "needs the tools of a platform: RUNODE_TEST_SIMULATOR=ios:<udid>, android:<avd> or harmony:<name>"]
-    fn tells_why_a_simulator_does_not_boot() {
-        let (ours, served) = look(&SimulatorId { id: "runode-no-such-device".into(), ..simulator() }, true);
-        let (reason, cause) = hear(&mut BufReader::new(&ours), |message| match message {
-            ScreenHostMsg::Stopped { reason, cause, .. } => Some((reason, cause)),
-            _ => None,
-        });
-        assert_eq!(cause, None);
-        assert_eq!(served.join().unwrap().unwrap_err().to_string(), reason);
+    fn tells_that_a_simulator_is_deleted() {
+        let deleted = SimulatorId { id: "runode-no-such-device".into(), ..simulator() };
+        for boot in [false, true] {
+            let (ours, served) = look(&deleted, boot);
+            let (reason, cause) = hear(&mut BufReader::new(&ours), |message| match message {
+                ScreenHostMsg::Stopped { reason, cause, .. } => Some((reason, cause)),
+                _ => None,
+            });
+            assert_eq!(cause, Some(StopCause::Deleted), "{reason}");
+            assert_eq!(served.join().unwrap().is_err(), boot);
+        }
     }
 
     /// 对一台真的模拟器走一遍：开机，开始后收到能独立解码的画面；转了向按新的尺寸重来，宽高对调。鸿蒙自带的 app 都不跟着
