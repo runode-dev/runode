@@ -5,13 +5,10 @@ use std::{
     fs,
     io::Read,
     path::{Path, PathBuf},
-    process::Stdio,
     sync::atomic::{AtomicBool, Ordering},
-    thread,
-    time::Duration,
 };
 
-use anyhow::{Context, bail};
+use anyhow::bail;
 use runode_types::speech::SpeechModel;
 use sha2::{Digest, Sha256};
 
@@ -170,9 +167,12 @@ pub fn download(
         for url in asset.urls(china_first) {
             // 上次已经下全（只差核对、改名）的不再请求：续传位置在文件末尾时服务器回 416。
             let complete = fs::metadata(&part).is_ok_and(|m| m.len() >= asset.size);
-            let fetched =
-                if complete { Ok(()) } else { fetch(&url, &part, cancel, &|got| progress(done + got, total)) };
-            match fetched.and_then(|()| verify(asset, &part)) {
+            let fetched = if complete {
+                Ok(())
+            } else {
+                runode_subprocess::download(&url, &part, cancel, &|got| progress(done + got, total))
+            };
+            match fetched.map_err(Into::into).and_then(|()| verify(asset, &part)) {
                 Ok(()) => {
                     fs::rename(&part, &path)?;
                     errors.clear();
@@ -192,64 +192,6 @@ pub fn download(
         }
         done += asset.size;
         progress(done, total);
-    }
-    Ok(())
-}
-
-/// 用系统的 curl 把 `url` 下到 `part`，接着上次没下完的部分下。curl 跟环境变量里的代理；macOS、
-/// Windows 10 起和常见的 Linux 发行版都自带它，不必为下载另带 HTTP 和 TLS 库。Windows 上的 curl 用
-/// Schannel，查不到证书吊销状态（代理或网络拦了吊销列表）时整个握手失败，这时不查吊销重下一次：
-/// 下完的文件照样按 SHA-256 核对。
-fn fetch(url: &str, part: &Path, cancel: &AtomicBool, progress: &dyn Fn(u64)) -> anyhow::Result<()> {
-    match fetch_once(url, part, cancel, progress, false) {
-        Err(err) if cfg!(windows) && runode_subprocess::revocation_unchecked(&format!("{err:#}")) => {
-            tracing::info!("retrying {url} without the certificate revocation check: {err:#}");
-            fetch_once(url, part, cancel, progress, true)
-        }
-        result => result,
-    }
-}
-
-fn fetch_once(
-    url: &str,
-    part: &Path,
-    cancel: &AtomicBool,
-    progress: &dyn Fn(u64),
-    no_revoke: bool,
-) -> anyhow::Result<()> {
-    let mut command = crate::http::curl();
-    command
-        .args(["--fail", "--location", "--silent", "--show-error", "--continue-at", "-"])
-        // 连不上的源（比如国内连 HuggingFace）早点放弃、换下一个；连上了但一直没数据也算失败。
-        .args(["--connect-timeout", "10", "--speed-limit", "1024", "--speed-time", "30"])
-        .arg("--output")
-        .arg(part)
-        .arg(url)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped());
-    if no_revoke {
-        command.arg("--ssl-no-revoke");
-    }
-    let mut child = command.spawn().context("cannot run curl")?;
-    let status = loop {
-        if let Some(status) = child.try_wait()? {
-            break status;
-        }
-        if cancel.load(Ordering::Relaxed) {
-            let _ = child.kill();
-            let _ = child.wait();
-            bail!("cancelled");
-        }
-        progress(fs::metadata(part).map_or(0, |m| m.len()));
-        thread::sleep(Duration::from_millis(250));
-    };
-    if !status.success() {
-        let mut stderr = String::new();
-        if let Some(mut pipe) = child.stderr.take() {
-            let _ = pipe.read_to_string(&mut stderr);
-        }
-        bail!("curl {status}: {}", stderr.trim());
     }
     Ok(())
 }

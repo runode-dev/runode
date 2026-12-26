@@ -84,7 +84,7 @@ pub(crate) fn post(
 
 /// 跑 curl 的命令，不开控制台窗口。第一个参数是 `-q`（只在最前面才管用）：不读 `~/.curlrc`，里面的
 /// `location`、`fail`、超时这类设置会改掉调用方定的行为。
-pub(crate) fn curl() -> Command {
+fn curl() -> Command {
     let mut command = Command::new(runode_subprocess::curl_program());
     runode_subprocess::hide_window(&mut command);
     command.arg("-q");

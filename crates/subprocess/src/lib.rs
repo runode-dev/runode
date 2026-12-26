@@ -1,7 +1,9 @@
 //! 起子进程时各处共用的写法：Windows 上不给控制台程序开窗口；结束时连同它再拉起的子孙一起结束（包装脚本
 //! 拉起的真程序、凭据 helper 都可能拿着输出的管道），Unix 上让它自成一个进程组、给整组发 SIGKILL，Windows 上
 //! 没有进程组，按父子关系结束整棵进程树；限时跑完一个子进程拿输出（`output_within`）；找系统的 curl，写它的配置、
-//! 认它的报错。
+//! 认它的报错，用它下载大文件（`download`）。
+
+mod download;
 
 use std::{
     io::{self, Read},
@@ -10,6 +12,8 @@ use std::{
     thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
+
+pub use download::download;
 
 /// Windows 上拉起控制台程序时不开窗口（`CREATE_NO_WINDOW`）：app 和宿主都没有控制台，不然每拉起一次就闪
 /// 一个黑窗。别的系统上什么都不做。
