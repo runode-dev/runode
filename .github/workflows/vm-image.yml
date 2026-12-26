@@ -1,11 +1,23 @@
-# 做自带的 Docker 引擎用的虚拟机镜像和 WSL 的根文件系统，手动触发，一起做。产物下载下来放进 target/vm-image，
-# 用 crates/linux-vm/image/push.sh 推到 app 下载它的仓库，再把大小和 SHA-256 写进 runode-linux-vm 的 `Package::source`。
-# 装了哪些软件包写在 `vm-<版本>` 这个 Release 的说明里（notes.md），仓库里的镜像指着它。建 Release 要带
-# `--latest=false`：app 的自动更新和安装脚本从 releases/latest 下载，那里得一直是 app 的版本。
+# 做自带的 Docker 引擎用的虚拟机镜像和 WSL 的根文件系统，发布给 app 下载。两种跑法：
+#
+#   - 推 `vm-<版本>` 标签（版本是 crates/linux-vm/image/VERSION 里的）：做好以后推到 ghcr.io 和 docker.io，再建同名的
+#     Release，说明里写装了哪些软件包、源码在哪，仓库里的镜像指着它；
+#   - 在 Actions 页面手动运行：只做镜像，不发布，产物下载下来看。
+#
+# app 按大小和 SHA-256 认镜像，发布以后把运行页面上列出的写进 runode-linux-vm 的 `Package::source`，app 才换到新的。
+# 所以先发布镜像，再把换镜像的提交推到 main。
+#
+# 推 ghcr.io 用 GITHUB_TOKEN，包的设置里要让这个仓库能写。推 docker.io 要在仓库的 Secrets 里配：
+#   DOCKERHUB_TOKEN  Docker Hub 上 runode 账号的访问令牌，权限选 Read & Write
 name: VM image
 
 on:
+  push:
+    tags: ["vm-[0-9]*"]
   workflow_dispatch:
+
+concurrency:
+  group: vm-image-${{ github.ref }}
 
 permissions:
   contents: read
@@ -18,6 +30,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # 软件包随时在更新，重做出来的 SHA-256 不一样，盖掉发布过的版本会让装好的 app 下载不到。
+      - name: 核对版本
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(cat crates/linux-vm/image/VERSION)
+          [ "$GITHUB_REF_NAME" = "vm-$version" ] || { echo "::error::标签是 $GITHUB_REF_NAME，VERSION 里是 $version"; exit 1; }
+          if gh release view "$GITHUB_REF_NAME" --json url --jq .url; then
+            echo "::error::这个版本已经发布过，把 VERSION 加一再发"
+            exit 1
+          fi
       # cargo 读依赖树要 libghostty-vt 的清单；镜像里用不到它。
       - name: 拉 libghostty-rs 子模块
         run: git submodule update --init --depth 1 vendor/libghostty-rs
@@ -38,3 +62,51 @@ jobs:
             target/vm-image/*.tar.xz
             target/vm-image/notes.md
           if-no-files-found: error
+
+  # 推到一半失败时在运行页面点 Re-run failed jobs：用的还是上面做好的那份，已经推上去的不受影响。
+  push:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: crates/linux-vm/image
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vm-image
+          path: target/vm-image
+      - uses: oras-project/setup-oras@7aaaa39a92a58d993bf61fb110ec1fe52ce4b965 # v2.0.5
+      - name: 登录
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          [ -n "$DOCKERHUB_TOKEN" ] || { echo "::error::没配 DOCKERHUB_TOKEN"; exit 1; }
+          printf '%s' "$GH_TOKEN" | oras login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          printf '%s' "$DOCKERHUB_TOKEN" | oras login docker.io -u runode --password-stdin
+      - name: 推到 ghcr.io 和 docker.io
+        run: crates/linux-vm/image/push.sh
+
+  release:
+    needs: push
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vm-image
+      # 不标 latest：app 的自动更新和安装脚本从 releases/latest 下载，那里得一直是 app 的版本。
+      - name: 建 Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --latest=false \
+            --title "Engine image ${GITHUB_REF_NAME#vm-}" --notes-file notes.md
