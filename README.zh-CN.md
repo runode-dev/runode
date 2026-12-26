@@ -41,6 +41,7 @@ Runode 用 [Ghostty](https://ghostty.org) 的 libghostty-vt 做终端仿真，�
   <br><img src="docs/mobile.gif" alt="iOS app：首页显示 Claude Code 的提问，打开终端在手机上选一个选项，Claude 接着改完" width="300">
 - **远程桌面**：在手机上，或在另一台电脑的 Runode 里经 SSH、配对，看到并操控整个屏幕。Mac、Windows 和 Linux 的电脑都能看，用硬件编码，延迟低。能切换显示器，电脑锁屏时用存着的密码解锁。
   <br><img src="docs/remote-desktop.gif" alt="iOS app 横屏显示 Mac 的屏幕：点按切到 Claude Code 的标签、打开看板，再回到终端" width="900">
+- **Docker 和 Kubernetes**：一整页看容器、镜像、卷、Pod 和服务，启停、看日志、进去开终端，本机和 SSH 主机都行。Mac 上没装 Docker 也能用：Runode 自带引擎，一键启用，有人用才启动，闲着就停下、不占内存。命令行是 `runode engine`。
 - **手机模拟器**：本机或 SSH 主机上的 iOS、Android、鸿蒙模拟器直接开在终端旁边，在里面点按、打字、旋转。agent 用 `runode simulator` 操作它：开机、装 app、点按、读屏幕上的界面元素、截图。
 - **语音输入**：在电脑和手机上都能说话输入到终端。默认用本地模型离线识别，也可以交给云端识别、用大模型润色。
 - **看板**：给 agent 派活的看板。任务能排队、设时限，agent 报了结局就自动标完成。定时按设的时间或 cron 起 agent，也可以先跑一条检查命令、查到东西才开工；内置的模板能巡检 CI、评审新 PR、处理新 issue，开完 PR 等检查都过了才收尾。任务的 PR 合并后自动标完成。agent 也能用 `runode todo`、`runode schedule` 操作它。

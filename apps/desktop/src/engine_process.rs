@@ -30,7 +30,7 @@ use serde::{Deserialize, Serialize};
 mod client;
 mod tools;
 
-pub(crate) use client::{answer, command, reach, refresh, stop_soon};
+pub(crate) use client::{answer, command, daemon_file, reach, refresh, stop_soon};
 pub(crate) use tools::{bin_dir, with_bin_dir};
 
 /// launchd 替引擎占着的 socket 在 LaunchAgent 里的名字。

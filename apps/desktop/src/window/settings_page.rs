@@ -60,6 +60,15 @@ impl WindowView {
         }
     }
 
+    /// 打开设置页里自带的 Docker 引擎那一页。
+    pub(super) fn open_engine_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.drop_containers();
+        self.open_settings(window, cx);
+        if let Some(page) = self.settings_page() {
+            page.view.update(cx, |view, cx| view.show_engine(window, cx));
+        }
+    }
+
     /// 盖在窗口上的模态对话框（新建工作区、SSH 的提问、加命令、写提交说明）开着：焦点在对话框里时
     /// 窗口的快捷键照样冒泡上来，这时不办，免得焦点换走、对话框却还开着，或者两个对话框叠在一起。
     pub(super) fn modal_dialog_open(&self) -> bool {

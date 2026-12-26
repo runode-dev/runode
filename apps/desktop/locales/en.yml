@@ -749,6 +749,7 @@ settings:
     files: Files, Preview & Git
     agents: Agents
     dictation: Dictation
+    containers: Containers
     ssh: Remote Hosts
     remote: Remote Access
     keybinds: Keyboard Shortcuts
@@ -765,6 +766,7 @@ settings:
     files: How clicking a file in the tree previews it, the preview font size, and whether Git fetches on its own.
     agents: How agents get your attention when they finish or need an answer, and how their splits are laid out.
     dictation: Which offline model dictation uses, which cloud service takes over when it can't, and whether a model polishes the text.
+    containers: "Runode's own Docker engine: whether it is on, how much it may use, and how long it waits before it stops."
     ssh: SSH hosts you've connected to, paired computers, and the ssh settings used to reach them.
     remote: Let paired phones and computers connect to this one, and choose whether phones get notifications.
   section:
@@ -786,6 +788,8 @@ settings:
     login: Start at Login
     dictation_cloud: "Cloud Recognition"
     dictation_polish: "Polish with a Model"
+    engine_limits: Limits
+    engine_docker: Docker
     push: Phone Notifications
     push_key: Your Own Phone App
   theme:
@@ -1005,6 +1009,50 @@ settings:
     cancel: Cancel
     remove: Delete
     failed: "Download failed: %{err}"
+  engine:
+    state:
+      title: Docker engine
+      hint: Run containers on this computer without installing anything else. It starts when you run a docker command and stops when idle.
+    size: " %{size} to download."
+    looking: Checking…
+    unsupported: This computer cannot run virtual machines, so Runode's engine is not available.
+    downloading: "Downloading, %{got} of %{total}"
+    stopped: Stopped. It starts by itself when you run a docker command.
+    starting: Starting…
+    running: "Running, %{count} containers."
+    stopping: Stopping…
+    kubernetes:
+      title: Kubernetes
+      hint: Runs k3s in the engine, which can use the images you build here. The engine takes about 0.8 GB more memory while it is on, and still stops when idle if nothing is deployed.
+    cpus:
+      title: CPUs
+      hint: The most cores it may use. Applies the next time the engine starts.
+    memory:
+      title: Memory
+      hint: The most memory it may use. It takes what it needs, and gives everything back when it stops. Applies the next time the engine starts.
+    disk:
+      title: Disk
+      hint: "The most space for images, containers and volumes. It can only grow. %{used} used now. Applies the next time the engine starts."
+    idle:
+      title: Stop when idle for
+      hint: Counts while no containers are running and nothing is connected.
+    daemon:
+      title: Docker configuration file
+      hint: daemon.json, for registry mirrors and proxies. Applies the next time the engine starts.
+    delete:
+      title: Delete the engine
+      hint: Turns it off and deletes the downloaded files and every image, container and volume in it.
+    cores: "%{count} cores"
+    minutes: "%{count} min"
+    never: Never
+    less: "%{name}: less"
+    more: "%{name}: more"
+    edit: Open
+    edit_daemon: Open the Docker configuration file
+    delete_button: Delete
+    cancel: Cancel
+    delete_title: Delete the engine and all its data?
+    delete_detail: Every image, container and volume in Runode's engine, and whatever runs in its Kubernetes, is deleted and cannot be recovered. Other Docker engines are not affected.
   ssh_hosts:
     empty: No SSH hosts yet.
     connect: Connect
@@ -1964,6 +2012,34 @@ containers:
   install_k3s: Install k3s
   recheck: Check Again
   engines_failed: Could not look for containers on this computer
+  own:
+    name: Runode's engine
+    title: Run containers on this computer
+    intro: Runode comes with its own Docker engine, so there is nothing else to install. It starts by itself when you run a docker command.
+    intro_idle: " With no containers running, it stops after %{minutes} idle minutes and takes up no memory."
+    make_default: Let docker commands use it by default
+    enable: Turn On
+    enabling: Turning on…
+    not_now: Not Now
+    download_size: "%{size} to download"
+    introduce: Turn On Runode's Engine…
+    downloading: Downloading the engine
+    downloading_kubernetes: Downloading Kubernetes
+    starting: Starting the engine…
+    stopping: Stopping the engine…
+    stopped: The engine is stopped
+    stopped_detail: It starts by itself when you run a docker command.
+    start: Start
+    failed: The engine could not start
+    stop: Stop the Engine
+    stop_title: Stop the engine?
+    stop_detail: "This stops the %{count} running containers. Images, containers and volumes stay."
+    settings: Engine Settings
+    enable_kubernetes: Turn On Its Kubernetes
+    kubernetes_starting: Starting Kubernetes…
+    kubernetes_failed: Kubernetes could not start
+    port_refused: "Port %{port} could not be opened: %{reason}"
+    port_taken: "Port %{port} is in use by another program, so the container cannot be reached on it. It opens by itself once that program quits."
   paired_title: Containers on paired computers cannot be shown yet
   paired_detail: Connect to that computer over SSH instead.
 divider:

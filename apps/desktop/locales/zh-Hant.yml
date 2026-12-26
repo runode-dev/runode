@@ -749,6 +749,7 @@ settings:
     files: 檔案、預覽與 Git
     agents: Agent
     dictation: 語音輸入
+    containers: 容器
     ssh: 遠端主機
     remote: 遠端存取
     keybinds: 快速鍵
@@ -765,6 +766,7 @@ settings:
     files: 在檔案樹裡點檔案怎麼預覽、預覽欄的字級，以及 Git 要不要自動擷取。
     agents: agent 做完或等你回答時怎麼叫你，以及它開的分割畫面怎麼擺。
     dictation: 語音輸入用哪個離線模型、離線用不了時交給哪家雲端辨識，以及要不要讓大模型潤飾。
+    containers: Runode 內建的 Docker 引擎：是否啟用、資源上限、閒置多久停下。
     ssh: 連過的 SSH 主機、配對的電腦，以及連遠端主機時用的 ssh 設定。
     remote: 讓配對的手機和電腦連進這台電腦，以及手機上收不收通知。
   section:
@@ -786,6 +788,8 @@ settings:
     login: 登入時啟動
     dictation_cloud: 雲端辨識
     dictation_polish: 大模型潤飾
+    engine_limits: 資源
+    engine_docker: Docker
     push: 手機通知
     push_key: 自己編譯的手機 App
   theme:
@@ -1005,6 +1009,50 @@ settings:
     cancel: 取消
     remove: 刪除
     failed: "下載失敗：%{err}"
+  engine:
+    state:
+      title: Docker 引擎
+      hint: 在這台電腦上執行容器，不用再裝別的軟體。執行 docker 指令時自動啟動，閒置時停下。
+    size: "需要下載 %{size}。"
+    looking: 正在查看…
+    unsupported: 這台電腦不支援虛擬機器，無法使用內建的引擎。
+    downloading: "正在下載，%{got} / %{total}"
+    stopped: 已停止。執行 docker 指令時會自動啟動。
+    starting: 正在啟動…
+    running: "執行中，有 %{count} 個容器。"
+    stopping: 正在停止…
+    kubernetes:
+      title: Kubernetes
+      hint: 在引擎裡執行 k3s，能直接用本機建置的映像檔。開著時引擎會多占約 0.8 GB 記憶體；沒有部署東西時照樣閒置就停。
+    cpus:
+      title: CPU
+      hint: 最多用幾個核心。下次啟動引擎時生效。
+    memory:
+      title: 記憶體
+      hint: 最多用多少記憶體，用多少占多少，引擎停下後全部歸還。下次啟動引擎時生效。
+    disk:
+      title: 磁碟
+      hint: "映像檔、容器和磁碟區最多占多少，只能調大。現在用了 %{used}。下次啟動引擎時生效。"
+    idle:
+      title: 閒置多久停下
+      hint: 沒有容器在執行、也沒有程式連著時開始計時。
+    daemon:
+      title: Docker 設定檔
+      hint: daemon.json，能設定映像檔加速和代理。下次啟動引擎時生效。
+    delete:
+      title: 刪除引擎
+      hint: 停用，並刪掉下載的檔案和裡面的所有映像檔、容器和磁碟區。
+    cores: "%{count} 核"
+    minutes: "%{count} 分鐘"
+    never: 一直開著
+    less: "%{name}：減少"
+    more: "%{name}：增加"
+    edit: 開啟
+    edit_daemon: 開啟 Docker 設定檔
+    delete_button: 刪除
+    cancel: 取消
+    delete_title: 刪除引擎和裡面的所有資料？
+    delete_detail: 內建引擎裡的所有映像檔、容器、磁碟區和 Kubernetes 裡部署的東西都會刪掉，無法復原。其他 Docker 引擎不受影響。
   ssh_hosts:
     empty: 還沒有連過 SSH 主機。
     connect: 連線
@@ -2041,6 +2089,34 @@ containers:
   install_k3s: 安裝 k3s
   recheck: 重新檢查
   engines_failed: 查不到這台電腦上的容器
+  own:
+    name: Runode 內建
+    title: 在這台電腦上執行容器
+    intro: Runode 內建 Docker 引擎，不用再裝別的軟體。執行 docker 指令時會自動啟動。
+    intro_idle: "沒有容器在執行時，閒置 %{minutes} 分鐘就停下，不占記憶體。"
+    make_default: 讓 docker 指令預設用它
+    enable: 啟用
+    enabling: 正在啟用…
+    not_now: 暫不啟用
+    download_size: "需要下載 %{size}"
+    introduce: 啟用 Runode 內建的引擎…
+    downloading: 正在下載引擎
+    downloading_kubernetes: 正在下載 Kubernetes
+    starting: 正在啟動引擎…
+    stopping: 正在停止引擎…
+    stopped: 引擎已停止
+    stopped_detail: 執行 docker 指令時會自動啟動。
+    start: 啟動
+    failed: 引擎無法啟動
+    stop: 停止引擎
+    stop_title: 停止引擎？
+    stop_detail: "執行中的 %{count} 個容器會停下。映像檔、容器和磁碟區都會保留。"
+    settings: 引擎設定
+    enable_kubernetes: 啟用內建的 Kubernetes
+    kubernetes_starting: 正在啟動 Kubernetes…
+    kubernetes_failed: Kubernetes 無法啟動
+    port_refused: "連接埠 %{port} 無法開啟：%{reason}"
+    port_taken: "連接埠 %{port} 正被其他程式佔用，暫時無法連到容器的這個連接埠。那個程式結束後會自動開啟。"
   paired_title: 還無法查看配對電腦上的容器
   paired_detail: 可以改用 SSH 連那台電腦。
 divider:

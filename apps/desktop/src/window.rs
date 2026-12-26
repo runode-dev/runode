@@ -69,7 +69,7 @@ use runode_types::{
 pub(crate) use agents::{alert::test as test_notification, reveal_notified};
 pub use arrange::ArrangePanes;
 pub use background::refresh as watch_background;
-pub(crate) use containers::find_container_tools;
+pub(crate) use containers::{ask as ask_containers, find_container_tools};
 #[cfg(target_os = "macos")]
 pub(crate) use drag_out::ns_window;
 pub(crate) use mobile_page::show_pairing;

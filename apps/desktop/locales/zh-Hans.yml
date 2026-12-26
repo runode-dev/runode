@@ -749,6 +749,7 @@ settings:
     files: 文件、预览与 Git
     agents: Agent
     dictation: 语音输入
+    containers: 容器
     ssh: 远程主机
     remote: 远程访问
     keybinds: 快捷键
@@ -765,6 +766,7 @@ settings:
     files: 文件树里点文件怎么预览、预览栏的字号，以及 Git 要不要自动抓取。
     agents: agent 干完或者等你回答时怎么叫你，以及它开的分屏怎么摆。
     dictation: 语音输入用哪个离线模型、离线用不了时交给哪家云端识别，以及要不要让大模型润色。
+    containers: Runode 自带的 Docker 引擎：是否启用、资源上限、闲置多久停下。
     ssh: 连过的 SSH 主机、配对的电脑，以及连远程主机时用的 ssh 设置。
     remote: 让配对的手机和电脑连进这台电脑，以及手机上收不收通知。
   section:
@@ -786,6 +788,8 @@ settings:
     login: 登录时启动
     dictation_cloud: 云端识别
     dictation_polish: 大模型润色
+    engine_limits: 资源
+    engine_docker: Docker
     push: 手机通知
     push_key: 自己编译的手机 App
   theme:
@@ -1005,6 +1009,50 @@ settings:
     cancel: 取消
     remove: 删除
     failed: "下载失败：%{err}"
+  engine:
+    state:
+      title: Docker 引擎
+      hint: 在这台电脑上运行容器，不用再装别的软件。运行 docker 命令时自动启动，闲置时停下。
+    size: "需要下载 %{size}。"
+    looking: 正在查看…
+    unsupported: 这台电脑不支持虚拟机，用不了自带的引擎。
+    downloading: "正在下载，%{got} / %{total}"
+    stopped: 已停止。运行 docker 命令时会自动启动。
+    starting: 正在启动…
+    running: "正在运行，有 %{count} 个容器。"
+    stopping: 正在停止…
+    kubernetes:
+      title: Kubernetes
+      hint: 在引擎里运行 k3s，能直接用本机构建的镜像。开着时引擎会多占约 0.8 GB 内存；没有部署东西时照样闲置就停。
+    cpus:
+      title: CPU
+      hint: 最多用几个核。下次启动引擎时生效。
+    memory:
+      title: 内存
+      hint: 最多用多少内存，用多少占多少，引擎停下后全部归还。下次启动引擎时生效。
+    disk:
+      title: 磁盘
+      hint: "镜像、容器和卷最多占多少，只能调大。现在用了 %{used}。下次启动引擎时生效。"
+    idle:
+      title: 闲置多久停下
+      hint: 没有容器在运行、也没有程序连着时开始计时。
+    daemon:
+      title: Docker 配置文件
+      hint: daemon.json，能设置镜像加速和代理。下次启动引擎时生效。
+    delete:
+      title: 删除引擎
+      hint: 停用，并删掉下载的文件和里面的所有镜像、容器和卷。
+    cores: "%{count} 核"
+    minutes: "%{count} 分钟"
+    never: 一直开着
+    less: "%{name}：减少"
+    more: "%{name}：增加"
+    edit: 打开
+    edit_daemon: 打开 Docker 配置文件
+    delete_button: 删除
+    cancel: 取消
+    delete_title: 删除引擎和里面的所有数据？
+    delete_detail: 自带引擎里的所有镜像、容器、卷和 Kubernetes 里部署的东西都会删掉，恢复不了。别的 Docker 引擎不受影响。
   ssh_hosts:
     empty: 还没有连过 SSH 主机。
     connect: 连接
@@ -2041,6 +2089,34 @@ containers:
   install_k3s: 安装 k3s
   recheck: 重新检查
   engines_failed: 查不到这台电脑上的容器
+  own:
+    name: Runode 内置
+    title: 在这台电脑上运行容器
+    intro: Runode 自带 Docker 引擎，不用再装别的软件。运行 docker 命令时会自动启动。
+    intro_idle: "没有容器在运行时，闲置 %{minutes} 分钟就停下，不占内存。"
+    make_default: 让 docker 命令默认用它
+    enable: 启用
+    enabling: 正在启用…
+    not_now: 暂不启用
+    download_size: "需要下载 %{size}"
+    introduce: 启用 Runode 内置的引擎…
+    downloading: 正在下载引擎
+    downloading_kubernetes: 正在下载 Kubernetes
+    starting: 正在启动引擎…
+    stopping: 正在停止引擎…
+    stopped: 引擎已停止
+    stopped_detail: 运行 docker 命令时会自动启动。
+    start: 启动
+    failed: 引擎没能启动
+    stop: 停止引擎
+    stop_title: 停止引擎？
+    stop_detail: "正在运行的 %{count} 个容器会停下。镜像、容器和卷都会保留。"
+    settings: 引擎设置
+    enable_kubernetes: 启用内置的 Kubernetes
+    kubernetes_starting: 正在启动 Kubernetes…
+    kubernetes_failed: Kubernetes 没能启动
+    port_refused: "端口 %{port} 打不开：%{reason}"
+    port_taken: "端口 %{port} 正被别的程序占用，容器的这个端口暂时连不上。那个程序退出后会自动打开。"
   paired_title: 还看不了配对电脑上的容器
   paired_detail: 可以改用 SSH 连那台电脑。
 divider:

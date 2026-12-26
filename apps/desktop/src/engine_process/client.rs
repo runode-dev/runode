@@ -5,7 +5,7 @@ use std::{
     fs, io,
     io::{BufRead, BufReader, Write},
     os::unix::{fs::MetadataExt, net::UnixStream},
-    path::Path,
+    path::{Path, PathBuf},
     thread,
     time::{Duration, Instant},
 };
@@ -169,6 +169,17 @@ pub(crate) fn refresh() {
 fn wake(dirs: &Dirs) -> io::Result<()> {
     let docker = dirs.engine_socket_file(DOCKER).ok_or(io::ErrorKind::NotFound)?;
     UnixStream::connect(docker).map(drop)
+}
+
+/// dockerd 的配置文件，没有就先建一个空的。
+pub(crate) fn daemon_file() -> io::Result<PathBuf> {
+    let root = Dirs::from_env().engine_dir().ok_or_else(|| io::Error::other("no home directory"))?;
+    let file = runode_linux_vm::daemon_json(&root);
+    if !file.exists() {
+        fs::create_dir_all(&root)?;
+        fs::write(&file, "{\n}\n")?;
+    }
+    Ok(file)
 }
 
 /// 让引擎停下，不等它停好；没在跑时什么也不做。

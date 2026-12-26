@@ -9,12 +9,15 @@ use gpui::{TestAppContext, VisualTestContext};
 use runode_types::{
     color::Rgb,
     container::{Container, ContainerState, ContainerStep, Volume},
+    engine::{CONTEXT, EngineCommand, EnginePhase, EngineSettings, EngineStatus, OwnEngine},
 };
 
 use super::*;
 
 /// 假的引擎，一个测试一份，按主机的名字找。
 struct Fake {
+    engines: Vec<Engine>,
+    own: Option<OwnEngine>,
     resources: BTreeMap<&'static str, Resources>,
     revision: u64,
     asked: Vec<ContainerRequest>,
@@ -42,7 +45,7 @@ fn ask(host: HostId, request: ContainerRequest) -> BoxFuture<'static, Result<Con
             ContainerRequest::Engines => ContainerReply::Engines(Engines {
                 docker: Some("/usr/bin/docker".into()),
                 kubectl: None,
-                engines: vec![engine()],
+                engines: fake.engines.clone(),
             }),
             ContainerRequest::List { resource, .. } => {
                 let key = if resource == ResourceKind::Containers { "containers" } else { "volumes" };
@@ -61,6 +64,17 @@ fn ask(host: HostId, request: ContainerRequest) -> BoxFuture<'static, Result<Con
                 .boxed();
             }
             ContainerRequest::Watch { .. } => ContainerReply::Revision { revision: fake.revision },
+            ContainerRequest::OwnEngine { seen } => match &fake.own {
+                Some(own) if seen.as_ref() == Some(&own.status) => return std::future::pending().boxed(),
+                own => ContainerReply::OwnEngine { engine: own.clone() },
+            },
+            ContainerRequest::Engine { command } => {
+                if let (Some(own), EngineCommand::Enable { .. }) = (&mut fake.own, command) {
+                    own.enabled = true;
+                    own.status.phase = EnginePhase::Starting;
+                }
+                ContainerReply::Done
+            }
             _ => ContainerReply::Done,
         };
         async move { Ok(reply) }.boxed()
@@ -97,7 +111,8 @@ fn host(name: &str) -> HostId {
         "containers",
         containers(&[("web", ContainerState::Running), ("old", ContainerState::Exited)]),
     )]);
-    let fake = Fake { resources, revision: 1, asked: Vec::new(), waiting: Vec::new() };
+    let fake =
+        Fake { engines: vec![engine()], own: None, resources, revision: 1, asked: Vec::new(), waiting: Vec::new() };
     FAKES.lock().unwrap_or_else(PoisonError::into_inner).insert(name.into(), fake);
     HostId::Ssh(name.into())
 }
@@ -245,4 +260,33 @@ fn says_why_a_list_fails_and_recovers() {
     // 关了再开接着看上回那一类。
     let (page, cx) = open(&host, cx);
     assert_eq!(page.read_with(cx, |page, _| page.section), ResourceKind::Volumes);
+}
+
+/// 没有别的引擎时介绍自带的那个；启用后马上换过去看它启动，这时还没有它的 context。
+#[test]
+fn enabling_the_own_engine_shows_it_starting() {
+    let cx = &mut TestAppContext::single();
+    let host = host("own");
+    with_fake(&host, |fake| {
+        fake.engines.clear();
+        fake.own = Some(OwnEngine {
+            enabled: false,
+            settings: EngineSettings { cpus: 4, memory: 8, disk: 128, idle_minutes: 5, kubernetes: false },
+            status: EngineStatus::default(),
+            to_download: 74_000_000,
+            disk_used: 0,
+            cpus: 8,
+            memory: 16,
+        });
+    });
+    let (page, cx) = open(&host, cx);
+    assert!(page.read_with(cx, |page, _| page.engine().is_none()));
+    page.update(cx, |page, cx| assert!(page.render_own(cx).is_some()));
+
+    let command = EngineCommand::Enable { current: Some(true) };
+    page.update(cx, |page, cx| page.own.update(cx, |own, cx| own.command(command, cx)));
+    cx.run_until_parked();
+    let shown = page.read_with(cx, |page, _| page.engine().map(|engine| engine.id.clone()));
+    assert_eq!(shown, Some(EngineId { kind: EngineKind::Docker, context: CONTEXT.into() }));
+    page.update(cx, |page, cx| assert!(page.render_own(cx).is_some()));
 }

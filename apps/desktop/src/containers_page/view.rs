@@ -12,6 +12,7 @@ use runode_types::container::{EngineKind, ResourceKind};
 use super::{
     ContainersEvent, ContainersPage, PickEngine,
     items::{self, Act, Item, Place, Tone},
+    own::{self, EnableKubernetes, IntroduceEngine},
     sections,
 };
 use crate::{
@@ -142,7 +143,7 @@ fn dot(tone: Tone, theme: &Theme) -> gpui::Div {
 }
 
 /// 图标按钮，`label` 是提示，也是报给辅助工具的名字。
-fn icon_button(id: impl Into<ElementId>, icon: &'static str, label: String) -> Button {
+pub(super) fn icon_button(id: impl Into<ElementId>, icon: &'static str, label: String) -> Button {
     Button::new(id, label.clone()).icon(icon).with_size(ButtonSize::Icon).cursor_pointer().tooltip(tooltip(label, None))
 }
 
@@ -186,8 +187,8 @@ impl ContainersPage {
         lines
     }
 
-    /// 顶上一行：标题、引擎、个数，右边是搜索和关闭。
-    fn render_header(&mut self, page: f32, window: &Window, cx: &mut Context<Self>) -> gpui::Div {
+    /// 顶上一行：标题、引擎、个数，右边是搜索和关闭；`listing` 是下面列着东西，没有时不要个数和搜索。
+    fn render_header(&mut self, page: f32, listing: bool, window: &Window, cx: &mut Context<Self>) -> gpui::Div {
         let narrow = page < NARROW;
         let title = match &self.computer.name {
             Some(name) => rust_i18n::t!("containers.title_on", name = name.as_str()).into_owned(),
@@ -197,7 +198,7 @@ impl ContainersPage {
         // 再窄就放不下标题了，让给引擎和搜索。
         let titled = !has_engine || page >= TITLED;
         let select = has_engine.then(|| self.render_engine_select(narrow, window, cx));
-        let all = self.resources().map(items::items).filter(|all| !all.is_empty());
+        let all = self.resources().map(items::items).filter(|all| listing && !all.is_empty());
         let summary = all.map(|all| {
             let up = all.iter().filter(|item| matches!(item, Item::Container(it) if it.state.is_up())).count();
             let text = if self.section == ResourceKind::Containers {
@@ -218,7 +219,8 @@ impl ContainersPage {
                 .text_color(muted)
                 .child(text)
         });
-        let unused = self.section == ResourceKind::Images
+        let unused = listing
+            && self.section == ResourceKind::Images
             && self.resources().is_some_and(|it| {
                 items::items(it)
                     .iter()
@@ -230,7 +232,7 @@ impl ContainersPage {
                 .cursor_pointer()
                 .on_press(cx, |this, window, cx| this.prune_images(window, cx))
         });
-        let search = has_engine.then(|| {
+        let search = (has_engine && listing).then(|| {
             Input::new(&self.search)
                 .prefix(svg().flex_none().path(SEARCH_ICON).size(px(13.)).text_color(muted))
                 .flex_1()
@@ -260,6 +262,7 @@ impl ContainersPage {
             })
             .children(select)
             .children(summary)
+            .children(self.render_own_controls(cx))
             .child(div().flex_1())
             .children(prune)
             .children(search)
@@ -279,10 +282,12 @@ impl ContainersPage {
             return;
         }
         let shown = self.engine().map(|engine| engine.id.clone());
+        let own_kubernetes = self.lacks_kubernetes(cx);
         let mut items = Vec::new();
         for kind in [EngineKind::Docker, EngineKind::Kubernetes] {
             let of_kind: Vec<_> = self.engines().iter().filter(|engine| engine.id.kind == kind).collect();
-            if of_kind.is_empty() {
+            let offered = own_kubernetes && kind == EngineKind::Kubernetes;
+            if of_kind.is_empty() && !offered {
                 continue;
             }
             if !items.is_empty() {
@@ -292,9 +297,24 @@ impl ContainersPage {
             items.extend(of_kind.into_iter().map(|engine| {
                 let pick = PickEngine { kind, context: engine.id.context.clone() };
                 let checked = shown.as_ref() == Some(&engine.id);
-                let item = MenuItem::checkbox(engine.id.context.clone(), None, checked, Box::new(pick));
+                let item = MenuItem::checkbox(own::name(engine), None, checked, Box::new(pick));
+                if engine.endpoint.is_empty() || engine.id == own::own_id(kind) {
+                    return Some(item);
+                }
                 Some(item.with_description(engine.endpoint.clone()).with_tooltip(engine.endpoint.clone()))
             }));
+            if offered {
+                items.push(Some(MenuItem::new(
+                    tr("containers.own.enable_kubernetes"),
+                    Box::new(EnableKubernetes),
+                    true,
+                    cx,
+                )));
+            }
+        }
+        if self.own_engine(cx).is_some_and(|own| !own.enabled) {
+            items.push(None);
+            items.push(Some(MenuItem::new(tr("containers.own.introduce"), Box::new(IntroduceEngine), true, cx)));
         }
         self.open_dropdown(items, self.focus.clone(), None, cx);
         self.set_menu_width(300.);
@@ -304,7 +324,7 @@ impl ContainersPage {
     fn render_engine_select(&mut self, narrow: bool, window: &Window, cx: &mut Context<Self>) -> SelectTrigger {
         let theme = cx.theme();
         let (muted, border, hover_bg) = (theme.muted_foreground, theme.control_border, theme.mix(0.07));
-        let value = self.engine().map(|engine| engine.id.context.clone()).unwrap_or_default();
+        let value = self.engine().map(own::name).unwrap_or_default();
         let open = self.engine_menu_open();
         let bottom = self.select_bottom.clone();
         let menu = self.render_dropdown_menu_rightward(self.select_bottom.get(), window, cx);
@@ -655,7 +675,7 @@ impl ContainersPage {
 
     /// 列不出来：连不上哪个引擎、能怎么办、原话，以及重试。
     fn render_problem(&self, reason: String, cx: &mut Context<Self>) -> AnyElement {
-        let engine = self.engine().map(|engine| engine.id.context.clone()).unwrap_or_default();
+        let engine = self.engine().map(own::name).unwrap_or_default();
         let title = rust_i18n::t!("containers.unreachable", engine = engine).into_owned();
         let hint = items::hint(&reason, &self.computer.os).map(tr);
         self.render_notice("containers-problem", title, hint, Some(reason), cx)
@@ -669,7 +689,7 @@ impl ContainersPage {
     }
 
     /// 居中的一段说明：标题、说明和小字的原话，按钮由调用方接在下面。
-    fn render_notice(
+    pub(super) fn render_notice(
         &self,
         id: &'static str,
         title: String,
@@ -985,6 +1005,7 @@ impl ContainersPage {
                 cx,
                 |this, _, cx| {
                     this.failure = None;
+                    this.dismiss_own_trouble(cx);
                     cx.notify();
                 },
             ))
@@ -1045,9 +1066,15 @@ impl Render for ContainersPage {
         let nav_width = if narrow { NARROW_NAV_WIDTH } else { NAV_WIDTH };
         let detail_width = if selected.is_some() { DETAIL_WIDTH } else { 0. };
 
-        let header = self.render_header(page, window, cx).into_any_element();
-        let failure = self.failure.clone().map(|text| self.render_failure(text, cx));
-        let body = if self.engines.is_none() {
+        let failure = self.failure.clone().or_else(|| self.own_trouble(cx));
+        let failure = failure.map(|text| self.render_failure(text, cx));
+        // 一个引擎都没有时，知道了自带的能不能用才说得清接下来做什么。
+        let looking = self.engines.is_none() || (self.engine().is_none() && self.own.read(cx).is_looking());
+        let own = if looking { None } else { self.render_own(cx) };
+        let header = self.render_header(page, own.is_none(), window, cx).into_any_element();
+        let body = if let Some(own) = own {
+            own
+        } else if looking {
             panel_message(tr("containers.looking"), cx).size_full().into_any_element()
         } else if self.engine().is_none() {
             self.render_no_engine(cx)
@@ -1070,6 +1097,8 @@ impl Render for ContainersPage {
             .aria_label(tr("containers.title"))
             .track_focus(&self.focus)
             .on_action(cx.listener(Self::pick_engine))
+            .on_action(cx.listener(Self::introduce_own))
+            .on_action(cx.listener(Self::enable_kubernetes))
             .on_key_down(cx.listener(Self::on_key))
             .relative()
             .size_full()

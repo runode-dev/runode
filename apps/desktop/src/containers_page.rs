@@ -2,10 +2,11 @@
 //! 端口。左边挑哪一类，中间是列表，选中一样右边是它的详情；引擎从左上角挑。
 //!
 //! 数据都从那台电脑的宿主问来（`Ask`）：先列一遍，再一直等着有变化（`ContainerRequest::Watch`），变了重列；页一关就不
-//! 再等。选中一个在跑的容器时才量它占多少资源。怎么分组、怎么说在 `items`，画在 `view`。要窗口办的事经
-//! `ContainersEvent` 交出去。
+//! 再等。选中一个在跑的容器时才量它占多少资源。怎么分组、怎么说在 `items`，画在 `view`，自带的引擎在 `own`。要窗口
+//! 办的事经 `ContainersEvent` 交出去。
 
 mod items;
+mod own;
 mod view;
 
 use std::{
@@ -33,6 +34,7 @@ use runode_types::{
 use crate::{
     host_client::hosts::{self, HostId},
     i18n::tr,
+    own_engine::{self, Ask, EngineWatch},
     ui::{
         input::{InputEvent, InputState},
         menu::{Menu, MenuHost},
@@ -45,9 +47,6 @@ const RETRY: Duration = Duration::from_secs(5);
 const RELIST: Duration = Duration::from_secs(1);
 /// 选中的容器隔这么久量一次占多少资源。
 const MEASURE: Duration = Duration::from_secs(3);
-
-/// 向 `HostId` 那台电脑上管容器的进程问一件事，问不到时是原因。
-pub type Ask = fn(HostId, ContainerRequest) -> BoxFuture<'static, Result<ContainerReply, String>>;
 
 /// 看哪台电脑上的容器。
 pub struct Computer {
@@ -63,6 +62,10 @@ pub struct Computer {
 /// 要窗口办的事。
 pub enum ContainersEvent {
     Close,
+    /// 打开自带的引擎的设置。
+    OpenSettings,
+    /// 自带的引擎启用、停用了。
+    EnginesChanged,
     /// 在这台电脑上开一个终端打进 `command`；`run` 为假时不回车，由用户看过再跑。
     OpenTerminal {
         command: String,
@@ -90,6 +93,16 @@ pub struct ContainersPage {
     computer: Computer,
     /// 有哪些引擎；还没问到时为空，问不到时是原因。
     engines: Option<Result<Engines, String>>,
+    finding: Option<Task<()>>,
+    own: Entity<EngineWatch>,
+    /// 上回按自带的引擎的什么情况找的引擎。
+    own_found: Option<own::Situation>,
+    /// 已经有别的引擎，在看怎么启用自带的那个。
+    introducing: bool,
+    /// 用户看过、关掉了的 `own_trouble`。
+    dismissed: Option<String>,
+    /// 启用时让 docker 命令默认连它，没点过时为空。
+    make_default: Option<bool>,
     /// 各类引擎里挑的那个，没挑过、挑的没了时用头一个。
     picked: HashMap<EngineKind, EngineId>,
     section: ResourceKind,
@@ -125,6 +138,7 @@ pub struct ContainersPage {
     /// 上一帧画了多宽，按它决定各栏露不露。
     width: Rc<Cell<f32>>,
     _search_events: [Subscription; 2],
+    _own_events: Subscription,
 }
 
 impl EventEmitter<ContainersEvent> for ContainersPage {}
@@ -168,11 +182,19 @@ impl ContainersPage {
         let typed = cx.observe(&search, |_, _, cx| cx.notify());
         let remembered = cx.try_global::<Remembered>().and_then(|all| all.0.get(&computer.host).cloned());
         let (section, picked) = remembered.unwrap_or((ResourceKind::Containers, HashMap::new()));
+        let own = own_engine::watch(computer.host.clone(), ask, cx);
+        let own_events = cx.observe(&own, |this, _, cx| this.own_changed(cx));
         let mut this = Self {
             focus: cx.focus_handle(),
             ask,
             computer,
             engines: None,
+            finding: None,
+            own,
+            own_found: None,
+            introducing: false,
+            dismissed: None,
+            make_default: None,
             picked,
             section,
             lists: HashMap::new(),
@@ -197,6 +219,7 @@ impl ContainersPage {
             select_bottom: Rc::default(),
             width: Rc::default(),
             _search_events: [events, typed],
+            _own_events: own_events,
         };
         this.find_engines(cx);
         this
@@ -208,8 +231,10 @@ impl ContainersPage {
 
     /// 问有哪些引擎，问不到时隔一会儿再问（远端断着的多半会自己连回来），问到了接着列现在这一类。
     fn find_engines(&mut self, cx: &mut Context<Self>) {
-        self.engines = None;
-        self.following = Some(cx.spawn(async move |this, cx| {
+        if self.engines().is_empty() {
+            self.engines = None;
+        }
+        self.finding = Some(cx.spawn(async move |this, cx| {
             loop {
                 let Ok(asked) = this.update(cx, |this, _| this.ask(ContainerRequest::Engines)) else { return };
                 let engines = match asked.await {
@@ -219,9 +244,12 @@ impl ContainersPage {
                 };
                 let found = engines.is_ok();
                 let updated = this.update(cx, |this, cx| {
+                    let before = this.engine().map(|engine| engine.id.clone());
                     this.engines = Some(engines);
+                    this.fit_own(cx);
                     cx.notify();
-                    if found {
+                    let same = before.is_some() && before.as_ref() == this.engine().map(|engine| &engine.id);
+                    if found && (!same || this.shows_own()) {
                         // 上回看的那类引擎没有了，换到有的那类。
                         if this.engine().is_none()
                             && let Some(other) = this.engines().first().map(|engine| engine.id.kind)
@@ -231,7 +259,6 @@ impl ContainersPage {
                         this.follow(cx);
                     }
                 });
-                // 问到了时 `follow` 已经换掉了这个任务。
                 if found || updated.is_err() {
                     return;
                 }
@@ -270,6 +297,8 @@ impl ContainersPage {
     }
 
     fn show_section(&mut self, section: ResourceKind, cx: &mut Context<Self>) {
+        self.introducing = false;
+        cx.notify();
         if self.section != section {
             self.section = section;
             self.follow(cx);
@@ -282,6 +311,7 @@ impl ContainersPage {
             self.section = sections(kind)[0];
         }
         self.picked.insert(kind, EngineId { kind, context });
+        self.introducing = false;
         self.follow(cx);
     }
 
@@ -533,7 +563,7 @@ impl ContainersPage {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> futures::channel::oneshot::Receiver<usize> {
-        let engine = self.engine().map(|engine| engine.id.context.clone()).unwrap_or_default();
+        let engine = self.engine().map(own::name).unwrap_or_default();
         let detail = format!("{detail}\n\n{}", rust_i18n::t!("containers.on_engine", engine = engine));
         let answers = [PromptButton::new(yes), PromptButton::cancel(tr("containers.cancel"))];
         crate::prompt::show(window, PromptLevel::Warning, title, Some(&detail), &answers, cx)

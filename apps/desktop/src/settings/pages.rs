@@ -18,6 +18,7 @@ use runode_types::{agent::AgentKind, speech::DictationCloud};
 use super::{
     Commit, SettingsView,
     controls::{Cards, Press, RowExtras, dropdown, error_text, input_box, row, row_with, stacked, swatch},
+    engine::EngineRow,
     picker::{PickItem, PickTarget},
     test_push::PUSH_KEYS,
 };
@@ -43,6 +44,7 @@ pub(super) enum Page {
     Files,
     Agents,
     Dictation,
+    Containers,
     Ssh,
     Remote,
     Keybinds,
@@ -72,6 +74,8 @@ enum Item {
     Autostart,
     /// 语音输入选中的模型下没下，下载、删除它；文件在不在看模型目录，不是配置里的键。
     Dictation,
+    /// 这台电脑上自带的 Docker 引擎的一行，不是配置里的键。
+    Engine(EngineRow),
     /// 连过的 SSH 主机，不是配置里的键。
     SshHosts,
     /// 配对过的电脑，不是配置里的键。
@@ -117,12 +121,12 @@ impl Group {
 
     /// 这一组的页，按 `Page::ALL` 的先后。
     pub fn pages(self) -> impl Iterator<Item = Page> {
-        Page::ALL.into_iter().filter(move |page| page.group() == self)
+        Page::ALL.into_iter().filter(move |page| page.group() == self && page.shown())
     }
 }
 
 impl Page {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::General,
         Self::Appearance,
         Self::Colors,
@@ -131,6 +135,7 @@ impl Page {
         Self::Files,
         Self::Agents,
         Self::Dictation,
+        Self::Containers,
         Self::Ssh,
         Self::Remote,
     ];
@@ -138,9 +143,14 @@ impl Page {
     pub fn group(self) -> Group {
         match self {
             Self::General | Self::Appearance | Self::Colors | Self::Keybinds => Group::Interface,
-            Self::Terminal | Self::Files | Self::Agents | Self::Dictation => Group::Work,
+            Self::Terminal | Self::Files | Self::Agents | Self::Dictation | Self::Containers => Group::Work,
             Self::Ssh | Self::Remote => Group::Connect,
         }
+    }
+
+    /// 这个系统上有这一页：自带的引擎只有 macOS 上有。
+    pub fn shown(self) -> bool {
+        self != Self::Containers || cfg!(target_os = "macos")
     }
 
     pub fn id(self) -> &'static str {
@@ -152,6 +162,7 @@ impl Page {
             Self::Files => "files",
             Self::Agents => "agents",
             Self::Dictation => "dictation",
+            Self::Containers => "containers",
             Self::Ssh => "ssh",
             Self::Remote => "remote",
             Self::Keybinds => "keybinds",
@@ -169,8 +180,8 @@ impl Page {
 
     pub fn icon(self) -> &'static str {
         use crate::ui::icons::{
-            FILES_ICON, KEYBOARD_ICON, MIC_ICON, PALETTE_ICON, PHONE_ICON, PLUG_ICON, SETTINGS_ICON, SLIDERS_ICON,
-            SPARKLE_ICON, TERMINAL_ICON,
+            CONTAINER_ICON, FILES_ICON, KEYBOARD_ICON, MIC_ICON, PALETTE_ICON, PHONE_ICON, PLUG_ICON, SETTINGS_ICON,
+            SLIDERS_ICON, SPARKLE_ICON, TERMINAL_ICON,
         };
         match self {
             Self::General => SETTINGS_ICON,
@@ -180,6 +191,7 @@ impl Page {
             Self::Files => FILES_ICON,
             Self::Agents => SPARKLE_ICON,
             Self::Dictation => MIC_ICON,
+            Self::Containers => CONTAINER_ICON,
             Self::Ssh => PLUG_ICON,
             Self::Remote => PHONE_ICON,
             Self::Keybinds => KEYBOARD_ICON,
@@ -217,6 +229,18 @@ impl Page {
                 Row("dictation-polish-url", Text(300.)),
                 Row("dictation-polish-key", Text(300.)),
                 Row("dictation-polish-model", Text(300.)),
+            ],
+            Self::Containers => &[
+                Engine(EngineRow::State),
+                Engine(EngineRow::Kubernetes),
+                Section("engine_limits"),
+                Engine(EngineRow::Cpus),
+                Engine(EngineRow::Memory),
+                Engine(EngineRow::Disk),
+                Engine(EngineRow::Idle),
+                Section("engine_docker"),
+                Engine(EngineRow::Daemon),
+                Engine(EngineRow::Delete),
             ],
             Self::Appearance => &[
                 Theme,
@@ -338,6 +362,7 @@ impl Page {
                 | Item::TestPush
                 | Item::Autostart
                 | Item::Dictation
+                | Item::Engine(_)
                 | Item::SshHosts
                 | Item::PairedMachines => None,
             })
@@ -488,6 +513,7 @@ impl Item {
             Item::TestPush => [both("settings.test_push.title"), both("settings.test_push.hint")].concat(),
             Item::Autostart => both("settings.section.login").to_vec(),
             Item::Dictation => both("settings.dictation.title").to_vec(),
+            Item::Engine(row) => [both(&row.title()), both(&row.hint())].concat(),
             Item::SshHosts => both("settings.section.ssh_hosts").to_vec(),
             Item::PairedMachines => both("settings.section.paired_machines").to_vec(),
         }
@@ -538,7 +564,7 @@ impl SettingsView {
             .pb(px(4.))
             .text_size(FontSize::Display)
             .font_weight(gpui::FontWeight::SEMIBOLD);
-        let items: Vec<Item> = self.page.items().iter().copied().filter(|item| self.item_shown(item)).collect();
+        let items: Vec<Item> = self.page.items().iter().copied().filter(|item| self.item_shown(item, cx)).collect();
         // 小标题自带上边距，别的内容离说明留出一段。
         let titled = items.first().is_some_and(|item| item.opens_section());
         let description = static_text("settings-description", self.page.description())
@@ -563,8 +589,8 @@ impl SettingsView {
         let locale = crate::i18n::current();
         let mut out = div().flex().flex_col().pt(px(8.));
         let mut found = false;
-        for page in Page::ALL {
-            let items = search_items(page.items(), |item| self.item_shown(item), query, &locale);
+        for page in Page::ALL.into_iter().filter(|page| page.shown()) {
+            let items = search_items(page.items(), |item| self.item_shown(item, cx), query, &locale);
             if items.is_empty() {
                 continue;
             }
@@ -606,13 +632,16 @@ impl SettingsView {
     }
 
     /// 这一项在这台机器、这份配置下显示不显示。
-    fn item_shown(&self, item: &Item) -> bool {
+    fn item_shown(&self, item: &Item, cx: &App) -> bool {
         match item {
             // 直连 APNs、FCM 的密钥只有自己编译手机 App 的开发者用得上。
             Item::Section("push_key") => self.config.developer_mode,
             Item::Row(key, _) if PUSH_KEYS.contains(key) => self.config.developer_mode,
             Item::Section("login") | Item::Autostart => super::autostart::any_supported(),
             Item::Firewall => self.config.remote_access && self.firewall.blocked(),
+            // 没启用时只有启用的开关。
+            Item::Section("engine_limits" | "engine_docker") => self.engine_enabled(cx),
+            Item::Engine(row) => *row == EngineRow::State || self.engine_enabled(cx),
             // Linux 上的 app 自己换不了新版本，更新交给装它的包管理器，后台也不查，开关没有用。
             Item::Row("auto-update", _) => !cfg!(target_os = "linux"),
             // Option 当不当 Alt、提示音（`sound`）只有 macOS 上才有。
@@ -663,6 +692,7 @@ impl SettingsView {
             Item::TestPush => self.render_test_push(theme, cx).into_any_element(),
             Item::Autostart => self.render_autostart(theme, cx).into_any_element(),
             Item::Dictation => self.render_dictation(theme, cx).into_any_element(),
+            Item::Engine(row) => self.render_engine(row, theme, cx).into_any_element(),
             Item::SshHosts => self.render_ssh_hosts(theme, cx).into_any_element(),
             Item::PairedMachines => self.render_paired_machines(theme, cx).into_any_element(),
         };
@@ -1245,7 +1275,7 @@ mod tests {
     #[test]
     fn every_page_has_a_group() {
         let listed: Vec<Page> = Group::ALL.into_iter().flat_map(Group::pages).collect();
-        assert_eq!(listed, Page::ALL);
+        assert_eq!(listed, Page::ALL.into_iter().filter(|page| page.shown()).collect::<Vec<_>>());
         for locale in rust_i18n::available_locales!() {
             for group in Group::ALL {
                 assert!(group.pages().next().is_some(), "{group:?} is empty");

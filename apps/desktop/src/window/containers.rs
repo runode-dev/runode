@@ -54,7 +54,7 @@ pub(crate) fn find_container_tools(host: HostId, cx: &mut App) {
         async move {
             // 只看几个文件在不在，不为它拉起管容器的进程。
             if host.is_local() {
-                if let Some(path) = crate::process_env::user_path(None) {
+                if let Some(path) = crate::container_process::tool_path(&runode_paths::Dirs::from_env()) {
                     runode_containers::set_path(path);
                 }
                 return Ok(runode_containers::available());
@@ -79,10 +79,12 @@ pub(crate) fn find_container_tools(host: HostId, cx: &mut App) {
 
 /// 请主机 `host` 上管容器的进程办 `request`。等变化的请求一等就是 `WATCH_WAIT_SECS`，所以各开一个线程，不占着后台
 /// 线程池里的。
-fn ask(host: HostId, request: ContainerRequest) -> BoxFuture<'static, Result<ContainerReply, String>> {
+pub(crate) fn ask(host: HostId, request: ContainerRequest) -> BoxFuture<'static, Result<ContainerReply, String>> {
     let timeout = match &request {
-        ContainerRequest::Act { .. } => ACT_TIMEOUT,
-        ContainerRequest::Watch { .. } => ASK_TIMEOUT + Duration::from_secs(WATCH_WAIT_SECS),
+        ContainerRequest::Act { .. } | ContainerRequest::Engine { .. } => ACT_TIMEOUT,
+        ContainerRequest::Watch { .. } | ContainerRequest::OwnEngine { .. } => {
+            ASK_TIMEOUT + Duration::from_secs(WATCH_WAIT_SECS)
+        }
         _ => ASK_TIMEOUT,
     };
     let (tx, rx) = oneshot::channel();
@@ -173,6 +175,9 @@ impl WindowView {
     ) {
         match event {
             ContainersEvent::Close => self.close_containers(window, cx),
+            ContainersEvent::OpenSettings => self.open_engine_settings(window, cx),
+            // 自带的引擎启用后下载了 docker，标题栏的按钮跟着出来。
+            ContainersEvent::EnginesChanged => find_container_tools(self.workspace().host.clone(), cx),
             ContainersEvent::OpenTerminal { command, run } => {
                 let dir = self.workspace().dir.clone();
                 let Some(view) = self.spawn_terminal(Some(&dir), window, cx) else { return };

@@ -8,11 +8,12 @@
 //!
 //! 哪一页有哪些项在 `pages`，开关、选项这些控件在 `controls`，从长列表里挑一项的浮层在 `picker`，
 //! 快捷键那一页在 `keybinds`，远程访问那一页的配对手机在 `pairing`、测试推送在 `test_push`，外观页的配色在 `theme`，
-//! 远程主机页的 SSH 主机列表在 `ssh_hosts`、配对的电脑在 `paired_machines`。
+//! 容器页的自带引擎在 `engine`，远程主机页的 SSH 主机列表在 `ssh_hosts`、配对的电脑在 `paired_machines`。
 
 mod autostart;
 mod controls;
 mod dictation;
+mod engine;
 mod firewall;
 mod host_rows;
 mod keybinds;
@@ -42,6 +43,7 @@ use runode_config::{Config, ConfigFile};
 use crate::{
     config::AppConfig,
     i18n::tr,
+    own_engine::EngineWatch,
     ui::icons::{CODE_ICON, SEARCH_ICON},
     ui::{
         a11y::{Hide, Press, heading},
@@ -127,6 +129,8 @@ pub struct SettingsView {
     agent_filter: Option<(Entity<InputState>, Subscription)>,
     /// 「不提醒的 agent」没选上的全列出来，不只列前几个。
     agents_expanded: bool,
+    /// 看着这台电脑上自带的引擎，画到那一页时才建。
+    engine: Option<(Entity<EngineWatch>, Subscription)>,
     /// 左边的搜索框；有字时页面换成各页对得上的项（`render_search`）。
     search: Entity<InputState>,
     _search: Subscription,
@@ -180,6 +184,7 @@ impl SettingsView {
             renaming_machine: None,
             agent_filter: None,
             agents_expanded: false,
+            engine: None,
             search,
             _search: search_events,
         };
@@ -213,6 +218,11 @@ impl SettingsView {
         self.select_page(Page::Ssh, window, cx);
     }
 
+    /// 换到自带的引擎那一页。
+    pub fn show_engine(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.select_page(Page::Containers, window, cx);
+    }
+
     fn select_page(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
         if self.page == page {
             return;
@@ -221,6 +231,7 @@ impl SettingsView {
         self.page = page;
         self.fields.clear();
         self.errors.clear();
+        self.engine = None;
         self.drop_picker(cx);
         self.keybinds.stop_recording();
         self.scroll.set_offset(point(px(0.), px(0.)));
