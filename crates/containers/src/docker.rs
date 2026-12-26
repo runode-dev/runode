@@ -1,6 +1,10 @@
 //! 跑 docker 命令，读它的 JSON 输出。
 
-use std::{collections::BTreeMap, io, path::Path};
+use std::{
+    collections::{BTreeMap, HashSet},
+    fs, io,
+    path::{Path, PathBuf},
+};
 
 use runode_types::container::{
     ComposeService, Container, ContainerAction, ContainerDetails, ContainerState, ContainerStats, ContainerStep,
@@ -26,6 +30,27 @@ pub(crate) fn engines() -> io::Result<Vec<Engine>> {
 /// 端点是这台电脑上的 socket 时，没有人在听的不算：装了 docker 命令、没装引擎的电脑上也有 `default` 这个 context。
 fn reachable(endpoint: &str) -> bool {
     endpoint.strip_prefix("unix://").is_none_or(|path| Path::new(path).exists())
+}
+
+/// 本机的引擎里有没有容器在跑，`skip` 认出的 socket 不连。端点在别的机器上的也不问：每次都要另建连接，ssh 的还可能要
+/// 用户输密码。
+pub(crate) fn any_running(skip: impl Fn(&Path) -> bool) -> io::Result<bool> {
+    let mut seen = HashSet::new();
+    Ok(engines()?.into_iter().any(|engine| {
+        let Some(socket) = local_socket(&engine.endpoint) else { return false };
+        if skip(&socket) || !seen.insert(socket) {
+            return false;
+        }
+        let ids = docker_in(&engine.id.context).and_then(|mut docker| run(docker.args(["ps", "--quiet"]), QUICK));
+        ids.inspect_err(|err| tracing::debug!("cannot ask {}: {err}", engine.id.context))
+            .is_ok_and(|ids| !ids.trim().is_empty())
+    }))
+}
+
+/// `endpoint` 是这台电脑上的 socket 或命名管道时，它的真实路径：`/var/run/docker.sock` 常是指向别处的符号链接。
+fn local_socket(endpoint: &str) -> Option<PathBuf> {
+    let path = endpoint.strip_prefix("unix://").or_else(|| endpoint.strip_prefix("npipe://"))?;
+    Some(fs::canonicalize(path).unwrap_or_else(|_| path.into()))
 }
 
 /// 解 `docker context ls --format json` 的输出，当前的排最前面。

@@ -18,8 +18,8 @@
 //!
 //! 数据全 app 一份（`Status`），每 `POLL_INTERVAL` 更新一次：有窗口在前台时现问进程表，在监听的端口隔
 //! `PORTS_INTERVAL` 才问一次，状态栏没显示、或者上面藏起来的几块用不着的不问；都在后台时只看 agent
-//! 在不在干活，好决定挡不挡休眠。标题栏的模拟器按钮要的「有没有模拟器开着」（`simulators::set_running`）也从这张进程表
-//! 里看，远端主机的隔 `SIMULATORS_INTERVAL` 问一次。终端靠 `SessionMeta::pid`（shell 的进程号）认领它的子孙进程和这些
+//! 在不在干活，好决定挡不挡休眠。标题栏的模拟器和容器按钮要的「有没有在跑的」（`set_running`）也跟着这张进程表一起看，
+//! 远端主机的隔 `RUNNING_INTERVAL` 问一次。终端靠 `SessionMeta::pid`（shell 的进程号）认领它的子孙进程和这些
 //! 进程监听的端口。
 
 pub(super) mod host_list;
@@ -45,13 +45,13 @@ use runode_types::{
 use super::{
     GotoAgent, PressDown, ToggleStatusBar, WindowView,
     agents::{self, Status as AgentStatus},
-    cards,
+    cards, containers,
     files::MenuItem,
     project::SidePanel,
     remote, simulators,
 };
 use crate::host_client::hosts::{self, HostId};
-use crate::project_host::ProjectHost;
+use crate::project_host::{ProjectHost, Running};
 use crate::system_probe::{self as probe, Caffeinate, Helper, POLL_INTERVAL, Port, Procs, Usage};
 use crate::ui::a11y::{A11yPress, Press as _, StaticText, heading};
 use crate::ui::button::{Button, ButtonSize};
@@ -74,8 +74,8 @@ use crate::{
 
 /// 隔多久重新问一次在监听的端口：状态栏上只是个小数字，`lsof` 又比 `ps` 慢得多；开着端口浮层时每次都问。
 const PORTS_INTERVAL: Duration = Duration::from_secs(15);
-/// 隔多久问一次远端主机上有没有模拟器开着。
-const SIMULATORS_INTERVAL: Duration = Duration::from_secs(15);
+/// 隔多久问一次远端主机上有没有模拟器、容器在跑。
+const RUNNING_INTERVAL: Duration = Duration::from_secs(15);
 pub(super) const STATUS_BAR_HEIGHT: f32 = 26.;
 /// 状态栏上一块的高度、左右留白，以及块与块、块里图标和文字之间的间距。
 const ITEM_HEIGHT: f32 = STATUS_BAR_HEIGHT - 4.;
@@ -267,17 +267,18 @@ pub fn watch(cx: &mut App) {
     cx.observe_global::<AppConfig>(sync_sleep).detach();
     cx.spawn(async move |cx| {
         let mut ports_probed: Option<Instant> = None;
-        let mut simulators_probed: Option<Instant> = None;
+        let mut running_probed: Option<Instant> = None;
         loop {
             // 状态栏没显示、上面藏起来的几块不问：内存和端口都要进程树（端口靠它认是哪个终端的），端口还要
-            // `lsof`；只剩防止休眠、又没有要看的模拟器时什么都不问，agent 在不在干活从各窗口里看。
-            let (active, procs, ports, shells, hosts, simulators) = cx.update(|cx| {
+            // `lsof`；只剩防止休眠、又没有要看的模拟器和容器时什么都不问，agent 在不在干活从各窗口里看。
+            let (active, procs, ports, shells, hosts, running) = cx.update(|cx| {
                 let config = &cx.global::<AppConfig>().0;
                 let windows = remote::windows(cx);
                 let ports = config.status_bar && !config.status_bar_hidden.contains(&StatusItem::Ports);
+                let equipped = |host: &HostId| simulators::equipped(host, cx) || containers::equipped(host, cx);
                 let procs = ports
                     || config.status_bar && !config.status_bar_hidden.contains(&StatusItem::Resources)
-                    || simulators::equipped(&HostId::Local, cx);
+                    || equipped(&HostId::Local);
                 let ports_open = windows.iter().any(|handle| {
                     handle
                         .read(cx)
@@ -286,20 +287,20 @@ pub fn watch(cx: &mut App) {
                 let ports =
                     ports && (ports_open || ports_probed.is_none_or(|probed| probed.elapsed() >= PORTS_INTERVAL));
                 let remote = remote_hosts(&windows, cx);
-                let simulators_due = simulators_probed.is_none_or(|probed| probed.elapsed() >= SIMULATORS_INTERVAL);
-                let mut simulators = remote.clone();
-                simulators.retain(|host| simulators_due && simulators::equipped(host, cx));
+                let running_due = running_probed.is_none_or(|probed| probed.elapsed() >= RUNNING_INTERVAL);
+                let mut running = remote.clone();
+                running.retain(|host| running_due && equipped(host));
                 let hosts = if ports { remote } else { Vec::new() };
                 let shells = terminals(&windows, cx).0;
-                let procs = procs || !simulators.is_empty();
-                (cx.active_window().is_some(), procs, ports, shells, hosts, simulators)
+                let procs = procs || !running.is_empty();
+                (cx.active_window().is_some(), procs, ports, shells, hosts, running)
             });
             let probed = if active && procs {
                 if ports {
                     ports_probed = Some(Instant::now());
                 }
-                if !simulators.is_empty() {
-                    simulators_probed = Some(Instant::now());
+                if !running.is_empty() {
+                    running_probed = Some(Instant::now());
                 }
                 Some(
                     cx.background_executor()
@@ -308,11 +309,11 @@ pub fn watch(cx: &mut App) {
                             let host = crate::host_client::link().host_pid();
                             let roots = shells.into_iter().chain([std::process::id()]).chain(host).collect();
                             let procs = probe::processes(&roots);
-                            let mut simulators = probe_simulators(simulators);
-                            simulators.insert(HostId::Local, procs.runs_simulator());
+                            let mut running = probe_running(running);
+                            running.insert(HostId::Local, Running::here(&procs));
                             Probed {
                                 procs,
-                                simulators,
+                                running,
                                 ports: ports.then(probe::listening_ports),
                                 host,
                                 remote: ports.then(|| probe_remote(hosts)),
@@ -378,14 +379,14 @@ fn probe_remote(found: Vec<HostId>) -> HashMap<HostId, Vec<Port>> {
         .collect()
 }
 
-/// 问 `found` 这几台主机上有没有模拟器开着；问不到的不算进来。会阻塞。
-fn probe_simulators(found: Vec<HostId>) -> HashMap<HostId, bool> {
+/// 问 `found` 这几台主机上有没有模拟器、容器在跑；问不到的不算进来。会阻塞。
+fn probe_running(found: Vec<HostId>) -> HashMap<HostId, Running> {
     found
         .into_iter()
-        .filter_map(|host| match ProjectHost::of(&host).simulator_running() {
+        .filter_map(|host| match ProjectHost::of(&host).running() {
             Ok(running) => Some((host, running)),
             Err(err) => {
-                tracing::debug!("cannot tell whether a simulator runs on {host:?}: {err}");
+                tracing::debug!("cannot tell what runs on {host:?}: {err}");
                 None
             }
         })
@@ -395,11 +396,17 @@ fn probe_simulators(found: Vec<HostId>) -> HashMap<HostId, bool> {
 /// 后台问到的；这次没问端口时 `ports` 和 `remote` 为 `None`，沿用上次的。
 struct Probed {
     procs: Procs,
-    /// 问到的各主机上有没有模拟器开着。
-    simulators: HashMap<HostId, bool>,
+    /// 只有问到了的主机。
+    running: HashMap<HostId, Running>,
     ports: Option<Vec<Port>>,
     host: Option<u32>,
     remote: Option<HashMap<HostId, Vec<Port>>>,
+}
+
+/// 记下各主机上有没有模拟器、容器在跑，标题栏的按钮跟着变。
+pub(crate) fn set_running(running: &HashMap<HostId, Running>, cx: &mut App) {
+    simulators::set_running(running.iter().map(|(host, running)| (host, running.simulators)), cx);
+    containers::set_running(running.iter().map(|(host, running)| (host, running.containers)), cx);
 }
 
 /// 收下问到的进程和端口，从各窗口里数终端、看 agent，再决定挡不挡休眠；状态栏上的东西变了时重画各窗口的
@@ -407,9 +414,9 @@ struct Probed {
 fn tick(mut probed: Option<Probed>, cx: &mut App) {
     if let Some(probed) = &mut probed {
         // 问到以后又断开了的主机不算。
-        let mut running = std::mem::take(&mut probed.simulators);
+        let mut running = std::mem::take(&mut probed.running);
         running.retain(|host, _| host.is_local() || matches!(hosts::status_of(host), hosts::Status::Connected(_)));
-        simulators::set_running(running, cx);
+        set_running(&running, cx);
     }
     let windows = remote::windows(cx);
     let (shells, terminals, working) = terminals(&windows, cx);

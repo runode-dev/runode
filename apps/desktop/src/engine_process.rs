@@ -30,7 +30,7 @@ use serde::{Deserialize, Serialize};
 mod client;
 mod tools;
 
-pub(crate) use client::{answer, command, daemon_file, reach, refresh, stop_soon};
+pub(crate) use client::{answer, command, daemon_file, reach, refresh, runs_container, stop_soon};
 pub(crate) use tools::{bin_dir, with_bin_dir};
 
 /// launchd 替引擎占着的 socket 在 LaunchAgent 里的名字。
@@ -46,7 +46,7 @@ const UNLINKED: &str = "unlinked.json";
 /// k3s 的接口在虚拟机里的端口。
 const KUBERNETES_INSIDE: u16 = 6443;
 
-/// 虚拟机关了、也没人问情况满这么久就退出。
+/// 虚拟机关了、没人用满这么久就退出。
 const LINGER: Duration = Duration::from_secs(20);
 
 /// 等情况有变化，最多等这么久。
@@ -181,7 +181,8 @@ fn serve(dirs: &Dirs, terminated: libc::sigset_t) -> io::Result<()> {
         }
     });
     tracing::info!("engine process {} is up", std::process::id());
-    let process = Arc::new(Process { engine, root, link, glance_port, asking: AtomicUsize::new(0) });
+    let (asking, used) = (AtomicUsize::new(0), Mutex::new(Instant::now()));
+    let process = Arc::new(Process { engine, root, link, glance_port, asking, used });
     process.accept(&doors);
     tracing::info!("engine process {} exits", std::process::id());
     Ok(())
@@ -223,22 +224,37 @@ struct Process {
     glance_port: u16,
     /// 几条 `Door::Control` 的连接开着。
     asking: AtomicUsize,
+    /// 最近一次有人用是什么时候：虚拟机开着，用户的 docker、kubectl 连进来，吩咐了它或者在等变化。只看一眼现状的不算，
+    /// 看得再勤也照样退出。
+    used: Mutex<Instant>,
 }
 
 impl Process {
-    /// 接连接，直到虚拟机关着、没人问情况持续 `LINGER`。只在这一个线程里接：launchd 那边还没接的连接，会等到它
-    /// 下次拉起。
+    fn touch(&self) {
+        *self.used.lock().unwrap_or_else(PoisonError::into_inner) = Instant::now();
+    }
+
+    /// 没人用满 `LINGER`，也没有连接在等回话。
+    fn is_idle(&self) -> bool {
+        // 先看 `asking`：办完一件事先记 `used` 再减它，减过了就看得到新的 `used`。
+        self.asking.load(Ordering::Acquire) == 0
+            && self.used.lock().unwrap_or_else(PoisonError::into_inner).elapsed() >= LINGER
+    }
+
+    /// 接连接，直到 `is_idle`。只在这一个线程里接：launchd 那边还没接的连接，会等到它下次拉起。
     fn accept(self: &Arc<Self>, doors: &[(Door, Listener)]) {
-        let mut idle_since = Instant::now();
         let mut fds: Vec<_> = doors.iter().map(|(_, listener)| listener.poll_fd()).collect();
         loop {
-            if self.engine.status().phase != EnginePhase::Off || self.asking.load(Ordering::Relaxed) > 0 {
-                idle_since = Instant::now();
-            } else if idle_since.elapsed() >= LINGER {
+            let off = self.engine.status().phase == EnginePhase::Off;
+            if !off {
+                self.touch();
+            } else if self.is_idle() {
                 return;
             }
+            // 刚接下一条连接时 `asking` 总不是零。关着时醒得勤一些，连接一条接一条地来也碰得上空档。
+            let wait = if off { 1_000 } else { 5_000 };
             // SAFETY: `fds` 是本地的数组，长度跟着传。
-            let ready = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, 5_000) };
+            let ready = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, wait) };
             if ready <= 0 {
                 continue;
             }
@@ -261,8 +277,10 @@ impl Process {
         let process = Arc::clone(self);
         // 在这个线程里就算上，免得刚接下就被当成没人用。
         let held = matches!(door, Door::Docker | Door::Kubernetes).then(|| self.engine.hold());
-        if door == Door::Control {
-            self.asking.fetch_add(1, Ordering::Relaxed);
+        match door {
+            Door::Control => _ = self.asking.fetch_add(1, Ordering::Relaxed),
+            Door::Docker | Door::Kubernetes => self.touch(),
+            Door::Glance(_) => {}
         }
         let run = move || {
             let result = match door {
@@ -275,7 +293,7 @@ impl Process {
                 tracing::info!("a {door:?} connection ended: {err}");
             }
             if door == Door::Control {
-                process.asking.fetch_sub(1, Ordering::Relaxed);
+                process.asking.fetch_sub(1, Ordering::Release);
             }
             drop(held);
         };
@@ -321,8 +339,10 @@ impl Process {
     fn answer(self: &Arc<Self>, client: &UnixStream) -> io::Result<()> {
         let mut line = String::new();
         BufReader::new(client).read_line(&mut line)?;
+        let ask = serde_json::from_str(&line)?;
+        let glanced = matches!(ask, Ask::Status { seen: None });
         let mut status = None;
-        match serde_json::from_str(&line)? {
+        match ask {
             Ask::Status { seen: None } => {}
             Ask::Status { seen: Some(seen) } => status = Some(self.engine.wait_change(&seen, WATCH_WAIT)),
             Ask::Link if self.engine.status().phase == EnginePhase::On => self.link(),
@@ -332,6 +352,9 @@ impl Process {
             }
             Ask::Stop => self.engine.stop(),
             Ask::Reload => self.engine.set(client::settings(&self.root)?),
+        }
+        if !glanced {
+            self.touch();
         }
         let status = status.unwrap_or_else(|| self.engine.status());
         let mut answer = serde_json::to_vec(&Answer { status, glance: self.glance_port })?;

@@ -25,7 +25,7 @@ pub(crate) use repo::ProjectRepo;
 pub(crate) use scan::{Scan, scan};
 use wire::{Call, Reply};
 
-use crate::host_client::hosts::HostId;
+use crate::{host_client::hosts::HostId, system_probe::Procs};
 
 /// 读一遍远端的项目最多等这么久：大仓库第一次读 git 状态要一阵。
 const SCAN_TIMEOUT: Duration = Duration::from_secs(120);
@@ -48,6 +48,20 @@ pub(crate) struct RepoSummary {
     pub main_worktree: Option<PathBuf>,
     /// 当前分支比上游多的提交数（`runode_git::ahead_of_upstream`）。
     pub ahead: usize,
+}
+
+/// 一台机器上有没有手机模拟器、容器在跑。
+#[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub(crate) struct Running {
+    pub simulators: bool,
+    pub containers: bool,
+}
+
+impl Running {
+    /// 这台电脑上的，`procs` 是现在的进程表。会阻塞。
+    pub(crate) fn here(procs: &Procs) -> Self {
+        Self { simulators: procs.runs_simulator(), containers: crate::container_process::any_running(procs) }
+    }
 }
 
 #[derive(Clone, Default)]
@@ -182,14 +196,14 @@ impl ProjectHost {
         }
     }
 
-    /// 这台机器上有没有手机模拟器开着。会阻塞。
-    pub(crate) fn simulator_running(&self) -> Result<bool, String> {
+    /// 这台机器上有没有手机模拟器、容器在跑。会阻塞。
+    pub(crate) fn running(&self) -> Result<Running, String> {
         let client = match self {
-            Self::Local => return Ok(crate::system_probe::processes(&Default::default()).runs_simulator()),
+            Self::Local => return Ok(Running::here(&crate::system_probe::processes(&Default::default()))),
             Self::Remote(client) => client,
         };
-        match client.call(Call::SimulatorRunning, QUERY_TIMEOUT)? {
-            (Reply::SimulatorRunning(running), _) => Ok(running),
+        match client.call(Call::Running, QUERY_TIMEOUT)? {
+            (Reply::Running(running), _) => Ok(running),
             (other, _) => Err(unexpected(&other)),
         }
     }

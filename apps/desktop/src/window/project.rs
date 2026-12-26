@@ -130,6 +130,11 @@ pub(super) struct PanelWidths {
     pub panel: f32,
 }
 
+/// 标题栏右上角按钮的图标右上角的绿点：有东西在跑。只给眼睛看，按钮的名字里也要说。
+pub(super) fn running_dot(cx: &App) -> Div {
+    div().absolute().top(px(3.)).right(px(5.)).size(px(6.)).rounded_full().bg(cx.theme().success)
+}
+
 impl PanelWidths {
     pub fn total(self) -> f32 {
         self.panel

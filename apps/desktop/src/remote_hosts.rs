@@ -18,6 +18,7 @@ use crate::{
         hosts::{self, HostId, Phase, RemoteEvent, Status},
         paired, ssh,
     },
+    project_host::Running,
     terminal_view, window,
 };
 
@@ -457,7 +458,7 @@ fn handle(event: RemoteEvent, seen: &mut Seen, cx: &mut App) {
         RemoteEvent::Status(host) => {
             // 断开以后问不到了。
             if !matches!(hosts::status_of(&host), Status::Connected(_)) {
-                window::set_simulators_running([(host.clone(), false)], cx);
+                window::status_bar::set_running(&HashMap::from([(host.clone(), Running::default())]), cx);
             }
             for front in window::windows(cx) {
                 front.update(cx, |view, _, cx| view.remote_status_changed(&host, cx)).ok();

@@ -1,9 +1,9 @@
 //! 把铺满窗口的容器页接到窗口上，和标题栏右上角的容器按钮：当前 workspace 所在的主机（本机或 SSH 主机）装了 docker 或
-//! kubectl 时才有按钮，「显示」菜单里一直有。页本身在 `containers_page`：打开时建一个 `ContainersPage`，看的是当前
+//! kubectl 时才有按钮，有容器在跑时带个绿点（`set_running`），「显示」菜单里一直有。页本身在 `containers_page`：打开时建一个 `ContainersPage`，看的是当前
 //! workspace 所在的主机；切到任何一个标签或 workspace、按 Esc 就收起，收起时丢掉。日志和进容器的 shell 开在当前
 //! workspace 的新标签里。
 
-use std::{collections::HashSet, time::Duration};
+use std::{collections::HashMap, time::Duration};
 
 use futures::{FutureExt as _, channel::oneshot, future::BoxFuture};
 use gpui::{
@@ -17,7 +17,7 @@ use runode_types::{
 
 use super::{
     Page, ToggleContainers, WindowView, cached_page,
-    project::{TOGGLE_HEIGHT, TOGGLE_WIDTH},
+    project::{TOGGLE_HEIGHT, TOGGLE_WIDTH, running_dot},
 };
 use crate::{
     containers_page::{Computer, ContainersEvent, ContainersPage},
@@ -32,9 +32,9 @@ const ASK_TIMEOUT: Duration = Duration::from_secs(40);
 /// 启停、删除这些最多等这么久。
 const ACT_TIMEOUT: Duration = Duration::from_secs(150);
 
-/// 装了 docker 或 kubectl 的主机，整个 app 一份。
+/// 装了 docker 或 kubectl 的主机，和上面有没有容器在跑，整个 app 一份。
 #[derive(Default)]
-struct Equipped(HashSet<HostId>);
+struct Equipped(HashMap<HostId, bool>);
 
 impl Global for Equipped {}
 
@@ -67,14 +67,38 @@ pub(crate) fn find_container_tools(host: HostId, cx: &mut App) {
     cx.spawn(async move |cx| match job.await {
         Ok(equipped) => cx.update(|cx| {
             let known = &mut cx.default_global::<Equipped>().0;
-            let changed = if equipped { known.insert(host) } else { known.remove(&host) };
-            if changed {
-                cx.refresh_windows();
+            if known.contains_key(&host) == equipped {
+                return;
             }
+            if equipped {
+                known.insert(host, false);
+            } else {
+                known.remove(&host);
+            }
+            cx.refresh_windows();
         }),
         Err(err) => tracing::info!("cannot tell whether {host:?} has docker or kubectl: {err:#}"),
     })
     .detach();
+}
+
+/// 主机 `host` 上装了 docker 或 kubectl。
+pub(super) fn equipped(host: &HostId, cx: &App) -> bool {
+    cx.try_global::<Equipped>().is_some_and(|known| known.0.contains_key(host))
+}
+
+/// 记下各主机上有没有容器在跑，变了就重画标题栏。
+pub(super) fn set_running<'a>(running: impl IntoIterator<Item = (&'a HostId, bool)>, cx: &mut App) {
+    let known = cx.default_global::<Equipped>();
+    let mut changed = false;
+    for (host, running) in running {
+        if let Some(known) = known.0.get_mut(host) {
+            changed |= std::mem::replace(known, running) != running;
+        }
+    }
+    if changed {
+        cx.refresh_windows();
+    }
 }
 
 /// 请主机 `host` 上管容器的进程办 `request`。等变化的请求一等就是 `WATCH_WAIT_SECS`，所以各开一个线程，不占着后台
@@ -113,7 +137,7 @@ impl WindowView {
 
     /// 标题栏右上角有容器按钮：当前 workspace 所在的主机装了 docker 或 kubectl。
     pub(super) fn containers_button_shown(&self, cx: &App) -> bool {
-        cx.try_global::<Equipped>().is_some_and(|known| known.0.contains(&self.workspace().host))
+        equipped(&self.workspace().host, cx)
     }
 
     /// 打开或收起容器页。
@@ -196,12 +220,15 @@ impl WindowView {
         self.render_page_body(page, true, window, cx)
     }
 
-    /// 标题栏右上角、命令按钮左边的容器按钮。
+    /// 标题栏右上角、命令按钮左边的容器按钮；有容器在跑时图标右上角带个绿点，名字里也说。
     pub(super) fn render_containers_button(&self, cx: &mut Context<Self>) -> Toggle {
-        let label = tr("containers.title");
+        let running = cx.try_global::<Equipped>().and_then(|known| known.0.get(&self.workspace().host));
+        let running = running.copied().unwrap_or_default();
+        let label = tr(if running { "containers.title_running" } else { "containers.title" });
         Toggle::new("containers", CONTAINER_ICON, label.clone())
             .w(px(TOGGLE_WIDTH))
             .h(px(TOGGLE_HEIGHT))
+            .children(running.then(|| running_dot(cx)))
             .tooltip(tooltip(label, Some(&ToggleContainers)))
             .on_press_down(cx, |this, window, cx| this.show_containers(window, cx))
     }

@@ -1940,6 +1940,7 @@ simulators:
     tablet: 平板
 containers:
   title: 容器
+  title_running: 容器（有正在运行的）
   title_on: "%{name} 上的容器"
   engine: 引擎
   search: 筛选

@@ -10,7 +10,7 @@ mod time;
 mod tool;
 mod watch;
 
-use std::{ffi::OsString, io};
+use std::{ffi::OsString, io, path::Path};
 
 use runode_types::container::{
     ContainerAction, ContainerDetails, ContainerStats, EngineId, EngineKind, Engines, ResourceKind, Resources,
@@ -48,6 +48,21 @@ pub fn engines() -> Engines {
         add("kubectl", kube::engines());
     }
     Engines { docker, kubectl: kubectl.map(|tool| tool.program), engines }
+}
+
+/// 本机的 docker 引擎里有没有容器在跑。`skip` 认出的 socket（解开了符号链接的路径）不连，别的机器上的引擎不问。没装
+/// docker、问不到时当没有。
+pub fn any_running(skip: impl Fn(&Path) -> bool) -> bool {
+    tool::find("docker").is_some()
+        && docker::any_running(skip)
+            .inspect_err(|err| tracing::debug!("cannot list the docker contexts: {err}"))
+            .unwrap_or_default()
+}
+
+/// 命令行是 `args` 的进程看着在跑的容器。直接装在 Linux 上的 Docker、k3s 和 Podman 给每个容器或 Pod 起一个。
+pub fn is_container_process(args: &[&str]) -> bool {
+    let program = args.first().and_then(|program| program.rsplit('/').next());
+    program.is_some_and(|name| name.starts_with("containerd-shim") || name == "conmon")
 }
 
 /// 列出 `engine` 里的一类东西。

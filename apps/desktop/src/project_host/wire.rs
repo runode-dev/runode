@@ -55,8 +55,8 @@ pub(super) enum Call {
     Kinds { paths: Vec<PathBuf> },
     /// 这台机器上在监听的 TCP 端口（`status_bar::listening_ports`），回 `Reply::Ports`。
     Ports,
-    /// 这台机器上有没有手机模拟器开着，回 `Reply::SimulatorRunning`。
-    SimulatorRunning,
+    /// 这台机器上有没有手机模拟器、容器在跑，回 `Reply::Running`。
+    Running,
     /// `dir` 所在仓库的 `RepoSummary`，回 `Reply::RepoBadge`。
     RepoBadge { dir: PathBuf },
     /// 把请求后面跟着的字节写成 `path`（`runode_paths::replace_file`），交回写完后的版本戳。
@@ -89,7 +89,7 @@ pub(super) enum Reply {
     /// 按请求的顺序，不在时为空，在时是不是目录。
     Kinds(Vec<Option<bool>>),
     Ports(Vec<crate::system_probe::Port>),
-    SimulatorRunning(bool),
+    Running(super::Running),
     RepoBadge(super::RepoSummary),
     /// 监听到的改动；`started` 时是刚开始听，之前的改动听不到。
     Changed {
@@ -125,7 +125,7 @@ impl Call {
                 f(path)
             }
             Self::ListFiles { root } | Self::Grep { root, .. } => f(root),
-            Self::Ports | Self::SimulatorRunning | Self::Cancel { .. } => {}
+            Self::Ports | Self::Running | Self::Cancel { .. } => {}
         }
     }
 }

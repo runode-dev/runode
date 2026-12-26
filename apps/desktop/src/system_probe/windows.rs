@@ -56,7 +56,7 @@ pub(crate) fn processes(roots: &HashSet<u32>) -> Procs {
             .map(|(&pid, (ppid, name))| {
                 // Android 和鸿蒙的模拟器都由叫这个名字的程序看着，它和模拟器一起退出。
                 let simulator = name.eq_ignore_ascii_case("emulator.exe");
-                (pid, Proc { ppid: *ppid, memory: 0, cpu: 0., helper: None, simulator })
+                (pid, Proc { ppid: *ppid, memory: 0, cpu: 0., helper: None, simulator, container: false })
             })
             .collect(),
     );

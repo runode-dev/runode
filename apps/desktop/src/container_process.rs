@@ -2,7 +2,15 @@
 //! 自己退出。在
 //! `containers_socket_file` 上等连接，一条连接问一件事：收一条 `ClientMsg::Containers`，办完回一条 `HostMsg`。
 
-use std::io::{self, BufReader};
+use std::{
+    io::{self, BufReader},
+    sync::{
+        Mutex, PoisonError,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread,
+    time::{Duration, Instant},
+};
 
 use runode_protocol::{ClientMsg, Frame, HostMsg, read_frame_limited, write_frame};
 use runode_types::container::{ContainerReply, ContainerRequest};
@@ -10,7 +18,11 @@ use runode_types::container::{ContainerReply, ContainerRequest};
 use crate::{
     host_client::UnixStream,
     screen_process::{CONTROL_LIMIT, listen, serve},
+    system_probe::Procs,
 };
+
+/// 隔多久才再用 docker 命令问一次有没有容器在跑。
+const DOCKER_INTERVAL: Duration = Duration::from_secs(10);
 
 /// 跑管容器的进程，返回进程的退出码。
 pub fn run() -> i32 {
@@ -36,6 +48,43 @@ pub fn run() -> i32 {
     let _ = std::fs::remove_file(&socket);
     tracing::info!("container process {} exits", std::process::id());
     0
+}
+
+/// 这台电脑上有没有容器在跑，不为它拉起哪个引擎；`procs` 是现在的进程表。会阻塞一小会儿。
+pub(crate) fn any_running(procs: &Procs) -> bool {
+    #[cfg(target_os = "macos")]
+    if crate::engine_process::runs_container() {
+        return true;
+    }
+    procs.runs_container() || docker_runs_container()
+}
+
+/// 上回用 docker 命令问到的，还没问到过时当没有。隔 `DOCKER_INTERVAL` 在后台再问一次：引擎正在启动时要等很久。
+fn docker_runs_container() -> bool {
+    static ANSWERED: Mutex<Option<(Instant, bool)>> = Mutex::new(None);
+    static ASKING: AtomicBool = AtomicBool::new(false);
+    let answered = *ANSWERED.lock().unwrap_or_else(PoisonError::into_inner);
+    let due = answered.is_none_or(|(at, _)| at.elapsed() >= DOCKER_INTERVAL);
+    if due && !ASKING.swap(true, Ordering::Relaxed) {
+        thread::spawn(|| {
+            let running = ask_docker();
+            *ANSWERED.lock().unwrap_or_else(PoisonError::into_inner) = Some((Instant::now(), running));
+            ASKING.store(false, Ordering::Relaxed);
+        });
+    }
+    answered.is_some_and(|(_, running)| running)
+}
+
+fn ask_docker() -> bool {
+    let dirs = runode_paths::Dirs::from_env();
+    if let Some(path) = tool_path(&dirs) {
+        runode_containers::set_path(path);
+    }
+    let own = dirs.runtime_dir().and_then(|dir| std::fs::canonicalize(dir).ok());
+    runode_containers::any_running(|socket| {
+        // 这两处的 socket 有人连就会拉起停着的引擎：自带的，和 systemd 替 dockerd、podman 占着的。后者的容器都在进程表里。
+        socket.parent() == own.as_deref() || cfg!(target_os = "linux") && socket.starts_with("/run")
+    })
 }
 
 /// 找 docker 和 kubectl 用的 PATH，自带的引擎下载的那份排在最后。

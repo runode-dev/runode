@@ -1863,6 +1863,7 @@ simulators:
     tablet: Tablet
 containers:
   title: Containers
+  title_running: Containers (some are running)
   title_on: "Containers on %{name}"
   engine: Engine
   search: Filter

@@ -38,6 +38,8 @@ pub(crate) struct Proc {
     pub helper: Option<Helper>,
     /// 是一台开着的手机模拟器。
     pub simulator: bool,
+    /// 看着一个在跑的容器（`runode_containers::is_container_process`）。
+    pub container: bool,
 }
 
 /// runode 按需拉起的子进程，按命令行认：这个 app 的可执行文件加一个参数。采集进程和拉起它的进程脱开，
@@ -116,6 +118,11 @@ impl Procs {
     /// 有手机模拟器开着，正在开机、关机的也算。
     pub(crate) fn runs_simulator(&self) -> bool {
         self.procs.values().any(|proc| proc.simulator)
+    }
+
+    /// 有容器直接跑在这个系统上；跑在虚拟机里的看不到。
+    pub(crate) fn runs_container(&self) -> bool {
+        self.procs.values().any(|proc| proc.container)
     }
 
     /// 只算 `pid` 这一个进程。
@@ -331,7 +338,8 @@ fn parse_ps(text: &str, exe: &str) -> HashMap<u32, Proc> {
                 _ => None,
             };
             let simulator = runode_simulator::is_simulator_process(&args);
-            Some((pid, Proc { ppid, memory: rss, cpu, helper, simulator }))
+            let container = runode_containers::is_container_process(&args);
+            Some((pid, Proc { ppid, memory: rss, cpu, helper, simulator, container }))
         })
         .collect()
 }
@@ -491,11 +499,14 @@ mod tests {
                 "  300   200   1024   1.5 /Applications/My Apps/Runode.app/Contents/MacOS/runode --speech\n",
                 "  400     1   1024   0.0 /Applications/My Apps/Runode.app/Contents/MacOS/runode --screen\n",
                 "  500   200   1024   0.0 /usr/local/bin/other --screen\n",
+                "  600     1   1024   0.0 /usr/bin/containerd-shim-runc-v2 -namespace moby -id 3f1c\n",
             ),
             exe,
         );
-        assert_eq!(procs.len(), 5);
-        assert_eq!(procs[&200], Proc { ppid: 1, memory: 2048 * 1024, cpu: 12.5, helper: None, simulator: false });
+        assert_eq!(procs.len(), 6);
+        let (helper, simulator, container) = (None, false, false);
+        assert_eq!(procs[&200], Proc { ppid: 1, memory: 2048 * 1024, cpu: 12.5, helper, simulator, container });
+        assert!(procs[&600].container);
         assert_eq!(procs[&500].helper, None);
         assert_eq!(Procs::new(procs).helpers(), [(Helper::Speech, 300), (Helper::Screen, 400)]);
     }

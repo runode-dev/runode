@@ -29,6 +29,9 @@ const POLL: Duration = Duration::from_millis(300);
 /// 没启用时隔这么久看一次。
 const DISABLED_POLL: Duration = Duration::from_secs(1);
 
+/// 看一眼有没有容器在跑最多等这么久。
+const GLANCE_WAIT: Duration = Duration::from_secs(1);
+
 const SETTINGS: &str = "settings.json";
 
 /// 存着的设置，没存过时是给这台电脑的默认值。
@@ -53,10 +56,16 @@ fn save(root: &Path, settings: EngineSettings) -> io::Result<()> {
     runode_paths::replace_file(&root.join(SETTINGS), &serde_json::to_vec_pretty(&settings)?)
 }
 
-/// 问引擎的进程一件事；它没在跑时报 `NotFound` 或 `ConnectionRefused`，不拉起它。
+/// 问引擎的进程一件事，一直等到它回话；它没在跑时报 `NotFound` 或 `ConnectionRefused`，不拉起它。
 fn ask(dirs: &Dirs, ask: &Ask) -> io::Result<Answer> {
+    ask_within(dirs, ask, None)
+}
+
+/// 有 `limit` 时最多等这么久。
+fn ask_within(dirs: &Dirs, ask: &Ask, limit: Option<Duration>) -> io::Result<Answer> {
     let socket = dirs.engine_socket_file("").ok_or(io::ErrorKind::NotFound)?;
     let stream = UnixStream::connect(socket)?;
+    stream.set_read_timeout(limit)?;
     let mut line = serde_json::to_vec(ask)?;
     line.push(b'\n');
     (&stream).write_all(&line)?;
@@ -81,6 +90,12 @@ fn status(dirs: &Dirs, seen: Option<EngineStatus>) -> EngineStatus {
         }
         thread::sleep(if agent::is_installed(dirs) { POLL } else { DISABLED_POLL });
     }
+}
+
+/// 自带的引擎里有没有用户的容器在跑。它的进程没在跑、刚起来还不答话时当没有，不拉起它。
+pub(crate) fn runs_container() -> bool {
+    let answer = ask_within(&Dirs::from_env(), &Ask::Status { seen: None }, Some(GLANCE_WAIT));
+    answer.is_ok_and(|answer| answer.status.containers > 0)
 }
 
 /// 自带的引擎怎么样了；有 `seen` 时等到和它不一样，或者等满 `WATCH_WAIT`。这台电脑上不能用时为空。

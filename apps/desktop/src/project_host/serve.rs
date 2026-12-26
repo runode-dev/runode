@@ -234,9 +234,9 @@ fn handle(call: Call, content: Vec<u8>, caches: &Shared, stop: &AtomicBool) -> (
         }
         Call::Stamp { path } => (Reply::Stamp(runode_files::stamp(&path)), Vec::new()),
         Call::Ports => (Reply::Ports(crate::system_probe::listening_ports()), Vec::new()),
-        Call::SimulatorRunning => {
+        Call::Running => {
             let procs = crate::system_probe::processes(&Default::default());
-            (Reply::SimulatorRunning(procs.runs_simulator()), Vec::new())
+            (Reply::Running(super::Running::here(&procs)), Vec::new())
         }
         Call::RepoBadge { dir } => (Reply::RepoBadge(repo_badge(&dir, true)), Vec::new()),
         Call::Kinds { paths } => (Reply::Kinds(paths.iter().map(|path| kind(path)).collect()), Vec::new()),

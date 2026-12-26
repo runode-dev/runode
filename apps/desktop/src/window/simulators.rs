@@ -9,15 +9,15 @@ use std::{collections::HashMap, time::Duration};
 
 use create::{CreateEvent, CreateSimulator};
 use gpui::{
-    Action, App, Context, Entity, Focusable as _, Global, PromptButton, PromptLevel, Subscription, Window, div,
-    prelude::*, px,
+    Action, App, Context, Entity, Focusable as _, Global, PromptButton, PromptLevel, Subscription, Window, prelude::*,
+    px,
 };
 use runode_protocol::{ClientMsg, HostMsg};
 use runode_types::simulator::{Simulator, SimulatorAction, SimulatorId, SimulatorPlatform, SimulatorState};
 
 use super::{
     Dropdown, TITLEBAR_HEIGHT, ToggleSimulators, WindowView,
-    project::{TOGGLE_HEIGHT, TOGGLE_WIDTH},
+    project::{TOGGLE_HEIGHT, TOGGLE_WIDTH, running_dot},
 };
 use crate::{
     host_client::{
@@ -30,7 +30,6 @@ use crate::{
         button::Toggle,
         icons::{PHONE_ICON, PLUS_ICON, POWER_ICON, TRASH_ICON},
         menu::{MenuButton, MenuHost as _, MenuItem, MenuTrigger as _},
-        theme::ActiveTheme as _,
         tooltip::tooltip,
     },
 };
@@ -140,11 +139,11 @@ pub(super) fn equipped(host: &HostId, cx: &App) -> bool {
 }
 
 /// 记下各主机上有没有模拟器开着，变了就重画标题栏。
-pub(crate) fn set_running(running: impl IntoIterator<Item = (HostId, bool)>, cx: &mut App) {
+pub(super) fn set_running<'a>(running: impl IntoIterator<Item = (&'a HostId, bool)>, cx: &mut App) {
     let simulators = cx.default_global::<Simulators>();
     let mut changed = false;
     for (host, running) in running {
-        if let Some(known) = simulators.0.get_mut(&host) {
+        if let Some(known) = simulators.0.get_mut(host) {
             changed |= std::mem::replace(&mut known.running, running) != running;
         }
     }
@@ -454,14 +453,12 @@ impl WindowView {
         let open = self.simulators_menu_open();
         let running = self.known_simulators(cx).is_some_and(|known| known.running);
         let label = tr(if running { "simulators.title_running" } else { "simulators.title" });
-        let dot = running
-            .then(|| div().absolute().top(px(3.)).right(px(5.)).size(px(6.)).rounded_full().bg(cx.theme().success));
         Toggle::new("simulators", PHONE_ICON, label.clone())
             .pressed(open)
             .aria_expanded(open)
             .w(px(TOGGLE_WIDTH))
             .h(px(TOGGLE_HEIGHT))
-            .children(dot)
+            .children(running.then(|| running_dot(cx)))
             // 菜单开着时不挂提示：按下就开，鼠标停在按钮上，提示到点会盖在菜单上面。
             .when(!open, |button| button.tooltip(tooltip(label, Some(&ToggleSimulators))))
             .opens_menu(cx, Self::simulators_menu_open, |this, a11y, _, cx| this.open_simulators_menu(a11y, cx))
