@@ -1,0 +1,28 @@
+[package]
+name = "runode-linux-vm"
+description = "The small Linux that runode's own Docker engine and k3s run in, outside the UI: boots it when something connects, shuts it down when nothing uses it, and opens its ports on this computer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+runode-paths.workspace = true
+runode-subprocess.workspace = true
+runode-types.workspace = true
+tracing.workspace = true
+libc.workspace = true
+sha2.workspace = true
+socket2.workspace = true
+objc2.workspace = true
+objc2-foundation = { workspace = true, features = ["std", "NSArray", "NSError", "NSFileHandle", "NSProcessInfo", "NSString", "NSURL", "NSValue"] }
+objc2-virtualization.workspace = true
+block2.workspace = true
+dispatch2 = { workspace = true, features = ["std", "alloc", "objc2"] }
+
+[lints]
+workspace = true

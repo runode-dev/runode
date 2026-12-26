@@ -1,8 +1,9 @@
 [workspace]
 resolver = "3"
 # apps/ 下不全是 Rust 项目（手机端是各平台自己的工程），Rust 的 app 单独列出。
-members = ["crates/*", "apps/desktop", "apps/android/tunnel"]
-# 不带 -p 的 cargo 命令覆盖全部 crate，Android 的 iroh 拨号除外：它只给手机编。要编它用 `-p` 或 `--workspace`。
+members = ["crates/*", "apps/desktop", "apps/android/tunnel", "apps/vm-guest"]
+# 不带 -p 的 cargo 命令覆盖全部 crate，Android 的 iroh 拨号和引擎的虚拟机里的程序除外：它们只给手机和 Linux 编。
+# 要编它们用 `-p` 或 `--workspace`。
 default-members = ["crates/*", "apps/desktop"]
 # vendor 下的依赖不是本 workspace 的成员；不排除的话，根目录下的 path 依赖
 # 会被自动收编为本 workspace 的成员。
@@ -39,6 +40,7 @@ runode-ui = { path = "crates/ui" }
 runode-screen = { path = "crates/screen" }
 runode-simulator = { path = "crates/simulator" }
 runode-containers = { path = "crates/containers" }
+runode-linux-vm = { path = "crates/linux-vm" }
 runode-speech = { path = "crates/speech", default-features = false }
 # libghostty-vt 的 Rust 绑定（MIT 或 Apache-2.0），取自子模块 vendor/libghostty-rs，即 runode-dev 对
 # libghostty-rs 的 fork 的 main 分支。它自成一个 workspace，不是本 workspace 的成员。
@@ -119,6 +121,8 @@ objc2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false }
 objc2-app-kit = { version = "0.3", default-features = false }
 objc2-user-notifications = { version = "0.3", default-features = false }
+# 自带的 Docker 引擎跑在里面的虚拟机，只许 runode-linux-vm 直接依赖。
+objc2-virtualization = "0.3"
 # app 的登录项（SMAppService，macOS 13 起有）。
 objc2-service-management = { version = "0.3", default-features = false }
 # 给 Objective-C 的方法传回调（NSURLSession 的完成回调、问通知授权的回调）。

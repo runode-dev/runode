@@ -15,7 +15,7 @@ endif
 
 .DEFAULT_GOAL := help
 
-.PHONY: help submodules build release run run-release windows-zip run-ios run-ios-device android-vt android-tunnel android-speech android-test run-android app install restart dmg check test test-ssh clippy layers audit fmt fmt-check clean
+.PHONY: help submodules build release run run-release windows-zip vm-image run-ios run-ios-device android-vt android-tunnel android-speech android-test run-android app install restart dmg check test test-ssh clippy layers audit fmt fmt-check clean
 
 help: ## 列出所有目标
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  %-16s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -45,6 +45,12 @@ WINDOWS_PROFILE ?= debug
 
 windows-zip: ## 经 ssh 在 Windows 机器上编出装到 SSH 远端用的 zip，取回到 target/windows
 	WINDOWS_HOST=$(WINDOWS_HOST) WINDOWS_PROFILE=$(WINDOWS_PROFILE) scripts/windows-zip.sh
+
+# 做哪几种架构的，例如 make vm-image VM_ARCH="aarch64 x86_64"；不给时做这台电脑的。
+VM_ARCH ?=
+
+vm-image: ## 做自带的 Docker 引擎用的虚拟机镜像，要能用的 docker，产物在 target/vm-image
+	crates/linux-vm/image/build.sh $(VM_ARCH)
 
 # 模拟器用哪台，例如 make run-ios IOS_SIM="iPhone 18 Pro"；不给时用开着的那台。
 run-ios: ## 调试构建 iOS app，装到模拟器上启动

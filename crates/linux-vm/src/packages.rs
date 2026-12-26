@@ -1,0 +1,309 @@
+//! 引擎要下载的文件。每样按大小和 SHA-256 核对，核对过、解开了才放到正式的位置。
+
+use std::{
+    fs,
+    io::{self, Read},
+    os::unix::fs::PermissionsExt,
+    path::{Path, PathBuf},
+    process::Command,
+    sync::atomic::{AtomicBool, Ordering},
+    time::Duration,
+};
+
+use runode_subprocess::{RunError, download, output_within};
+use runode_types::engine::Download;
+use sha2::{Digest, Sha256};
+
+/// 国内连得上的镜像，每个文件放在以它的 SHA-256 开头几位为名的目录里。
+const MODELSCOPE: &str = "https://modelscope.cn/models/runode/engine/resolve/master";
+
+const UNPACK_LIMIT: Duration = Duration::from_secs(120);
+
+/// 虚拟机的镜像、k3s，以及用户没装时给用户用的命令行工具。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Package {
+    /// 内核、initramfs 和根文件系统。
+    Image,
+    K3s,
+    Docker,
+    Compose,
+    Buildx,
+    Kubectl,
+}
+
+struct Source {
+    url: &'static str,
+    size: u64,
+    sha256: &'static str,
+}
+
+impl Source {
+    fn file_name(&self) -> &'static str {
+        self.url.rsplit('/').next().unwrap_or(self.url)
+    }
+
+    fn urls(&self, china_first: bool) -> [String; 2] {
+        let mirror = format!("{MODELSCOPE}/{}/{}", &self.sha256[..12], self.file_name());
+        if china_first { [mirror, self.url.into()] } else { [self.url.into(), mirror] }
+    }
+}
+
+impl Package {
+    /// 装好以后在 `root` 下的哪里：镜像是一个目录，别的是一个可执行文件。
+    pub fn path(self, root: &Path) -> PathBuf {
+        root.join(match self {
+            Self::Image => "image",
+            Self::K3s => "tools/k3s",
+            Self::Docker => "bin/docker",
+            Self::Compose => "cli-plugins/docker-compose",
+            Self::Buildx => "cli-plugins/docker-buildx",
+            Self::Kubectl => "bin/kubectl",
+        })
+    }
+
+    /// 记着装的是哪一份：内容是它的 SHA-256。
+    fn receipt(self, root: &Path) -> PathBuf {
+        self.path(root).with_extension("sha256")
+    }
+
+    /// 这一版 runode 要的那份装好了。
+    pub fn is_installed(self, root: &Path) -> bool {
+        fs::read_to_string(self.receipt(root)).is_ok_and(|sha256| sha256 == self.source().sha256)
+            && self.path(root).exists()
+    }
+
+    pub fn download_size(self) -> u64 {
+        self.source().size
+    }
+
+    /// 给这台电脑的架构的那份。
+    fn source(self) -> Source {
+        match (self, cfg!(target_arch = "aarch64")) {
+            (Self::Image, true) => Source {
+                url: "https://github.com/runode-dev/runode/releases/download/vm-1/runode-vm-1-aarch64.tar.xz",
+                size: 67_267_980,
+                sha256: "47c3c30bc8754ae4560efe7155f6be06f379907f3797b40f8563eb11bb16061a",
+            },
+            (Self::Image, false) => Source {
+                url: "https://github.com/runode-dev/runode/releases/download/vm-1/runode-vm-1-x86_64.tar.xz",
+                size: 83_603_252,
+                sha256: "e3aa50b80484ff5cf88d9f0fb213bf6680841c18b30ec52ea2e29a25b85fa3aa",
+            },
+            (Self::K3s, true) => Source {
+                url: "https://github.com/k3s-io/k3s/releases/download/v1.37.4%2Bk3s1/k3s-arm64",
+                size: 73_728_162,
+                sha256: "01b36617b995c4f796072a711c52eb82631cb7340e0de07884b80ff6125118f0",
+            },
+            (Self::K3s, false) => Source {
+                url: "https://github.com/k3s-io/k3s/releases/download/v1.37.4%2Bk3s1/k3s",
+                size: 81_477_794,
+                sha256: "ad6b0a993104a25431e33689048daa021c446e0dbe084da22ab3efe4cea65107",
+            },
+            (Self::Docker, true) => Source {
+                url: "https://download.docker.com/mac/static/stable/aarch64/docker-29.10.2.tgz",
+                size: 10_342_428,
+                sha256: "d014808f55a299eb8f61c8c13c47fc673bf8092a92ff87c48b33dc975fe895f6",
+            },
+            (Self::Docker, false) => Source {
+                url: "https://download.docker.com/mac/static/stable/x86_64/docker-29.10.2.tgz",
+                size: 11_242_426,
+                sha256: "9c6e016313cca6e838e902a8506e3da2aed0ebcbe0f1d40ca483e65e5523a14d",
+            },
+            (Self::Compose, true) => Source {
+                url: "https://github.com/docker/compose/releases/download/v5.8.1/docker-compose-darwin-aarch64",
+                size: 31_680_242,
+                sha256: "775ddf9cfad37b21a29dd83707481d3806c2a83ed2139bc5f19543857d341d81",
+            },
+            (Self::Compose, false) => Source {
+                url: "https://github.com/docker/compose/releases/download/v5.8.1/docker-compose-darwin-x86_64",
+                size: 34_056_496,
+                sha256: "59ddcb7f6a077b2b11b361fca4c62a1de20fd44054ec6c98188c9bb993db4fbb",
+            },
+            (Self::Buildx, true) => Source {
+                url: "https://github.com/docker/buildx/releases/download/v0.39.1/buildx-v0.39.1.darwin-arm64",
+                size: 65_238_528,
+                sha256: "7a7f10602f0826d36b046e8db012b4cbfaa4ba56f9d2a5d374fe5bb7ae864fc4",
+            },
+            (Self::Buildx, false) => Source {
+                url: "https://github.com/docker/buildx/releases/download/v0.39.1/buildx-v0.39.1.darwin-amd64",
+                size: 70_487_664,
+                sha256: "52f6c18ba57d1d103aaaecd9c38087af124909c83aa8aa66fd6f130fc6c0619d",
+            },
+            (Self::Kubectl, true) => Source {
+                url: "https://dl.k8s.io/release/v1.37.4/bin/darwin/arm64/kubectl",
+                size: 59_660_194,
+                sha256: "8d1fa50cc2f7d4bce004a0fd91c3e4d25cb4f8af4ba72c0ca2f6087c594b4e70",
+            },
+            (Self::Kubectl, false) => Source {
+                url: "https://dl.k8s.io/release/v1.37.4/bin/darwin/amd64/kubectl",
+                size: 63_273_712,
+                sha256: "c05ca5243893c412800aae8f5fbec76408775bc4df5bff20c0d174cc8a51f410",
+            },
+        }
+    }
+}
+
+/// 装好 `packages` 里还缺的，阻塞到装完、出错或 `cancel` 置位（报 `Interrupted`）。`china_first` 时先试国内的镜像，
+/// 一个下载源失败就换另一个。不时调 `progress`。
+pub fn install(
+    packages: &[Package],
+    root: &Path,
+    china_first: bool,
+    cancel: &AtomicBool,
+    progress: &dyn Fn(Download),
+) -> io::Result<()> {
+    let missing: Vec<_> = packages.iter().filter(|package| !package.is_installed(root)).collect();
+    let total = missing.iter().map(|package| package.download_size()).sum();
+    let mut done = 0;
+    for package in missing {
+        let source = package.source();
+        let part = root.join(format!("{}.part", &source.sha256[..12]));
+        fs::create_dir_all(root)?;
+        fetch(&source, &part, china_first, cancel, &|got| progress(Download { got: done + got, total }))?;
+        put(*package, root, &part)?;
+        done += source.size;
+    }
+    Ok(())
+}
+
+/// 把 `source` 下到 `part` 并核对。
+fn fetch(
+    source: &Source,
+    part: &Path,
+    china_first: bool,
+    cancel: &AtomicBool,
+    progress: &dyn Fn(u64),
+) -> io::Result<()> {
+    let mut errors = Vec::new();
+    for url in source.urls(china_first) {
+        // 上次已经下全、只差核对的不再请求：续传位置在文件末尾时服务器回 416。
+        let complete = fs::metadata(part).is_ok_and(|part| part.len() >= source.size);
+        let fetched = if complete { Ok(()) } else { download(&url, part, cancel, progress) };
+        match fetched.and_then(|()| verify(source, part)) {
+            Ok(()) => return Ok(()),
+            Err(err) if cancel.load(Ordering::Relaxed) => return Err(err),
+            Err(err) => {
+                tracing::warn!("cannot download {url}: {err}");
+                let host = url.split('/').nth(2).unwrap_or(&url);
+                errors.push(format!("{host}: {err}"));
+            }
+        }
+    }
+    Err(io::Error::other(errors.join("\n")))
+}
+
+/// 核对下完的文件，不对就删掉。
+fn verify(source: &Source, part: &Path) -> io::Result<()> {
+    let mut file = fs::File::open(part)?;
+    let mut hasher = Sha256::new();
+    let mut buffer = vec![0; 1 << 20];
+    loop {
+        match file.read(&mut buffer)? {
+            0 => break,
+            len => hasher.update(&buffer[..len]),
+        }
+    }
+    let sha256: String = hasher.finalize().iter().map(|byte| format!("{byte:02x}")).collect();
+    if sha256 == source.sha256 {
+        return Ok(());
+    }
+    fs::remove_file(part)?;
+    Err(io::Error::other(format!("{} is damaged", source.file_name())))
+}
+
+/// 解开下好的 `part`，换掉原来装着的。
+fn put(package: Package, root: &Path, part: &Path) -> io::Result<()> {
+    let path = package.path(root);
+    fs::create_dir_all(path.parent().unwrap_or(root))?;
+    let fresh = path.with_extension("new");
+    remove(&fresh)?;
+    match package {
+        Package::Image => {
+            fs::create_dir(&fresh)?;
+            unpack(part, &fresh, &["kernel", "initrd", "root.erofs", "packages.txt"])?;
+        }
+        Package::Docker => {
+            let unpacked = path.with_extension("unpacked");
+            remove(&unpacked)?;
+            fs::create_dir(&unpacked)?;
+            unpack(part, &unpacked, &["docker/docker"])?;
+            fs::rename(unpacked.join("docker/docker"), &fresh)?;
+            remove(&unpacked)?;
+        }
+        _ => {
+            fs::copy(part, &fresh)?;
+            fs::set_permissions(&fresh, fs::Permissions::from_mode(0o755))?;
+        }
+    }
+    // 换到一半停了的，收据对不上，下次重装。
+    remove(&package.receipt(root))?;
+    remove(&path)?;
+    fs::rename(&fresh, &path)?;
+    fs::write(package.receipt(root), package.source().sha256)?;
+    fs::remove_file(part)
+}
+
+/// 只解出 `files`。macOS 自带的 tar 认得出是用什么压的。
+fn unpack(archive: &Path, to: &Path, files: &[&str]) -> io::Result<()> {
+    let mut command = Command::new("/usr/bin/tar");
+    command.arg("-xf").arg(archive).arg("-C").arg(to).args(files);
+    match output_within(&mut command, UNPACK_LIMIT) {
+        Ok(output) if output.status.success() => Ok(()),
+        Ok(output) => Err(io::Error::other(String::from_utf8_lossy(&output.stderr).trim().to_owned())),
+        Err(RunError::Spawn(err) | RunError::Wait(err)) => Err(err),
+        Err(RunError::Timeout) => Err(io::ErrorKind::TimedOut.into()),
+    }
+}
+
+/// 删掉 `path`，是目录时连里面的一起；本来就没有不算错。
+fn remove(path: &Path) -> io::Result<()> {
+    let removed = if path.is_dir() { fs::remove_dir_all(path) } else { fs::remove_file(path) };
+    removed.or_else(|err| if err.kind() == io::ErrorKind::NotFound { Ok(()) } else { Err(err) })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_image_is_the_one_this_version_talks_to() {
+        let version = include_str!("../image/VERSION").trim();
+        let source = Package::Image.source();
+        assert!(source.url.contains(&format!("/vm-{version}/runode-vm-{version}-")), "{}", source.url);
+        assert_eq!(source.sha256.len(), 64);
+    }
+
+    #[test]
+    fn a_damaged_download_is_thrown_away() {
+        let dir = std::env::temp_dir().join(format!("runode-packages-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let part = dir.join("part");
+        // 只有头几个字节是对的。
+        fs::write(&part, b"hell").unwrap();
+        let sha256 = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
+        let source = Source { url: "https://example.com/hello", size: 5, sha256 };
+        assert!(verify(&source, &part).is_err());
+        assert!(!part.exists());
+        fs::write(&part, b"hello").unwrap();
+        verify(&source, &part).unwrap();
+        // 已经下全的不再请求，这个地址连不上也行。
+        fetch(&source, &part, false, &AtomicBool::new(false), &|_| {}).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn an_older_copy_is_replaced() {
+        let root = std::env::temp_dir().join(format!("runode-package-swap-{}", std::process::id()));
+        fs::create_dir_all(root.join("bin")).unwrap();
+        fs::write(root.join("bin/kubectl"), "old").unwrap();
+        fs::write(root.join("bin/kubectl.sha256"), "old").unwrap();
+        assert!(!Package::Kubectl.is_installed(&root));
+        let part = root.join("part");
+        fs::write(&part, "new").unwrap();
+        put(Package::Kubectl, &root, &part).unwrap();
+        assert!(Package::Kubectl.is_installed(&root));
+        assert_eq!(fs::read_to_string(root.join("bin/kubectl")).unwrap(), "new");
+        assert!(!part.exists());
+        fs::remove_dir_all(&root).unwrap();
+    }
+}

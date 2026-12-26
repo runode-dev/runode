@@ -20,6 +20,8 @@ const SCREEN_NAME: &str = if cfg!(debug_assertions) { "screen-dev" } else { "scr
 /// 管手机模拟器的进程的 socket、锁和日志的名字，开发版和装好的版本分开。
 const SIMULATOR_NAME: &str = if cfg!(debug_assertions) { "simulator-dev" } else { "simulator" };
 const CONTAINERS_NAME: &str = if cfg!(debug_assertions) { "containers-dev" } else { "containers" };
+/// 自带的 Docker 引擎的目录、socket、锁和日志的名字，开发版和装好的版本分开。
+const ENGINE_NAME: &str = if cfg!(debug_assertions) { "engine-dev" } else { "engine" };
 
 /// runode 的数据目录在家目录下的名字。
 const DATA_DIR: &str = ".runode";
@@ -225,6 +227,29 @@ impl Dirs {
     /// 管容器的进程的日志。
     pub fn containers_log_file(&self) -> Option<PathBuf> {
         self.cache_file(&format!("{CONTAINERS_NAME}.log"))
+    }
+
+    /// 自带的 Docker 引擎的东西：下载的虚拟机镜像和工具、放着镜像容器和卷的数据盘、设置。
+    pub fn engine_dir(&self) -> Option<PathBuf> {
+        self.data_file(ENGINE_NAME)
+    }
+
+    /// 引擎的进程（`runode --engine`）在 `runtime_dir` 里的 socket：`what` 为空时用来吩咐引擎，别的各是一种转进引擎的连接。
+    /// 路径太长、放不进 `sun_path` 时为 `None`。
+    pub fn engine_socket_file(&self, what: &str) -> Option<PathBuf> {
+        let dash = if what.is_empty() { "" } else { "-" };
+        let path = self.runtime_dir()?.join(format!("{ENGINE_NAME}{dash}{what}.sock"));
+        fits_sun_path(&path).then_some(path)
+    }
+
+    /// 保证只有一个引擎的进程的锁文件，和 socket 放在一起。
+    pub fn engine_lock_file(&self) -> Option<PathBuf> {
+        Some(self.runtime_dir()?.join(format!("{ENGINE_NAME}.lock")))
+    }
+
+    /// 引擎的进程的日志；`console` 时是虚拟机控制台的。
+    pub fn engine_log_file(&self, console: bool) -> Option<PathBuf> {
+        self.cache_file(&format!("{ENGINE_NAME}{}.log", if console { "-console" } else { "" }))
     }
 
     /// 放宿主进程的 socket 和锁的目录，即 `data` 下的 `run`；有 `machine` 时是 `run` 下以它为名的子目录。

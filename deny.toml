@@ -62,6 +62,8 @@ deny = [
     { crate = "objc2-video-toolbox", wrappers = ["runode-screen"], reason = "远程桌面的视频编码只在 runode-screen 里" },
     { crate = "runode-simulator", wrappers = ["runode"], reason = "手机模拟器只有 app 的 runode --simulator 进程直接管，别的前端经宿主转给它" },
     { crate = "runode-containers", wrappers = ["runode"], reason = "容器和 Kubernetes 只有 app 的 runode --containers 进程直接管，别的前端经宿主转给它" },
+    { crate = "runode-linux-vm", wrappers = ["runode", "runode-vm-guest"], reason = "自带的 Docker 引擎只有 app 的 runode --engine 进程开，虚拟机里那一头是 runode-vm-guest" },
+    { crate = "objc2-virtualization", wrappers = ["runode-linux-vm"], reason = "虚拟机只在 runode-linux-vm 里" },
     { crate = "openh264", wrappers = ["runode-screen"], reason = "远程桌面的软件编码只在 runode-screen 里" },
     { crate = "runode-protocol", wrappers = ["runode", "runode-host", "runode-remote", "runode-cli"], reason = "宿主和前端之间的消息只有宿主、远程访问、命令行和 app 说；别的 crate 不知道有宿主" },
     { crate = "runode-ssh", wrappers = ["runode"], reason = "连 SSH 主机只有 app 做：起 ssh、问用户、在远端装 runode 都在桌面这边，远端的宿主不知道自己是经 ssh 连上的" },
