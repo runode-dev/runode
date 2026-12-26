@@ -321,6 +321,7 @@ fn enabling_the_own_engine_shows_it_starting() {
             status: EngineStatus::default(),
             to_download: 74_000_000,
             disk_used: 0,
+            unshrunk: None,
             cpus: 8,
             memory: 16,
         });

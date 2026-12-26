@@ -33,6 +33,13 @@ const GLANCE_WAIT: Duration = Duration::from_secs(1);
 
 const SETTINGS: &str = "settings.json";
 
+/// 上次启动时没能把磁盘上限缩小到多少 GB。缩成了，或者用户又改了上限，就没有这个文件。
+const UNSHRUNK: &str = "unshrunk";
+
+fn unshrunk(root: &Path) -> Option<u32> {
+    fs::read_to_string(root.join(UNSHRUNK)).ok()?.parse().ok()
+}
+
 /// 存着的设置，没存过时是给这台电脑的默认值。
 pub(super) fn settings(root: &Path) -> io::Result<EngineSettings> {
     match fs::read(root.join(SETTINGS)) {
@@ -53,6 +60,17 @@ fn save(root: &Path, settings: EngineSettings) -> io::Result<()> {
     }
     fs::create_dir_all(root)?;
     runode_paths::replace_file(&root.join(SETTINGS), &serde_json::to_vec_pretty(&settings)?)
+}
+
+/// 启动时要 `wanted` GB 的磁盘，真有 `real`：没能缩小时把设置改成真有的，记在 `UNSHRUNK` 里。用户又改过的不动。
+pub(super) fn settle_disk(root: &Path, wanted: u32, real: u32) -> io::Result<()> {
+    let settings = settings(root)?;
+    if real > wanted && settings.disk == wanted {
+        save(root, EngineSettings { disk: real, ..settings })?;
+        return fs::write(root.join(UNSHRUNK), wanted.to_string());
+    }
+    let _ = fs::remove_file(root.join(UNSHRUNK));
+    Ok(())
 }
 
 /// 问引擎的进程一件事，一直等到它回话；它没在跑时报 `NotFound` 或 `ConnectionRefused`，不拉起它。
@@ -116,6 +134,7 @@ pub(crate) fn answer(seen: Option<EngineStatus>) -> io::Result<Option<OwnEngine>
         status,
         to_download: wanted.iter().map(|package| package.download_size()).sum(),
         disk_used: fs::metadata(runode_linux_vm::data_disk(&root)).map_or(0, |disk| platform::size_on_disk(&disk)),
+        unshrunk: unshrunk(&root),
         cpus,
         memory,
     }))
@@ -144,6 +163,9 @@ pub(crate) fn command(command: &EngineCommand) -> io::Result<()> {
         EngineCommand::Start => start(&dirs, &root),
         EngineCommand::Stop => stop(&dirs, &Ask::Stop),
         EngineCommand::Set { settings } => {
+            if settings.disk != self::settings(&root)?.disk {
+                let _ = fs::remove_file(root.join(UNSHRUNK));
+            }
             save(&root, *settings)?;
             let _ = ask(&dirs, &Ask::Reload);
             Ok(())
@@ -241,5 +263,26 @@ pub(crate) fn reach(kind: EngineKind) -> Option<String> {
     match kind {
         EngineKind::Docker => platform::endpoint(&dirs, GLANCE),
         EngineKind::Kubernetes => Some(format!("https://127.0.0.1:{}", answer.glance)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_limit_that_did_not_take_goes_back_and_says_so() {
+        let root = std::env::temp_dir().join(format!("runode-limit-{}", std::process::id()));
+        let seen = |root: &Path| (settings(root).unwrap().disk, unshrunk(root));
+        save(&root, EngineSettings { disk: 32, ..settings(&root).unwrap() }).unwrap();
+        settle_disk(&root, 32, 32).unwrap();
+        assert_eq!(seen(&root), (32, None));
+        settle_disk(&root, 32, 128).unwrap();
+        assert_eq!(seen(&root), (128, Some(32)));
+        // 启动的时候用户又改了。
+        save(&root, EngineSettings { disk: 64, ..settings(&root).unwrap() }).unwrap();
+        settle_disk(&root, 32, 128).unwrap();
+        assert_eq!(seen(&root), (64, None));
+        fs::remove_dir_all(&root).unwrap();
     }
 }

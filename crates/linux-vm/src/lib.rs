@@ -4,6 +4,7 @@
 mod docker_paths;
 #[cfg(any(target_os = "macos", windows))]
 mod engine;
+pub mod ext4;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(any(target_os = "macos", windows))]

@@ -8,7 +8,7 @@ mod pipe;
 /// 连进小 Linux 的一条连接。
 pub type Stream = crate::Framed<std::net::TcpStream>;
 
-pub use distro::{data_disk, put_distro, require_wsl, system_program, unregister};
+pub use distro::{data_disk, is_shrinking_disk, put_distro, require_wsl, settle_disk, system_program, unregister};
 pub use machine::{Forwards, Machine, boot, computer, supported};
 pub use pipe::{Pipe, PipeListener};
 

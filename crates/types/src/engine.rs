@@ -15,7 +15,7 @@ pub struct EngineSettings {
     pub cpus: u32,
     /// 最多用多少内存，GB。
     pub memory: u32,
-    /// 镜像、容器和卷最多占多少磁盘，GB。只能调大。
+    /// 镜像、容器和卷最多占多少磁盘，GB。
     pub disk: u32,
     /// 没有容器在跑、也没人连着，满这么多分钟就停下；0 是一直开着。
     pub idle_minutes: u32,
@@ -98,6 +98,9 @@ pub struct OwnEngine {
     pub to_download: u64,
     /// 镜像、容器和卷实际占了多少字节。
     pub disk_used: u64,
+    /// 磁盘上限没能缩小到这么多 GB，还是原来的大小：里面的东西装不下，这台电脑的磁盘快满了，或者缩到一半断了。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unshrunk: Option<u32>,
     /// 这台电脑有几个核、多少内存（GB），设置不能比它们大。
     pub cpus: u32,
     pub memory: u32,

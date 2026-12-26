@@ -69,10 +69,10 @@ impl EngineRow {
         match self {
             Self::Cpus => up_to(&[1, 2, 4, 6, 8, 10, 12, 16, 20, 24, 32], engine.cpus),
             Self::Memory => up_to(&[2, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256], engine.memory),
-            // 只能调大。
+            // 装得下现在的东西，还留一些余地：文件系统自己也要占。
             Self::Disk => {
                 let sizes = [32, 64, 128, 256, 512, 1024, 2048, 4096].into_iter();
-                sizes.filter(|size| *size >= engine.settings.disk).collect()
+                sizes.filter(|size| u64::from(*size) << 30 > engine.disk_used / 4 * 5).collect()
             }
             // 0 是一直开着，排在最久的后面。
             Self::Idle => vec![1, 5, 15, 30, 60, 0],
@@ -150,7 +150,9 @@ impl SettingsView {
                     }
                     _ => hint,
                 };
-                row(title.clone(), hint, self.render_stepper(line, &engine, &title, theme, cx), None, None, theme)
+                let unshrunk = engine.unshrunk.filter(|_| line == EngineRow::Disk);
+                let problem = unshrunk.map(|size| rust_i18n::t!("settings.engine.unshrunk", size = size).into_owned());
+                row(title.clone(), hint, self.render_stepper(line, &engine, &title, theme, cx), None, problem, theme)
             }
             EngineRow::Daemon => {
                 let open = Button::new("engine-daemon", tr("settings.engine.edit"))
@@ -366,6 +368,7 @@ mod tests {
             status,
             to_download: 0,
             disk_used: 0,
+            unshrunk: None,
             cpus: 10,
             memory: 18,
         };
@@ -412,14 +415,15 @@ mod tests {
     }
 
     #[test]
-    fn steps_stay_within_the_computer_and_disks_only_grow() {
+    fn steps_stay_within_the_computer_and_disks_hold_what_is_on_them() {
         let settings = EngineSettings { cpus: 10, memory: 8, disk: 128, idle_minutes: 5, kubernetes: false };
         let engine = OwnEngine {
             enabled: true,
             settings,
             status: EngineStatus::default(),
             to_download: 0,
-            disk_used: 0,
+            disk_used: 60 << 30,
+            unshrunk: None,
             cpus: 10,
             memory: 18,
         };
@@ -427,6 +431,7 @@ mod tests {
         assert_eq!(EngineRow::Memory.steps(&engine), [2, 4, 6, 8, 12, 16, 18]);
         assert_eq!(neighbours(&EngineRow::Cpus.steps(&engine), 10), (Some(8), None));
         assert_eq!(neighbours(&EngineRow::Memory.steps(&engine), 9), (Some(8), Some(12)));
+        assert_eq!(neighbours(&EngineRow::Disk.steps(&engine), 256), (Some(128), Some(512)));
         assert_eq!(neighbours(&EngineRow::Disk.steps(&engine), 128), (None, Some(256)));
         // 一直开着排在最久的后面。
         assert_eq!(neighbours(&EngineRow::Idle.steps(&engine), 60), (Some(30), Some(0)));

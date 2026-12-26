@@ -47,6 +47,8 @@ pub struct Config<'a> {
     pub root: &'a Path,
     /// 数据盘。
     pub data: &'a Path,
+    /// 数据盘上的文件系统该有多大，GB。
+    pub disk: u32,
     /// 网卡的 MAC 地址，写成 `random_address` 给的那样。
     pub network_address: &'a str,
     /// 控制台的输出写到哪里。
@@ -261,7 +263,8 @@ fn configure(config: Config) -> io::Result<Retained<VZVirtualMachineConfiguratio
         let boot = VZLinuxBootLoader::initWithKernelURL(VZLinuxBootLoader::alloc(), &file_url(config.kernel));
         boot.setInitialRamdiskURL(Some(&file_url(config.initrd)));
         // 虚拟设备够得着所有内存，用不着给够不着的设备留的 64 MB 中转区。
-        boot.setCommandLine(&NSString::from_str("console=hvc0 quiet swiotlb=noforce"));
+        let line = format!("console=hvc0 quiet swiotlb=noforce {}{}", wire::DISK, config.disk);
+        boot.setCommandLine(&NSString::from_str(&line));
         vm.setBootLoader(Some(&boot));
 
         let disks = [disk(config.root, true)?, disk(config.data, false)?];

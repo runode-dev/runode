@@ -17,7 +17,16 @@ fn status(phase: EnginePhase) -> EngineStatus {
 }
 
 fn engine(enabled: bool, status: EngineStatus) -> OwnEngine {
-    OwnEngine { enabled, settings: SETTINGS, status, to_download: 0, disk_used: 1_500_000_000, cpus: 10, memory: 16 }
+    OwnEngine {
+        enabled,
+        settings: SETTINGS,
+        status,
+        to_download: 0,
+        disk_used: 1_500_000_000,
+        unshrunk: None,
+        cpus: 10,
+        memory: 16,
+    }
 }
 
 /// 自带的引擎依次是 `engines` 里那样，问完了一直是最后一个；吩咐的事都办成。docker 默认连的是它。
@@ -57,7 +66,7 @@ fn commands(fake: &FakeHost) -> Vec<EngineCommand> {
 fn status_tells_the_limits_and_what_went_wrong() {
     let refused = vec![RefusedPort { port: 80, udp: false, reason: None }];
     let running = EngineStatus { containers: 2, refused, ..status(EnginePhase::On) };
-    let fake = host("engine-status", vec![engine(true, running)]);
+    let fake = host("engine-status", vec![OwnEngine { unshrunk: Some(32), ..engine(true, running) }]);
     let (code, out, err) = run("engine status", &fake.env);
     assert_eq!((code, err.as_str()), (exit::OK, ""));
     for line in [
@@ -65,6 +74,7 @@ fn status_tells_the_limits_and_what_went_wrong() {
         "Containers: 2",
         if cfg!(windows) { "Disk: 1.5 GB used" } else { "128 GB of disk (1.5 GB used)" },
         "Port 80/tcp is not open here: another program is using it",
+        "The disk could not be shrunk to 32 GB",
     ] {
         assert!(out.contains(line), "{line}: {out}");
     }

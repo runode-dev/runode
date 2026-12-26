@@ -88,6 +88,12 @@ pub(crate) fn status(env: &Env, json: bool, out: &mut dyn Write) -> Result<()> {
         0 => writeln!(out, "Stays on until stopped")?,
         minutes => writeln!(out, "Stops after {minutes} idle minutes")?,
     }
+    if let Some(size) = engine.unshrunk {
+        writeln!(
+            out,
+            "The disk could not be shrunk to {size} GB: what is in it does not fit, this computer is nearly out of space, or it was interrupted"
+        )?;
+    }
     for refused in &status.refused {
         let protocol = if refused.udp { "udp" } else { "tcp" };
         let reason = refused.reason.as_deref().unwrap_or("another program is using it");

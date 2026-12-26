@@ -18,7 +18,7 @@ use runode_types::engine::{EnginePhase, EngineSettings, EngineStatus, RefusedPor
 
 use crate::{
     packages::{self, Package},
-    platform::{Forwards, Machine, Stream, boot},
+    platform::{Forwards, Machine, Stream, boot, is_shrinking_disk, settle_disk},
     wire::{self, Open, Order, Report, Service, Start, Transport, read_line, write_line},
 };
 
@@ -37,6 +37,9 @@ type Wanted = Box<dyn Fn(&EngineSettings) -> Vec<Package> + Send + Sync>;
 /// 收到 k3s 的 kubeconfig。
 type Told = Box<dyn Fn(&str) -> io::Result<()> + Send + Sync>;
 
+/// 里面挂好了数据盘：设置里要的上限和真有的，GB。没能缩小时后一个大。
+type Settled = Box<dyn Fn(u32, u32) -> io::Result<()> + Send + Sync>;
+
 /// 引擎的东西都放在哪里，要什么。
 pub struct Options {
     /// 放着下载的文件、数据盘和 `daemon.json` 的目录。
@@ -49,6 +52,8 @@ pub struct Options {
     pub installed: Box<dyn Fn() -> io::Result<()> + Send + Sync>,
     /// k3s 能连了：照它的 kubeconfig 让用户的 kubectl 找得到它。
     pub kubeconfig: Told,
+    /// 没能缩小时把存着的设置改成真有的。
+    pub disk_settled: Settled,
 }
 
 pub struct Engine {
@@ -63,6 +68,8 @@ pub struct Engine {
 
 struct State {
     settings: EngineSettings,
+    /// 这次开机照着的磁盘上限，GB。
+    disk: u32,
     status: EngineStatus,
     machine: Option<Arc<Machine>>,
     /// 管着整台机器的那条连接，往上写 `Order`。
@@ -79,6 +86,8 @@ struct State {
     /// 从什么时候起没人用，有人在用时为空。
     idle_since: Option<Instant>,
     stopping_since: Option<Instant>,
+    /// 里面什么时候挂好了盘。启动的时限从这时重新算，缩小盘用掉的不算在内。
+    mounted: Option<Instant>,
 }
 
 impl State {
@@ -120,6 +129,7 @@ impl Engine {
     pub fn new(options: Options, settings: EngineSettings) -> Arc<Self> {
         let state = State {
             settings,
+            disk: settings.disk,
             status: EngineStatus::default(),
             machine: None,
             control: None,
@@ -130,6 +140,7 @@ impl Engine {
             uses: 0,
             idle_since: None,
             stopping_since: None,
+            mounted: None,
         };
         Arc::new(Self {
             options,
@@ -263,9 +274,10 @@ impl Engine {
                 EnginePhase::Starting => asked = true,
                 EnginePhase::Stopping => {}
             }
-            if state.status.download.is_some() {
+            if state.status.download.is_some() || is_shrinking_disk(&self.options.root) {
                 deadline = Instant::now() + START_LIMIT;
             }
+            let deadline = state.mounted.map_or(deadline, |mounted| deadline.max(mounted + START_LIMIT));
             let Some(left) = deadline.checked_duration_since(Instant::now()) else {
                 self.begin_stop(&mut state);
                 return Err(io::Error::new(io::ErrorKind::TimedOut, "Docker does not come up"));
@@ -337,7 +349,11 @@ impl Engine {
     }
 
     fn live(self: &Arc<Self>) -> io::Result<()> {
-        let settings = self.lock().settings;
+        let settings = {
+            let mut state = self.lock();
+            state.disk = state.settings.disk;
+            state.settings
+        };
         let root = &self.options.root;
         self.install(&settings)?;
         let linked = (self.options.installed)();
@@ -434,7 +450,17 @@ impl Engine {
                 drop(state);
                 return machine.map_or(Ok(()), |machine| machine.enter_by(door));
             }
-            Report::Hello { .. } => return Ok(()),
+            Report::Hello { .. } => {
+                let wanted = state.disk;
+                let real = settle_disk(&self.options.root)?;
+                if let Err(err) = (self.options.disk_settled)(wanted, real) {
+                    tracing::warn!("cannot note that the disk has {real} GB: {err}");
+                }
+                if real > wanted && state.settings.disk == wanted {
+                    state.settings.disk = real;
+                }
+                state.mounted = Some(Instant::now());
+            }
             Report::Docker => {
                 state.status.problem = None;
                 if state.status.phase == EnginePhase::Starting {
@@ -575,6 +601,7 @@ mod tests {
             tools: Box::new(|_| Vec::new()),
             installed: Box::new(installed),
             kubeconfig: Box::new(|config| if config == "taken" { Err(io::Error::other(config)) } else { Ok(()) }),
+            disk_settled: Box::new(|_, _| Ok(())),
         };
         Engine::new(options, EngineSettings { kubernetes: false, ..EngineSettings::for_computer(4, 8) })
     }
@@ -682,6 +709,22 @@ mod tests {
         // 关掉以后才到的不算。
         engine.follow(failed()).unwrap();
         assert_eq!(reasons(&engine), ["", "", "", ""]);
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_disk_that_was_not_shrunk_puts_its_limit_back() {
+        let root = temp("disk");
+        let engine = engine(&root, || Ok(()));
+        fs::write(crate::data_disk(&root), crate::ext4::pretend(128)).unwrap();
+        let hello = || Report::Hello { version: wire::VERSION, door: None };
+        // 开机时要的上限，那以后设置里的，挂好盘以后设置里的。
+        for (wanted, set, then) in [(128, 128, 128), (256, 256, 256), (32, 32, 128), (32, 64, 64)] {
+            (engine.lock().disk, engine.lock().settings.disk) = (wanted, set);
+            engine.follow(hello()).unwrap();
+            assert_eq!(engine.lock().settings.disk, then, "{wanted} {set}");
+        }
         fs::remove_dir_all(&root).unwrap();
     }
 }

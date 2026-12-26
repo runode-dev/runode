@@ -11,7 +11,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use runode_linux_vm::wire::Start;
+use runode_linux_vm::{
+    ext4,
+    wire::{self, Start},
+};
 
 use crate::{
     connection,
@@ -193,9 +196,22 @@ pub fn call<'a>(program: &str, args: impl IntoIterator<Item = &'a str>) -> io::R
     Err(io::Error::other(format!("{program}: {} {}", output.status, reason.trim())))
 }
 
-/// 挂上数据盘：头一次用时先建文件系统，盘被调大过就跟着撑大。
+/// 数据盘上的文件系统该有多大，GB。
+fn disk_size() -> io::Result<u32> {
+    let line = fs::read_to_string("/proc/cmdline")?;
+    let size = line.split_whitespace().find_map(|word| word.strip_prefix(wire::DISK)?.parse().ok());
+    size.ok_or_else(|| io::Error::other("the size of the data disk is missing"))
+}
+
+/// 挂上数据盘：头一次用时先建文件系统，该有的大小变了就跟着缩小或撑大。
 fn mount_data() -> io::Result<()> {
     wait_for(Path::new(DATA_DISK));
+    let gigabytes = disk_size()?;
+    let size = format!("{gigabytes}G");
+    // 从头到尾开着它，最后问 `sync_all` 才知道有没有哪一笔没写进盘里：resize2fs 有几处不看。
+    let disk = File::open(DATA_DISK)?;
+    // 外面只在开机前认得出它太大时留了副本，这时认不出的不能缩。
+    let size_before = ext4::size(&disk)?;
     // 退出码 1 是修好了，不算错；修不好的下面挂不上。
     let check = |args: &[&str]| {
         if let Err(err) = call("e2fsck", args.iter().copied().chain([DATA_DISK])) {
@@ -203,19 +219,40 @@ fn mount_data() -> io::Result<()> {
         }
     };
     match state_of(File::open(DATA_DISK)?)? {
-        Disk::Blank => {
-            call("mkfs.ext4", ["-q", "-m", "0", "-E", "lazy_itable_init=1,lazy_journal_init=1,discard", DATA_DISK])?
-        }
+        Disk::Blank => call(
+            "mkfs.ext4",
+            ["-q", "-m", "0", "-E", "lazy_itable_init=1,lazy_journal_init=1,discard", DATA_DISK, &size],
+        )?,
         // 断电没收拾好的，挂载时内核自己照日志补完。
         Disk::Clean => {}
         Disk::Faulty => check(&["-p"]),
         // 这么大的盘，mkfs 把头一份备份放在这一块。
         Disk::Unreadable => check(&["-p", "-b", "32768", "-B", "4096"]),
     }
+    let limit = u64::from(gigabytes) << 30;
+    if size_before > limit {
+        // 查过一遍它才肯动。
+        check(&["-f", "-p"]);
+        let shrunk = call("resize2fs", [DATA_DISK, &size]);
+        // 装不下时它不动盘，照原来的大小接着用；动到一半的不能挂。
+        let is_untouched = || {
+            let is_clean = state_of(File::open(DATA_DISK)?)? == Disk::Clean;
+            io::Result::Ok(is_clean && ext4::size(File::open(DATA_DISK)?)? == size_before)
+        };
+        if shrunk.is_err() && !is_untouched()? {
+            return shrunk;
+        }
+        // 从后面搬走的东西原来占的地方也还给外面。
+        let emptied = shrunk.and_then(|()| call("blkdiscard", ["-o", &limit.to_string(), DATA_DISK]));
+        if let Err(err) = emptied {
+            say(format_args!("cannot shrink the data disk: {err}"));
+        }
+        disk.sync_all()?;
+    }
     // 删掉的东西随手告诉外面，磁盘文件才小得回去。
     mount(DATA_DISK, "/data", "ext4", libc::MS_NOATIME, "discard")?;
     // 挂上以后再撑：没挂时它要先整盘查一遍才肯动。
-    if let Err(err) = call("resize2fs", [DATA_DISK]) {
+    if let Err(err) = call("resize2fs", [DATA_DISK, &size]) {
         say(format_args!("cannot grow the data disk: {err}"));
     }
     fs::create_dir_all(LOGS)?;

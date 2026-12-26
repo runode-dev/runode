@@ -1033,7 +1033,7 @@ settings:
       hint: The most memory it may use. It takes what it needs, and gives everything back when it stops. Applies the next time the engine starts.
     disk:
       title: Disk
-      hint: "The most space for images, containers and volumes. It can only grow. %{used} used now. Applies the next time the engine starts."
+      hint: "The most space for images, containers and volumes. %{used} used now. Applies the next time the engine starts, which takes longer after making it smaller."
     idle:
       title: Stop when idle for
       hint: Counts while no containers are running and nothing is connected.
@@ -1045,6 +1045,7 @@ settings:
       hint: Turns it off and deletes the downloaded files and every image, container and volume in it.
     cores: "%{count} cores"
     minutes: "%{count} min"
+    unshrunk: "It could not be made as small as %{size} GB: what is in it does not fit, this computer is nearly out of space, or it was interrupted. Nothing is lost, and it keeps the size it had."
     never: Never
     less: "%{name}: less"
     more: "%{name}: more"

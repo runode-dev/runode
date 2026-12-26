@@ -130,6 +130,10 @@ fn serve(dirs: &Dirs) -> io::Result<()> {
             let (root, path) = (root.clone(), path);
             Box::new(move |config| tools::link_kubernetes(&root, &path, config))
         },
+        disk_settled: {
+            let root = root.clone();
+            Box::new(move |wanted, real| client::settle_disk(&root, wanted, real))
+        },
         root: root.clone(),
     };
     let engine = Engine::new(options, settings);

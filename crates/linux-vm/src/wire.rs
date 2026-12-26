@@ -16,6 +16,9 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 /// 这套写法的版本。
 pub const VERSION: u32 = 1;
 
+/// macOS 上写在内核的启动参数里，后面跟着数据盘上的文件系统该有多大，GB：挂上它之前就要知道。
+pub const DISK: &str = "runode.disk=";
+
 /// 里面在 vsock 的这个端口上等连接。
 pub const PORT: u32 = 1300;
 

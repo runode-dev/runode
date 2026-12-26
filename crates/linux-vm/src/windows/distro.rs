@@ -32,6 +32,16 @@ pub fn data_disk(root: &Path) -> PathBuf {
     folder(root).join("ext4.vhdx")
 }
 
+/// 磁盘多大由 WSL 管。
+pub fn is_shrinking_disk(_root: &Path) -> bool {
+    false
+}
+
+/// 里面挂好了数据盘。多大由 WSL 管，不算比设置里要的大。
+pub fn settle_disk(_root: &Path) -> io::Result<u32> {
+    Ok(0)
+}
+
 fn folder(root: &Path) -> PathBuf {
     root.join("distro")
 }
