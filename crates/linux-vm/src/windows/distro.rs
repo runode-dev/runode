@@ -70,7 +70,10 @@ fn run(command: &mut Command, input: Stdio, limit: Duration) -> io::Result<Strin
             Err(io::Error::other(reason.unwrap_or_else(|| output.status.to_string())))
         }
         Err(RunError::Spawn(err) | RunError::Wait(err)) => Err(err),
-        Err(RunError::Timeout) => Err(io::Error::new(io::ErrorKind::TimedOut, "WSL does not answer")),
+        Err(RunError::Timeout) => Err(io::Error::new(
+            io::ErrorKind::TimedOut,
+            "WSL does not answer; run `wsl --shutdown` in a terminal or restart Windows, then try again",
+        )),
     }
 }
 
@@ -120,15 +123,15 @@ pub fn put_distro(root: &Path, archive: &Path) -> io::Result<()> {
     // 按文件叫 busybox：上次解到一半停了的话，指着它的 `tar` 这些链接还没建好。
     let unpack = &mut inside(&["/bin/busybox", "tar", "-xJf", "-", "-C", "/"]);
     let unpacked = run(unpack, File::open(archive)?.into(), PUT_LIMIT);
-    terminate();
+    let _ = terminate();
     unpacked.map(drop)
 }
 
 /// 停下发行版里还在跑的一切。
-pub(super) fn terminate() {
-    if let Err(err) = run(&mut wsl(["--terminate", CONTEXT]), Stdio::null(), LIMIT) {
-        tracing::warn!("cannot terminate the distribution: {err}");
-    }
+pub(super) fn terminate() -> io::Result<()> {
+    run(&mut wsl(["--terminate", CONTEXT]), Stdio::null(), LIMIT)
+        .map(drop)
+        .inspect_err(|err| tracing::warn!("cannot terminate the distribution: {err}"))
 }
 
 /// 从 WSL 里删掉装在 `root` 下的发行版，连同里面的数据。没装过时什么也不做。

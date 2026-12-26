@@ -77,8 +77,8 @@ pub fn boot(
     std::fs::create_dir_all(&tools)?;
     let tools = docker_paths::inside(&tools.to_string_lossy())
         .ok_or_else(|| io::Error::other(format!("WSL cannot read {}", options.root.display())))?;
-    // 上次引擎的进程是崩掉的话，里面可能还有东西在跑。
-    distro::terminate();
+    // 上次引擎的进程是崩掉的话，里面可能还有东西在跑。WSL 不应答时也在这里就报出来，不等 dockerd。
+    distro::terminate()?;
     let mut command = distro::inside(&GUEST);
     let mut child = command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(console).spawn()?;
     let gone = Arc::new(AtomicBool::new(false));
@@ -90,7 +90,7 @@ pub fn boot(
     thread::Builder::new().name("vm-wait".into()).spawn(move || {
         let _ = child.wait();
         gone.store(true, Ordering::Relaxed);
-        distro::terminate();
+        let _ = distro::terminate();
         let _ = stopped.send(None);
     })?;
     Ok((machine, Start { tools: Some(tools), ..Start::default() }))
