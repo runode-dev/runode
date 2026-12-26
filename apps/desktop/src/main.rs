@@ -24,7 +24,7 @@ mod desktop_entry;
 #[cfg(windows)]
 mod desktop_session;
 mod dictation;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 mod engine_process;
 mod file_tree;
 mod fs_probe;
@@ -155,7 +155,7 @@ fn main() {
     if args == ["--containers"] {
         std::process::exit(container_process::run());
     }
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     if args == ["--engine"] {
         std::process::exit(engine_process::run());
     }
@@ -328,7 +328,7 @@ fn windows_opened(first: bool, open_paths: UnboundedReceiver<Vec<PathBuf>>, cx: 
                 tracing::warn!("failed to write the schedule scripts: {err}");
             }
             // 放最后：要重新登记时等引擎先停下。
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", windows))]
             engine_process::refresh();
         })
         .detach();

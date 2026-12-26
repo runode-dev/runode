@@ -674,7 +674,6 @@ pub(crate) fn expose_cli(host: &Host) {
     let Ok(exe) = runode_paths::runode_exe() else {
         return;
     };
-    #[cfg(unix)]
     let dirs = runode_paths::Dirs::from_env();
     #[cfg(unix)]
     let exe = bridge::stable_exe(&dirs, &exe);
@@ -682,7 +681,7 @@ pub(crate) fn expose_cli(host: &Host) {
     let exe = named_runode(&dirs, exe);
     let path = exe.parent().and_then(|dir| path_with(std::env::var_os("PATH"), dir));
     // 用户没装 docker 时，敲的是自带的引擎下载的那份。
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     let path = crate::engine_process::bin_dir(&dirs).and_then(|dir| path_with(path.clone(), &dir)).or(path);
     if let Some(path) = path {
         host.set_env("PATH", path);

@@ -92,6 +92,12 @@ pub fn launch_containers(exe: &Path) -> io::Result<u32> {
     launch_with(exe, c"--containers")
 }
 
+/// 用 `exe --engine` 拉起自带引擎的进程，返回它的 pid，不等它连上 socket。
+#[cfg(windows)]
+pub fn launch_engine(exe: &Path) -> io::Result<u32> {
+    launch_with(exe, c"--engine")
+}
+
 /// 拉起进程后最多等它这么久开好监听：刚换上的程序第一次跑时系统要先校验签名、扫描一遍。
 const START_TIMEOUT: Duration = Duration::from_secs(15);
 /// 等进程开好监听时隔多久试连一次。

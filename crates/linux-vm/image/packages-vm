@@ -1,0 +1,7 @@
+# 只有虚拟机要的，在 WSL 里由它管。
+# 挂载、检查和撑大数据盘。
+e2fsprogs
+e2fsprogs-extra
+util-linux-misc
+# 内核另外取出来，根文件系统里只留它的模块。
+linux-virt

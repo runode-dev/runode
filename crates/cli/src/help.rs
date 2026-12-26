@@ -473,10 +473,11 @@ out the same failure twice, is up to CMD. `schedule fire` first runs CMD too.
 ";
 
 const ENGINE: &str = "\
-Run Docker and Kubernetes on this Mac without installing either: Runode has an
-engine of its own, a small Linux virtual machine. It is off until you enable
-it. Once enabled it starts by itself when docker or kubectl connects, and stops
-when nothing uses it, so it takes no memory while idle.
+Run Docker and Kubernetes on this computer without installing either: Runode
+has an engine of its own, a small Linux in a virtual machine on macOS and in
+WSL on Windows. It is off until you enable it. Once enabled it starts by itself
+when docker or kubectl connects, and stops when nothing uses it, so it takes no
+memory while idle.
 
 Usage: runode engine status [--json]
        runode engine enable [--default]
@@ -489,8 +490,8 @@ Usage: runode engine status [--json]
 Commands:
   status   Show whether the engine runs, its limits and what went wrong
   enable   Turn the engine on and wait until it is ready. Downloads what it
-           needs the first time: the virtual machine, and docker, its compose
-           and buildx plugins and kubectl if you have none
+           needs the first time: the small Linux, and docker, its compose and
+           buildx plugins and kubectl if you have none
   disable  Turn the engine off: it no longer starts when something connects.
            Keeps the images, containers, volumes and settings
   start    Start the engine now and wait until it is ready
@@ -511,7 +512,12 @@ Options:
 docker and kubectl reach the engine through a context called runode, like in
 `docker --context runode ps` and `kubectl --context runode get pods`. Ports that
 containers publish, and NodePort and LoadBalancer services, open on localhost.
-Paths under /Users, /Volumes and /tmp can be mounted into containers.
+
+On macOS, paths under /Users, /Volumes and /tmp can be mounted into containers.
+On Windows, paths on any drive can, like in `-v C:\\src:/src`. There the engine
+needs WSL 2.5.1 or newer on an x86-64 computer, docker and kubectl can only
+start it while Runode or its host runs, ports open for this computer only and
+without UDP, and WSL decides how much of the computer the engine gets.
 ";
 
 const SIMULATOR: &str = "\

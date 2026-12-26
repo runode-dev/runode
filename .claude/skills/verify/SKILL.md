@@ -124,7 +124,7 @@ $S app && $S smoke      # 先确认 app 连着的宿主是好的
 
 ### 容器和自带的引擎（`containers`、`linux-vm`、`vm-guest`、`container_process`、`engine_process`、`runode engine`）
 
-沙盒的家目录里没有 docker 和 kubectl 的配置，用户的 context（可能是生产环境）不在里面；验的时候也只对自带的引擎写。改了 `vm-guest` 或 `crates/linux-vm/image` 时先 `make vm-image` 重做镜像（要能用的 docker），把 `Package::source` 里的大小和 SHA-256 换成新的。
+沙盒的家目录里没有 docker 和 kubectl 的配置，用户的 context（可能是生产环境）不在里面；验的时候也只对自带的引擎写。改了 `vm-guest` 或 `crates/linux-vm/image` 时先 `make vm-image` 重做镜像（要能用的 docker），把 `Package::source` 里的大小和 SHA-256 换成新的；Windows 用的 WSL 根文件系统另用 `make vm-image VM_ARCH=wsl-x86_64` 做。下面几步只在 macOS 上验。
 
 ```sh
 D=$($S status | sed -n 's/^沙盒：//p')

@@ -209,7 +209,7 @@ jobs:
           cargo nextest run --locked --no-fail-fast -p runode-subprocess -p runode-paths -p runode-types \
             -p runode-protocol -p runode-update -p runode-autostart -p runode-todo -p runode-tasks -p runode-config \
             -p runode-cli -p runode-git -p runode-terminal -p runode-files -p runode-preview -p runode-lsp \
-            -p runode-agent -p runode-agent-skill -p runode-ssh
+            -p runode-agent -p runode-agent-skill -p runode-ssh -p runode-linux-vm
       - name: 编安装包（不签名）
         # 发版时 release.yml 经 workflow_call 调这里，event_name 同样是 push，要另看 ref 才排除得掉。
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'

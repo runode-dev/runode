@@ -148,9 +148,9 @@ impl Page {
         }
     }
 
-    /// 这个系统上有这一页：自带的引擎只有 macOS 上有。
+    /// 这个系统上有这一页：自带的引擎只有 macOS 和 Windows 上有。
     pub fn shown(self) -> bool {
-        self != Self::Containers || cfg!(target_os = "macos")
+        self != Self::Containers || cfg!(any(target_os = "macos", windows))
     }
 
     pub fn id(self) -> &'static str {
@@ -640,7 +640,11 @@ impl SettingsView {
             Item::Section("login") | Item::Autostart => super::autostart::any_supported(),
             Item::Firewall => self.config.remote_access && self.firewall.blocked(),
             // 没启用时只有启用的开关。
-            Item::Section("engine_limits" | "engine_docker") => self.engine_enabled(cx),
+            Item::Section("engine_docker") => self.engine_enabled(cx),
+            // Windows 上核数、内存和磁盘归 WSL 统一管，设置里的不起作用。
+            Item::Section("engine_limits") | Item::Engine(EngineRow::Cpus | EngineRow::Memory | EngineRow::Disk) => {
+                !cfg!(windows) && self.engine_enabled(cx)
+            }
             Item::Engine(row) => *row == EngineRow::State || self.engine_enabled(cx),
             // Linux 上的 app 自己换不了新版本，更新交给装它的包管理器，后台也不查，开关没有用。
             Item::Row("auto-update", _) => !cfg!(target_os = "linux"),

@@ -1,11 +1,10 @@
 //! 用户的 docker 和 kubectl：缺哪样，怎么让它们找得到自带的引擎。只加一个叫 `CONTEXT` 的 context，不动用户别的配置。
 
 use std::{
-    env,
+    env::{self, consts::EXE_SUFFIX},
     ffi::{OsStr, OsString},
     fs, io,
     io::Write as _,
-    os::unix::fs::symlink,
     path::{Path, PathBuf},
     process::Command,
     time::Duration,
@@ -19,6 +18,8 @@ use runode_types::{
     engine::{CONTEXT, EngineSettings, KUBERNETES_PORT},
 };
 use serde_json::Value;
+
+use super::platform;
 
 /// 改用户的配置最多等这么久。
 const LIMIT: Duration = Duration::from_secs(20);
@@ -36,12 +37,13 @@ pub(crate) fn bin_dir(dirs: &Dirs) -> Option<PathBuf> {
 /// 用户自己装的 `program`，下载的那份不算。
 fn installed(root: &Path, path: &OsStr, program: &str) -> Option<PathBuf> {
     let own = root.join("bin");
-    env::split_paths(path).filter(|dir| *dir != own).map(|dir| dir.join(program)).find(|file| file.is_file())
+    let program = format!("{program}{EXE_SUFFIX}");
+    env::split_paths(path).filter(|dir| *dir != own).map(|dir| dir.join(&program)).find(|file| file.is_file())
 }
 
 /// `program` 用哪一份：用户自己装的，没有时用下载的。
 fn program(root: &Path, path: &OsStr, program: &str) -> PathBuf {
-    installed(root, path, program).unwrap_or_else(|| root.join("bin").join(program))
+    installed(root, path, program).unwrap_or_else(|| root.join("bin").join(format!("{program}{EXE_SUFFIX}")))
 }
 
 fn user_plugins() -> Option<PathBuf> {
@@ -50,18 +52,13 @@ fn user_plugins() -> Option<PathBuf> {
 
 /// 用户自己装了 docker 的插件 `name`。docker 在它自己的安装目录里也找，那里的插件跟着 docker 一起装。
 fn has_plugin(root: &Path, path: &OsStr, name: &str) -> bool {
-    let mut dirs =
-        vec![PathBuf::from("/usr/local/lib/docker/cli-plugins"), "/usr/local/libexec/docker/cli-plugins".into()];
-    dirs.push("/opt/homebrew/lib/docker/cli-plugins".into());
+    let mut dirs = platform::system_plugins();
     dirs.extend(user_plugins());
     if let Some(docker) = installed(root, path, "docker").and_then(|docker| fs::canonicalize(docker).ok()) {
         dirs.extend(docker.ancestors().skip(2).take(2).map(|dir| dir.join("lib/docker/cli-plugins")));
     }
-    dirs.iter().map(|dir| dir.join(name)).any(|plugin| plugin.is_file() && !is_ours(root, &plugin))
-}
-
-fn is_ours(root: &Path, link: &Path) -> bool {
-    fs::read_link(link).is_ok_and(|target| target.starts_with(root))
+    let name = format!("{name}{EXE_SUFFIX}");
+    dirs.iter().map(|dir| dir.join(&name)).any(|plugin| plugin.is_file() && !platform::is_ours(root, &plugin))
 }
 
 /// 照 `settings` 用户还缺哪几样命令行工具，下载过的也列出来。
@@ -99,16 +96,15 @@ macro_rules! args {
 
 const ENDPOINT: &str = "{{.Endpoints.docker.Host}}";
 
-/// docker 默认连的是这台电脑上的一个 socket，而它不在：没装别的引擎。
+/// docker 默认连的在这台电脑上，而那里没有引擎：没装别的。
 fn has_no_engine(docker: &Path) -> bool {
     read(docker, args!["context", "inspect", "--format", ENDPOINT])
-        .is_ok_and(|endpoint| endpoint.strip_prefix("unix://").is_some_and(|socket| !Path::new(socket).exists()))
+        .is_ok_and(|endpoint| platform::is_missing(&endpoint))
 }
 
 /// 自带的引擎的 docker 地址。
 fn own_endpoint() -> io::Result<String> {
-    let socket = Dirs::from_env().engine_socket_file(super::DOCKER).ok_or_else(|| io::Error::other("no socket"))?;
-    Ok(format!("unix://{}", socket.display()))
+    platform::endpoint(&Dirs::from_env(), super::DOCKER).ok_or_else(|| io::Error::other("no socket"))
 }
 
 /// 已经有的名叫 `CONTEXT` 的 `what` 连的不是自带的引擎，是用户自己的。
@@ -116,17 +112,21 @@ fn taken(what: &str) -> io::Error {
     io::Error::other(format!("there is already a {what} named {CONTEXT} that connects elsewhere; rename or remove it"))
 }
 
-/// 让 docker 有 `CONTEXT` 这个 context，用得上下载的插件；`current` 照 `EngineCommand::Enable`。
-pub(super) fn link_docker(root: &Path, path: &OsStr, current: Option<bool>) -> io::Result<()> {
+/// 让用户的 docker 用得上下载的插件。
+pub(super) fn link_plugins(root: &Path) -> io::Result<()> {
     if let Some(dir) = user_plugins() {
         for (package, name) in PLUGINS {
-            let (plugin, link) = (package.path(root), dir.join(name));
-            if plugin.is_file() && fs::symlink_metadata(&link).is_err() {
-                fs::create_dir_all(&dir)?;
-                symlink(plugin, link)?;
+            let plugin = package.path(root);
+            if plugin.is_file() {
+                platform::link_plugin(root, &plugin, &dir.join(format!("{name}{EXE_SUFFIX}")))?;
             }
         }
     }
+    Ok(())
+}
+
+/// 让 docker 有 `CONTEXT` 这个 context；`current` 照 `EngineCommand::Enable`。
+pub(super) fn link_docker(root: &Path, path: &OsStr, current: Option<bool>) -> io::Result<()> {
     let docker = program(root, path, "docker");
     let own = own_endpoint()?;
     match read(&docker, args!["context", "inspect", CONTEXT, "--format", ENDPOINT]) {
@@ -271,10 +271,11 @@ pub(super) fn unlink(root: &Path, path: &OsStr) {
     let _ = fs::remove_file(root.join("kubeconfig"));
 }
 
-/// 去掉指着下载的插件的链接。
+/// 去掉放在用户那里的下载的插件。
 pub(super) fn unlink_plugins(root: &Path) {
     for (_, name) in PLUGINS {
-        if let Some(link) = user_plugins().map(|dir| dir.join(name)).filter(|link| is_ours(root, link)) {
+        let link = user_plugins().map(|dir| dir.join(format!("{name}{EXE_SUFFIX}")));
+        if let Some(link) = link.filter(|link| platform::is_ours(root, link)) {
             let _ = fs::remove_file(link);
         }
     }
@@ -297,15 +298,16 @@ mod tests {
         fs::create_dir_all(root.join("bin")).unwrap();
         fs::create_dir_all(&theirs).unwrap();
         // 下载过的那份不算用户装的，还要跟着更新。
-        fs::write(root.join("bin/docker"), "").unwrap();
+        let docker = format!("docker{EXE_SUFFIX}");
+        fs::write(root.join("bin").join(&docker), "").unwrap();
         let path = env::join_paths([&theirs, &root.join("bin")]).unwrap();
         let settings = EngineSettings { kubernetes: true, ..EngineSettings::for_computer(8, 16) };
         let wanted = missing(&root, &path, &settings);
         assert!(wanted.contains(&Package::Docker) && wanted.contains(&Package::Kubectl));
-        assert_eq!(program(&root, &path, "docker"), root.join("bin/docker"));
-        fs::write(theirs.join("docker"), "").unwrap();
+        assert_eq!(program(&root, &path, "docker"), root.join("bin").join(&docker));
+        fs::write(theirs.join(&docker), "").unwrap();
         assert!(!missing(&root, &path, &settings).contains(&Package::Docker));
-        assert_eq!(program(&root, &path, "docker"), theirs.join("docker"));
+        assert_eq!(program(&root, &path, "docker"), theirs.join(&docker));
         // 没开 k3s 时用不上 kubectl。
         let settings = EngineSettings { kubernetes: false, ..settings };
         assert!(!missing(&root, &path, &settings).contains(&Package::Kubectl));
@@ -313,6 +315,7 @@ mod tests {
     }
 
     /// 只会管 context 的 docker：一个 context 一个文件，内容是它的地址。
+    #[cfg(unix)]
     const DOCKER: &str = r#"#!/bin/sh
 cd "$(dirname "$0")/contexts"
 name=$3
@@ -325,6 +328,7 @@ case "$1 $2" in
 esac
 "#;
 
+    #[cfg(unix)]
     #[test]
     fn docker_goes_back_to_what_it_was_and_foreign_contexts_stay() {
         use std::os::unix::fs::PermissionsExt as _;

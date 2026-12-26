@@ -63,7 +63,7 @@ fn status_tells_the_limits_and_what_went_wrong() {
     for line in [
         "Running",
         "Containers: 2",
-        "128 GB of disk (1.5 GB used)",
+        if cfg!(windows) { "Disk: 1.5 GB used" } else { "128 GB of disk (1.5 GB used)" },
         "Port 80/tcp is not open here: another program is using it",
     ] {
         assert!(out.contains(line), "{line}: {out}");

@@ -1016,7 +1016,7 @@ settings:
       hint: 在这台电脑上运行容器，不用再装别的软件。运行 docker 命令时自动启动，闲置时停下。
     size: "需要下载 %{size}。"
     looking: 正在查看…
-    unsupported: 这台电脑不支持虚拟机，用不了自带的引擎。
+    unsupported: 这台电脑用不了自带的引擎。
     downloading: "正在下载，%{got} / %{total}"
     stopped: 已停止。运行 docker 命令时会自动启动。
     starting: 正在启动…

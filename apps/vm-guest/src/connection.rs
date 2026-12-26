@@ -2,7 +2,7 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
-    io::{self, BufReader},
+    io::{self, BufReader, Read, Write},
     net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream, UdpSocket},
     os::unix::net::UnixStream,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
@@ -11,15 +11,15 @@ use std::{
 };
 
 use runode_linux_vm::{
-    splice,
+    Duplex, splice,
     wire::{
-        self, DATAGRAM_LIMIT, Open, Order, Published, Report, Running, read_datagram, read_line, read_open,
+        self, DATAGRAM_LIMIT, Door, Open, Order, Published, Report, Running, read_datagram, read_line, read_open,
         write_datagram, write_line,
     },
 };
 use serde_json::Value;
 
-use crate::{boot, containerd, docker, kubernetes, log::say, machine, service::Service};
+use crate::{boot, containerd, docker, kubernetes, localhost::Localhost, log::say, machine, service::Service, wsl};
 
 /// 整台机器的状态，各条连接和守着服务的线程共用。
 pub struct Guest {
@@ -27,8 +27,10 @@ pub struct Guest {
     pub docker: Arc<Service>,
     pub kubernetes: Arc<Service>,
     /// 管着整台机器的那条连接，往上写 `Report`。
-    control: Mutex<Option<UnixStream>>,
+    control: Mutex<Option<Box<dyn Write + Send>>>,
     running: Mutex<(RunningNow, Running)>,
+    /// 在 WSL 里跑时，Kubernetes 的端口在 localhost 上补的监听。
+    localhost: Option<Localhost>,
 }
 
 /// 在跑什么，端口按从哪里来的分开记。
@@ -42,6 +44,22 @@ pub struct RunningNow {
 }
 
 impl Guest {
+    /// `localhost` 只在 WSL 里跑时有。
+    pub fn new(localhost: Option<Localhost>) -> Arc<Self> {
+        Arc::new(Self {
+            containerd: Arc::new(Service::new(wire::Service::Containerd)),
+            docker: Arc::new(Service::new(wire::Service::Docker)),
+            kubernetes: Arc::new(Service::new(wire::Service::Kubernetes)),
+            control: Mutex::default(),
+            running: Mutex::default(),
+            localhost,
+        })
+    }
+
+    pub fn in_wsl(&self) -> bool {
+        self.localhost.is_some()
+    }
+
     pub fn report(&self, report: &Report) {
         if let Some(control) = &mut *lock(&self.control)
             && let Err(err) = write_line(control, report)
@@ -60,6 +78,9 @@ impl Guest {
         let mut running = lock(&self.running);
         let (now, told) = &mut *running;
         change(now);
+        if let Some(localhost) = &self.localhost {
+            localhost.open(&now.kubernetes_ports);
+        }
         let ports = now.docker_ports.union(&now.kubernetes_ports).copied().collect();
         let fresh = Running { containers: now.containers + now.pods.values().sum::<u32>(), ports };
         if *told != fresh {
@@ -76,13 +97,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 /// 一直收连接，每条开一个线程。
 pub fn serve_all() -> io::Result<()> {
-    let guest = Arc::new(Guest {
-        containerd: Arc::new(Service::new(wire::Service::Containerd)),
-        docker: Arc::new(Service::new(wire::Service::Docker)),
-        kubernetes: Arc::new(Service::new(wire::Service::Kubernetes)),
-        control: Mutex::default(),
-        running: Mutex::default(),
-    });
+    let guest = Guest::new(None);
     let listener = machine::Listener::bind(wire::PORT)?;
     loop {
         let stream = match listener.accept() {
@@ -105,39 +120,51 @@ pub fn serve_all() -> io::Result<()> {
 fn serve(guest: &Arc<Guest>, stream: UnixStream) -> io::Result<()> {
     match read_open(&stream)? {
         Open::Control => {
-            let result = control(guest, stream);
-            say(format_args!("shutting down: {result:?}"));
-            guest.kubernetes.stop();
-            kubernetes::end_pods(guest);
-            guest.docker.stop();
-            guest.containerd.stop();
+            control(guest, stream.try_clone()?, stream, None);
             machine::power_off()
         }
-        Open::Docker => {
-            let docker = UnixStream::connect(docker::SOCKET)?;
-            splice(stream, docker);
-            Ok(())
-        }
+        Open::Udp(port) => datagrams(&stream, port),
+        open => relay(open, stream),
+    }
+}
+
+/// 把一条连接接到 dockerd 或者一个 TCP 端口上，两边都完了才返回。
+pub fn relay(open: Open, stream: impl Duplex) -> io::Result<()> {
+    match open {
+        Open::Docker => splice(stream, UnixStream::connect(docker::SOCKET)?),
         Open::Tcp(port) => {
             let target = connect(port)?;
             target.set_nodelay(true)?;
             splice(stream, target);
-            Ok(())
         }
-        Open::Udp(port) => datagrams(&stream, port),
+        Open::Control | Open::Udp(_) => return Err(io::ErrorKind::Unsupported.into()),
     }
+    Ok(())
 }
 
-/// 听外面的吩咐，直到要关机或者对面没了。
-fn control(guest: &Arc<Guest>, stream: UnixStream) -> io::Result<()> {
-    *lock(&guest.control) = Some(stream.try_clone()?);
-    guest.report(&Report::Hello { version: wire::VERSION });
-    let mut orders = BufReader::new(stream);
+/// 听外面的吩咐，直到要关机或者对面没了，再把都在跑的停好。
+pub fn control(guest: &Arc<Guest>, orders: impl Read, reports: impl Write + Send + 'static, door: Option<Door>) {
+    *lock(&guest.control) = Some(Box::new(reports));
+    guest.report(&Report::Hello { version: wire::VERSION, door });
+    let result = follow(guest, orders);
+    say(format_args!("shutting down: {result:?}"));
+    guest.kubernetes.stop();
+    kubernetes::end_pods(guest);
+    guest.docker.stop();
+    guest.containerd.stop();
+}
+
+fn follow(guest: &Arc<Guest>, orders: impl Read) -> io::Result<()> {
+    let mut orders = BufReader::new(orders);
     let mut docker_settings = Value::Null;
     while let Some(order) = read_line(&mut orders)? {
         match order {
             Order::Start(start) => {
-                boot::follow(&start);
+                if guest.in_wsl() {
+                    wsl::follow(&start)?;
+                } else {
+                    boot::follow(&start);
+                }
                 docker_settings = docker::settings(&start.daemon_json).unwrap_or_default();
                 containerd::keep(guest, &docker_settings, start.kubernetes)?;
                 docker::keep(guest, &start.daemon_json)?;
@@ -153,6 +180,8 @@ fn control(guest: &Arc<Guest>, stream: UnixStream) -> io::Result<()> {
                 kubernetes::stop(guest);
                 containerd::keep(guest, &docker_settings, false)?;
             }
+            // WSL 自己对时，钟也是所有发行版共用的。
+            Order::Clock(_) if guest.in_wsl() => {}
             Order::Clock(ms) => machine::set_clock(ms)?,
             Order::Shutdown => break,
         }

@@ -1,10 +1,12 @@
 #!/bin/sh
 # 在 Alpine 容器里跑，由 build.sh 叫起：/in 下是软件包清单和编好的 runode-vm-guest，成品打成 tar.xz 写到标准输出。
+# 参数是架构，和给谁用：虚拟机（vm）还是 WSL（wsl）。
 set -eu
 arch=$1
+kind=$2
 # 标准输出只留给成品，别的话都走标准错误。
 exec 3>&1 1>&2
-apk add -q --no-cache erofs-utils xz kmod cpio
+apk add -q --no-cache erofs-utils xz kmod cpio tar
 
 root=/work/root
 out=/work/out
@@ -15,7 +17,9 @@ cp -L "/usr/share/apk/keys/$arch/"* $root/etc/apk/keys/
 # 目标架构可能和这里不一样，安装脚本跑不起来；它们做的事下面自己补上。
 # 虚拟机跑不了的那种架构的程序由它跑；它是静态的，容器里也用得上。
 case $arch in aarch64) qemu=qemu-x86_64 ;; *) qemu=qemu-aarch64 ;; esac
-grep -v "^#" /in/packages | xargs apk --arch "$arch" --root $root --initdb --no-scripts --no-cache -q add $qemu
+lists=/in/packages
+[ "$kind" = wsl ] || lists="$lists /in/packages-vm"
+grep -hv "^#" $lists | xargs apk --arch "$arch" --root $root --initdb --no-scripts --no-cache -q add $qemu
 apk --root $root list --installed 2>/dev/null | sort >$out/packages.txt
 
 # busybox 的命令链接，本来是安装脚本建的。
@@ -25,6 +29,24 @@ busybox --list-full | while read -r path; do
     ln -s /bin/busybox "$root/$path"
   }
 done
+
+# 用不着的包管理的数据，做成镜像以后不再装东西。
+forget_packages() {
+  rm -rf $root/var/cache/apk $root/lib/apk $root/etc/apk
+}
+
+# WSL 的发行版就是一份根文件系统，头一个进程和内核都是它自己的。时间和次序都定死，同样的内容做出来的才一样。
+if [ "$kind" = wsl ]; then
+  forget_packages
+  install -m 755 /in/guest $root/usr/sbin/runode-vm-guest
+  install -m 644 /in/wsl.conf $root/etc/wsl.conf
+  cp $out/packages.txt $root/
+  # 前两个 WSL 自己写，换新版时不去动它的；日志里记着做镜像的时间。
+  rm $root/etc/hosts $root/etc/hostname $root/var/log/apk.log
+  cd $root
+  tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - -- * | xz -T0 -9 >&3
+  exit
+fi
 
 # arm64 的内核是会自己解压的 EFI 程序，虚拟机要的是里面那份原样的。头里偏移 8 起是两个小端的 32 位数：压缩内容
 # 从哪里开始、有多长。
@@ -42,7 +64,7 @@ modules=$root/lib/modules/$release
 rm -rf $root/boot "$modules/kernel/sound" "$modules/kernel/drivers/gpu" "$modules/kernel/drivers/usb" \
   "$modules/kernel/drivers/media" "$modules/kernel/drivers/infiniband" "$modules/kernel/drivers/hid"
 rm -f "$modules/vmlinuz"
-rm -rf $root/var/cache/apk $root/lib/apk $root/etc/apk
+forget_packages
 depmod -b $root "$release"
 
 # 换到真正的根之前要用的模块，按依赖的先后。

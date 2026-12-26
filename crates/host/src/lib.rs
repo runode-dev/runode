@@ -56,6 +56,8 @@ pub use handoff::{
     TakeOverReport, peer_pid,
 };
 pub use idle::Stopped;
+#[cfg(windows)]
+pub use launch::launch_engine;
 #[cfg(unix)]
 pub use launch::{STATUS_FD, Successor, launch_successor};
 pub use launch::{

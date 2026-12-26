@@ -328,12 +328,12 @@ impl SettingsView {
 
 const DAEMON_ERROR: &str = "engine-daemon";
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 fn daemon_file() -> std::io::Result<std::path::PathBuf> {
     crate::engine_process::daemon_file()
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 fn daemon_file() -> std::io::Result<std::path::PathBuf> {
     Err(std::io::ErrorKind::Unsupported.into())
 }

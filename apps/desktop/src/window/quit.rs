@@ -221,7 +221,7 @@ pub fn quit_and_end_sessions(cx: &mut App) {
     cx.defer(|cx| {
         let window = super::front_any_window(cx);
         run(QuitAction::QuitAndEndSessions, window, cx, |cx| {
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", windows))]
             crate::engine_process::stop_soon();
             cx.quit();
         });

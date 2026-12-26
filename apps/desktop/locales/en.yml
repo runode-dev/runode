@@ -1016,7 +1016,7 @@ settings:
       hint: Run containers on this computer without installing anything else. It starts when you run a docker command and stops when idle.
     size: " %{size} to download."
     looking: Checking…
-    unsupported: This computer cannot run virtual machines, so Runode's engine is not available.
+    unsupported: Runode's engine cannot run on this computer.
     downloading: "Downloading, %{got} of %{total}"
     stopped: Stopped. It starts by itself when you run a docker command.
     starting: Starting…

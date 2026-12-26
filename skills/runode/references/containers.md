@@ -1,8 +1,8 @@
 # Docker and Kubernetes
 
-On a Mac, runode has a Docker engine of its own, with k3s if you want
-Kubernetes. It is off until someone enables it. Elsewhere, use the Docker that
-is installed there.
+On a Mac or a Windows PC, runode has a Docker engine of its own, with k3s if you
+want Kubernetes. It is off until someone enables it. On Linux, use the Docker
+that is installed there.
 
 ## See what there is first
 
@@ -32,10 +32,12 @@ itself when docker or kubectl connects and stops after a few idle minutes, so
 there is no need to start or stop it around your work. A container that is
 running keeps it on: remove the ones you started when you are done.
 
-Published ports open on localhost. Files under `/Users`, `/Volumes` and `/tmp`
-can be mounted with `-v`. In a container, `host.docker.internal` works with
-`--add-host host.docker.internal:host-gateway`. Images for the other
-architecture run with `--platform linux/amd64`.
+Published ports open on localhost. On macOS, files under `/Users`, `/Volumes`
+and `/tmp` can be mounted with `-v`; on Windows, files on any drive, like
+`-v C:\src:/src`. On macOS, a container started with
+`--add-host host.docker.internal:host-gateway` reaches servers on the Mac at
+`host.docker.internal`, if they listen on all addresses and not only on
+localhost. Images for the other architecture run with `--platform linux/amd64`.
 
 ## Kubernetes
 
@@ -48,6 +50,14 @@ kubectl --context runode apply -f shop.yaml
 Pods use the images you built without a registry; set `imagePullPolicy` to
 `Never` or `IfNotPresent`. NodePort and LoadBalancer services open on localhost
 at their own port.
+
+## On Windows
+
+The engine runs in WSL, 2.5.1 or newer. If that is missing, `enable` says which
+command installs or updates it; ask the user to run it, as it can need a
+restart. docker and kubectl reach the engine only while Runode or its host runs,
+published UDP ports do not open, and other computers cannot connect to a
+published port.
 
 ## When something is wrong
 

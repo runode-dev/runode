@@ -8,11 +8,13 @@ set -euo pipefail
 alpine=3.25
 aports="https://git.alpinelinux.org/aports"
 cat <<MARKDOWN
-The Linux image of Runode's own Docker engine. Runode downloads it when you turn the engine on.
+The Linux images of Runode's own Docker engine: \`runode-vm\` for macOS, \`runode-wsl\` for Windows. Runode downloads the
+one it needs when you turn the engine on.
 
-Its first process, \`runode-vm-guest\`, is built from this repository. Everything else is unmodified packages from
-Alpine Linux $alpine. Their build recipes and patches are in [aports]($aports/log/?h=$alpine-stable), and the original
-sources at <https://distfiles.alpinelinux.org/distfiles/v$alpine/>.
+\`runode-vm-guest\`, the program that runs the engine, is built from this repository. Everything else is unmodified
+packages from Alpine Linux $alpine. Their build recipes and patches are in
+[aports]($aports/log/?h=$alpine-stable), and the original sources at
+<https://distfiles.alpinelinux.org/distfiles/v$alpine/>.
 MARKDOWN
 for image in "$@"; do
   printf '\n### %s\n\n| Source package | Version | License |\n| --- | --- | --- |\n' "$(basename "$image")"

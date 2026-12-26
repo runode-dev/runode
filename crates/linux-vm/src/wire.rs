@@ -1,7 +1,10 @@
 //! 外面（跑引擎的进程）和小 Linux 里的 `runode-vm-guest` 说的话。
 //!
-//! 外面连里面的 vsock 端口 `PORT`，一条连接办一件事：头一行是 JSON 写的 `Open`，说这条连接接到哪里，之后照它的
-//! 说明走。镜像和 app 各发各的版，两边的写法一改就把 `VERSION` 加一，app 只用版本对得上的镜像。
+//! 一条连接办一件事：头一行是 JSON 写的 `Open`，说这条连接接到哪里，之后照它的说明走。macOS 上连的是里面的 vsock
+//! 端口 `PORT`。Windows 上 `Open::Control` 走里面那个程序的标准输入输出，省掉头一行；别的连 `Report::Hello` 里的
+//! `Door`，先 `knock`，之后两边的话都包在 `Framed` 里。
+//!
+//! 镜像和 app 各发各的版，两边的写法一改就把 `VERSION` 加一，app 只用版本对得上的镜像。
 
 use std::{
     io::{self, BufRead, Read, Write},
@@ -78,8 +81,12 @@ pub struct Share {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Report {
-    /// 头一句：里面说的是哪一版。
-    Hello { version: u32 },
+    /// 头一句：里面说的是哪一版；要从 localhost 连它时，门开在哪里。
+    Hello {
+        version: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        door: Option<Door>,
+    },
     /// dockerd 能连了。
     Docker,
     /// k3s 能连了，内容是它的 kubeconfig，里面的地址是 `127.0.0.1:6443`。
@@ -88,6 +95,13 @@ pub enum Report {
     Running(Running),
     /// 有一样没起来或者半路退出了，会再起；`log` 是它最后说的几行。
     Failed { what: Service, log: String },
+}
+
+/// 里面在 localhost 上等连接的端口。这台电脑上谁都连得到它，所以要说得出口令。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Door {
+    pub port: u16,
+    pub key: String,
 }
 
 /// 里面跑着的服务。
@@ -142,21 +156,50 @@ pub fn read_line<T: DeserializeOwned>(input: &mut impl BufRead) -> io::Result<Op
     if line.last() != Some(&b'\n') {
         return Err(io::Error::new(io::ErrorKind::InvalidData, "the line is cut short"));
     }
-    Ok(Some(serde_json::from_slice(&line)?))
+    // 不是 JSON 的多半是别的程序的报错，原文比哪里不合写法有用。
+    serde_json::from_slice(&line)
+        .map(Some)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, String::from_utf8_lossy(&line).trim().to_owned()))
 }
 
-/// 一个字节一个字节地读头一行，后面的字节一个也不多读：它们要原样转走。
-pub fn read_open(mut input: impl Read) -> io::Result<Open> {
+/// 一个字节一个字节地读一行，后面的字节一个也不多读：它们要原样转走。
+fn read_short_line(mut input: impl Read) -> io::Result<Vec<u8>> {
     let mut line = Vec::new();
     let mut byte = [0];
     while line.len() < 256 {
         input.read_exact(&mut byte)?;
         if byte[0] == b'\n' {
-            return Ok(serde_json::from_slice(&line)?);
+            return Ok(line);
         }
         line.push(byte[0]);
     }
     Err(io::Error::new(io::ErrorKind::InvalidData, "the first line is too long"))
+}
+
+/// 读头一行，后面的字节留着。
+pub fn read_open(input: impl Read) -> io::Result<Open> {
+    Ok(serde_json::from_slice(&read_short_line(input)?)?)
+}
+
+/// 连上 `Door` 以后先说口令和要接到哪里，等里面答应。答应了才是里面在听，不是别的程序占着这个端口。
+pub fn knock(mut stream: impl Read + Write, key: &str, open: &Open) -> io::Result<()> {
+    let mut lines = format!("{key}\n").into_bytes();
+    write_line(&mut lines, open)?;
+    stream.write_all(&lines)?;
+    match read_short_line(stream)?.as_slice() {
+        [] => Ok(()),
+        _ => Err(io::Error::new(io::ErrorKind::InvalidData, "another program answers")),
+    }
+}
+
+/// 听连上 `Door` 的说口令，对了才答应。
+pub fn let_in(mut stream: impl Read + Write, key: &str) -> io::Result<Open> {
+    if read_short_line(&mut stream)? != key.as_bytes() {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    let open = read_open(&mut stream)?;
+    stream.write_all(b"\n")?;
+    Ok(open)
 }
 
 /// 写一个 UDP 包：两个字节的长度（高位在前），后面是内容。

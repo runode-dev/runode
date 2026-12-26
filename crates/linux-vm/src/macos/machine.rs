@@ -2,7 +2,7 @@
 
 use std::{
     fs::File,
-    io,
+    io::{self, Read, Write},
     os::{
         fd::{BorrowedFd, OwnedFd},
         unix::net::UnixStream,
@@ -30,6 +30,8 @@ use objc2_virtualization::{
     VZVirtioSocketDevice, VZVirtioSocketDeviceConfiguration, VZVirtualMachine, VZVirtualMachineConfiguration,
     VZVirtualMachineDelegate,
 };
+
+use crate::wire::{self, Open, write_line};
 
 /// 连虚拟机里的端口最多等多久。
 const CONNECT_LIMIT: Duration = Duration::from_secs(5);
@@ -189,8 +191,21 @@ impl Machine {
         Ok(machine)
     }
 
+    /// 连进虚拟机，接到 `open` 说的地方。
+    pub fn connect(&self, open: &Open) -> io::Result<UnixStream> {
+        let stream = self.dial(wire::PORT)?;
+        write_line(&stream, open)?;
+        Ok(stream)
+    }
+
+    /// 管着整台机器的那条连接，读和写的两头。内核还没开好时连不上。
+    pub fn control(&self) -> io::Result<(Box<dyn Read + Send>, Box<dyn Write + Send>)> {
+        let stream = self.connect(&Open::Control)?;
+        Ok((Box::new(stream.try_clone()?), Box::new(stream)))
+    }
+
     /// 连虚拟机里的 vsock 端口。
-    pub fn connect(&self, port: u32) -> io::Result<UnixStream> {
+    fn dial(&self, port: u32) -> io::Result<UnixStream> {
         let (told, connected) = mpsc::channel();
         let vm = OnQueue(self.vm.clone());
         self.queue.exec_async(move || {

@@ -63,6 +63,9 @@ pub fn run(stay: bool) -> i32 {
             return 1;
         }
     }
+    // 宿主跑着，docker 才连得上自带的引擎：没有 app 开着时也一样。
+    #[cfg(windows)]
+    std::thread::spawn(crate::engine_process::refresh);
     serve(&host, if stay { Duration::MAX } else { IDLE_EXIT });
     0
 }

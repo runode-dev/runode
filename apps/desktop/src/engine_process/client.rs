@@ -4,21 +4,20 @@ use std::{
     ffi::OsString,
     fs, io,
     io::{BufRead, BufReader, Write},
-    os::unix::{fs::MetadataExt, net::UnixStream},
     path::{Path, PathBuf},
     thread,
     time::{Duration, Instant},
 };
 
-use runode_autostart::engine::{self as agent, Sockets};
 use runode_linux_vm::Package;
 use runode_paths::Dirs;
 use runode_types::{
     container::EngineKind,
-    engine::{EngineCommand, EngineSettings, EngineStatus, KUBERNETES_PORT, OwnEngine},
+    engine::{EngineCommand, EngineSettings, EngineStatus, OwnEngine},
 };
 
-use super::{Answer, Ask, DOCKER, GLANCE, KUBERNETES, UNLINKED, WATCH_WAIT, tools};
+use super::{Answer, Ask, DOCKER, GLANCE, UNLINKED, WATCH_WAIT, platform, tools};
+use crate::host_client::UnixStream;
 
 /// 等引擎的进程起来最多这么久：刚退出过时 launchd 要隔十秒才肯再拉起。
 const LAUNCH_WAIT: Duration = Duration::from_secs(15);
@@ -64,7 +63,9 @@ fn ask(dirs: &Dirs, ask: &Ask) -> io::Result<Answer> {
 /// 有 `limit` 时最多等这么久。
 fn ask_within(dirs: &Dirs, ask: &Ask, limit: Option<Duration>) -> io::Result<Answer> {
     let socket = dirs.engine_socket_file("").ok_or(io::ErrorKind::NotFound)?;
-    let stream = UnixStream::connect(socket)?;
+    // Windows 上没人听时报的错有好几种。
+    let absent = |err| if cfg!(windows) { io::ErrorKind::NotFound.into() } else { err };
+    let stream = UnixStream::connect(socket).map_err(absent)?;
     stream.set_read_timeout(limit)?;
     let mut line = serde_json::to_vec(ask)?;
     line.push(b'\n');
@@ -88,7 +89,7 @@ fn status(dirs: &Dirs, seen: Option<EngineStatus>) -> EngineStatus {
         if seen.as_ref() != Some(&off) || Instant::now() >= deadline {
             return off;
         }
-        thread::sleep(if agent::is_installed(dirs) { POLL } else { DISABLED_POLL });
+        thread::sleep(if platform::is_enabled(dirs) { POLL } else { DISABLED_POLL });
     }
 }
 
@@ -110,11 +111,11 @@ pub(crate) fn answer(seen: Option<EngineStatus>) -> io::Result<Option<OwnEngine>
     wanted.retain(|package| !package.is_installed(&root));
     let (cpus, memory) = runode_linux_vm::computer();
     Ok(Some(OwnEngine {
-        enabled: agent::is_installed(&dirs),
+        enabled: platform::is_enabled(&dirs),
         settings,
         status,
         to_download: wanted.iter().map(|package| package.download_size()).sum(),
-        disk_used: fs::metadata(runode_linux_vm::data_disk(&root)).map_or(0, |disk| disk.blocks() * 512),
+        disk_used: fs::metadata(runode_linux_vm::data_disk(&root)).map_or(0, |disk| platform::size_on_disk(&disk)),
         cpus,
         memory,
     }))
@@ -131,16 +132,17 @@ pub(crate) fn command(command: &EngineCommand) -> io::Result<()> {
     match command {
         EngineCommand::Enable { current } => {
             if !runode_linux_vm::supported() {
-                return Err(io::Error::new(io::ErrorKind::Unsupported, "this computer cannot run virtual machines"));
+                return Err(io::Error::new(io::ErrorKind::Unsupported, "this computer cannot run the engine"));
             }
+            platform::require()?;
             dirs.create_runtime_dir()?;
             save(&root, settings(&root)?)?;
             fs::write(root.join(UNLINKED), serde_json::to_vec(current)?)?;
-            register(&dirs)?;
+            platform::register(&dirs)?;
             start(&dirs, &root)
         }
         EngineCommand::Start => start(&dirs, &root),
-        EngineCommand::Stop => stop(&dirs),
+        EngineCommand::Stop => stop(&dirs, &Ask::Stop),
         EngineCommand::Set { settings } => {
             save(&root, *settings)?;
             let _ = ask(&dirs, &Ask::Reload);
@@ -150,22 +152,22 @@ pub(crate) fn command(command: &EngineCommand) -> io::Result<()> {
         EngineCommand::Delete => {
             disable(&dirs, &root)?;
             tools::unlink_plugins(&root);
+            platform::remove_machine(&root)?;
             if root.exists() { fs::remove_dir_all(&root) } else { Ok(()) }
         }
     }
 }
 
 fn start(dirs: &Dirs, root: &Path) -> io::Result<()> {
-    // launchd 登记完，过一会儿 socket 才出现。
-    retry(|| wake(dirs))?;
-    if root.join(UNLINKED).exists() {
+    platform::wake(dirs)?;
+    if cfg!(windows) || root.join(UNLINKED).exists() {
         retry(|| ask(dirs, &Ask::Link))?;
     }
     Ok(())
 }
 
 /// 照 `POLL` 试到办成，最多试 `LAUNCH_WAIT`。
-fn retry<T>(mut attempt: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+pub(super) fn retry<T>(mut attempt: impl FnMut() -> io::Result<T>) -> io::Result<T> {
     let deadline = Instant::now() + LAUNCH_WAIT;
     loop {
         match attempt() {
@@ -175,26 +177,14 @@ fn retry<T>(mut attempt: impl FnMut() -> io::Result<T>) -> io::Result<T> {
     }
 }
 
-fn register(dirs: &Dirs) -> io::Result<()> {
-    let docker = dirs.engine_socket_file(DOCKER).ok_or_else(|| io::Error::other("the socket path is too long"))?;
-    let sockets = Sockets { docker: (DOCKER, &docker), kubernetes: (KUBERNETES, KUBERNETES_PORT) };
-    agent::install(dirs, &runode_paths::runode_exe()?, &sockets)
-}
-
-/// app 换过地方时，让 launchd 改从新地方拉起引擎；没启用时什么也不做。
+/// app 或宿主起来时，让启用着的引擎有人连就能起来；没启用时什么也不做。
 pub(crate) fn refresh() {
     let dirs = Dirs::from_env();
-    if agent::is_installed(&dirs)
-        && let Err(err) = register(&dirs)
+    if platform::is_enabled(&dirs)
+        && let Err(err) = platform::refresh(&dirs)
     {
-        tracing::warn!("cannot register the engine again: {err}");
+        tracing::warn!("cannot get the engine ready: {err}");
     }
-}
-
-/// 连一下 docker 的 socket，launchd 就会拉起引擎的进程，它接下连接就开始启动。
-fn wake(dirs: &Dirs) -> io::Result<()> {
-    let docker = dirs.engine_socket_file(DOCKER).ok_or(io::ErrorKind::NotFound)?;
-    UnixStream::connect(docker).map(drop)
 }
 
 /// dockerd 的配置文件，没有就先建一个空的。
@@ -208,10 +198,15 @@ pub(crate) fn daemon_file() -> io::Result<PathBuf> {
     Ok(file)
 }
 
+/// 停下引擎用的吩咐。Windows 上它的进程不会自己退出，一起结束。
+fn halt() -> Ask {
+    if cfg!(windows) { Ask::Quit } else { Ask::Stop }
+}
+
 /// 让引擎停下，不等它停好；没在跑时什么也不做。
 pub(crate) fn stop_soon() {
     if let Some(stream) = Dirs::from_env().engine_socket_file("").and_then(|socket| UnixStream::connect(socket).ok())
-        && let Ok(mut line) = serde_json::to_vec(&Ask::Stop)
+        && let Ok(mut line) = serde_json::to_vec(&halt())
     {
         line.push(b'\n');
         let _ = (&stream).write_all(&line);
@@ -219,16 +214,16 @@ pub(crate) fn stop_soon() {
 }
 
 /// 没在跑的不用停。
-fn stop(dirs: &Dirs) -> io::Result<()> {
-    match ask(dirs, &Ask::Stop) {
+fn stop(dirs: &Dirs, how: &Ask) -> io::Result<()> {
+    match ask(dirs, how) {
         Err(err) if !matches!(err.kind(), io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused) => Err(err),
         _ => Ok(()),
     }
 }
 
 fn disable(dirs: &Dirs, root: &Path) -> io::Result<()> {
-    stop(dirs)?;
-    agent::uninstall(dirs)?;
+    stop(dirs, &halt())?;
+    platform::unregister(dirs)?;
     for socket in ["", DOCKER, GLANCE] {
         if let Some(socket) = dirs.engine_socket_file(socket) {
             let _ = fs::remove_file(socket);
@@ -244,7 +239,7 @@ pub(crate) fn reach(kind: EngineKind) -> Option<String> {
     let dirs = Dirs::from_env();
     let answer = ask(&dirs, &Ask::Status { seen: None }).ok()?;
     match kind {
-        EngineKind::Docker => Some(format!("unix://{}", dirs.engine_socket_file(GLANCE)?.display())),
+        EngineKind::Docker => platform::endpoint(&dirs, GLANCE),
         EngineKind::Kubernetes => Some(format!("https://127.0.0.1:{}", answer.glance)),
     }
 }

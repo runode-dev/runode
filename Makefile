@@ -46,7 +46,7 @@ WINDOWS_PROFILE ?= debug
 windows-zip: ## 经 ssh 在 Windows 机器上编出装到 SSH 远端用的 zip，取回到 target/windows
 	WINDOWS_HOST=$(WINDOWS_HOST) WINDOWS_PROFILE=$(WINDOWS_PROFILE) scripts/windows-zip.sh
 
-# 做哪几种架构的，例如 make vm-image VM_ARCH="aarch64 x86_64"；不给时做这台电脑的。
+# 做哪几种架构的，例如 make vm-image VM_ARCH="aarch64 x86_64"，Windows 上用的是 wsl-x86_64；不给时做这台电脑的。
 VM_ARCH ?=
 
 vm-image: ## 做自带的 Docker 引擎用的虚拟机镜像，要能用的 docker，产物在 target/vm-image

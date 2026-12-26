@@ -1,10 +1,14 @@
 //! 外面和小 Linux 里说的话：写出来的能读回去，读坏的报错。
 
-use std::io::{BufReader, Cursor, Read};
+use std::{
+    io::{BufReader, Cursor, Read, Write},
+    net::{TcpListener, TcpStream},
+    thread,
+};
 
 use runode_linux_vm::wire::{
-    DATAGRAM_LIMIT, Open, Order, Published, Report, Running, Service, Share, Start, Transport, read_datagram,
-    read_line, read_open, write_datagram, write_line,
+    DATAGRAM_LIMIT, Door, Open, Order, Published, Report, Running, Service, Share, Start, Transport, knock, let_in,
+    read_datagram, read_line, read_open, write_datagram, write_line,
 };
 
 #[test]
@@ -36,7 +40,8 @@ fn every_order_and_report_reads_back() {
 
     let published = Published { port: 8080, transport: Transport::Tcp, address: Some("127.0.0.1".parse().unwrap()) };
     let reports = [
-        Report::Hello { version: 1 },
+        Report::Hello { version: 1, door: None },
+        Report::Hello { version: 1, door: Some(Door { port: 40_000, key: "secret".into() }) },
         Report::Docker,
         Report::Kubernetes { config: "apiVersion: v1\n".into() },
         Report::Running(Running { containers: 2, ports: vec![published] }),
@@ -49,9 +54,44 @@ fn every_order_and_report_reads_back() {
     }
 }
 
+/// 已经发布的镜像头一句没有 `door`。
+#[test]
+fn a_hello_without_a_door_reads() {
+    let hello: Report = read_line(&mut b"{\"hello\":{\"version\":1}}\n".as_slice()).unwrap().unwrap();
+    assert_eq!(hello, Report::Hello { version: 1, door: None });
+}
+
 #[test]
 fn a_line_cut_short_is_an_error() {
     assert!(read_line::<Order>(&mut b"\"shutdown\"".as_slice()).is_err());
+}
+
+/// 起不来时 wsl.exe 把原因写在标准输出上。
+#[test]
+fn a_line_from_another_program_is_the_error() {
+    let err = read_line::<Report>(&mut b"There is no distribution.\r\nError code: 1\r\n".as_slice()).unwrap_err();
+    assert_eq!(err.to_string(), "There is no distribution.");
+}
+
+/// 连上一扇口令是 `secret` 的门，说 `key`，对了就读里面接着说的。
+fn visit(key: &str) -> std::io::Result<String> {
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let visitor = TcpStream::connect(listener.local_addr()?)?;
+    let inside = thread::spawn(move || {
+        let mut stream = listener.accept()?.0;
+        assert_eq!(let_in(&stream, "secret")?, Open::Docker);
+        stream.write_all(b"welcome")
+    });
+    let mut said = String::new();
+    let answered = knock(&visitor, key, &Open::Docker).and_then(|()| (&visitor).read_to_string(&mut said));
+    assert_eq!(inside.join().unwrap().is_ok(), answered.is_ok());
+    answered.map(|_| said)
+}
+
+#[test]
+fn only_the_right_key_opens_the_door() {
+    assert_eq!(visit("secret").unwrap(), "welcome");
+    assert!(visit("guess").is_err());
 }
 
 /// 头一行后面紧跟着的字节是别人的话，要原样留给转发的那一段。

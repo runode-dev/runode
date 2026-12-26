@@ -24,16 +24,22 @@ pub fn keep(guest: &Arc<Guest>, daemon_json: &str) -> io::Result<()> {
     fs::create_dir_all("/etc/docker")?;
     // 写坏了的原样交给 dockerd，让它说哪里不对。
     fs::write("/etc/docker/daemon.json", settings.map_or_else(|| daemon_json.to_owned(), |it| it.to_string()))?;
-    guest.docker.keep(guest, || {
+    // `docker run --add-host 名字:host-gateway` 说的是外面的电脑，dockerd 自己会当成这台小 Linux。WSL 的网关不一定是外面
+    // 的电脑，随 dockerd。用户自己定了的，命令行上再写它不肯起。
+    let names_gateway = !guest.in_wsl() && !daemon_json.contains("host-gateway-ip");
+    guest.docker.keep(guest, move || {
         // 找不到 containerd 它隔很久才再找，等有了再起。
         let start = Instant::now();
         while !Path::new(containerd::SOCKET).exists() && start.elapsed() < Duration::from_secs(10) {
             thread::sleep(Duration::from_millis(5));
         }
-        // 容器的 DNS 照这时的 `/etc/resolv.conf` 定，拿到地址才有。
-        wait_for_network(Duration::from_secs(5));
+        // 容器的 DNS 照这时的 `/etc/resolv.conf` 定，接上网才有。
+        let gateway = wait_for_network(Duration::from_secs(5));
         let mut command = Command::new("dockerd");
         command.args(["-H", &format!("unix://{SOCKET}")]);
+        if let Some(gateway) = gateway.filter(|_| names_gateway) {
+            command.args(["--host-gateway-ip", &gateway.to_string()]);
+        }
         command
     });
     let guest = Arc::clone(guest);

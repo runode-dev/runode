@@ -10,13 +10,27 @@ publish.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 
-[target.'cfg(target_os = "macos")'.dependencies]
-runode-paths.workspace = true
+[target.'cfg(any(target_os = "macos", windows))'.dependencies]
 runode-subprocess.workspace = true
 runode-types.workspace = true
 tracing.workspace = true
-libc.workspace = true
 sha2.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_System_Pipes",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+runode-paths.workspace = true
+libc.workspace = true
 socket2.workspace = true
 objc2.workspace = true
 objc2-foundation = { workspace = true, features = ["std", "NSArray", "NSError", "NSFileHandle", "NSProcessInfo", "NSString", "NSURL", "NSValue"] }

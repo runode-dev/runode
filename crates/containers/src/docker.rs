@@ -49,7 +49,11 @@ pub(crate) fn any_running(skip: impl Fn(&Path) -> bool) -> io::Result<bool> {
 
 /// `endpoint` 是这台电脑上的 socket 或命名管道时，它的真实路径：`/var/run/docker.sock` 常是指向别处的符号链接。
 fn local_socket(endpoint: &str) -> Option<PathBuf> {
-    let path = endpoint.strip_prefix("unix://").or_else(|| endpoint.strip_prefix("npipe://"))?;
+    // 命名管道一打开就是连上去，不解析。
+    if let Some(pipe) = endpoint.strip_prefix("npipe://") {
+        return Some(pipe.into());
+    }
+    let path = endpoint.strip_prefix("unix://")?;
     Some(fs::canonicalize(path).unwrap_or_else(|_| path.into()))
 }
 

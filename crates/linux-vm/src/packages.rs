@@ -3,7 +3,6 @@
 use std::{
     fs,
     io::{self, Read},
-    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::Command,
     sync::atomic::{AtomicBool, Ordering},
@@ -28,7 +27,7 @@ const UNPACK_LIMIT: Duration = Duration::from_secs(120);
 /// 虚拟机的镜像、k3s，以及用户没装时给用户用的命令行工具。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Package {
-    /// 内核、initramfs 和根文件系统。
+    /// 虚拟机的内核、initramfs 和根文件系统；Windows 上是 WSL 发行版的根文件系统。
     Image,
     K3s,
     Docker,
@@ -57,16 +56,20 @@ impl Source {
 }
 
 impl Package {
-    /// 装好以后在 `root` 下的哪里：镜像是一个目录，别的是一个可执行文件。
+    /// 装好以后在 `root` 下的哪里：镜像是一个目录，在 Windows 上是发行版的磁盘文件；别的是一个可执行文件。
     pub fn path(self, root: &Path) -> PathBuf {
-        root.join(match self {
-            Self::Image => "image",
-            Self::K3s => "tools/k3s",
-            Self::Docker => "bin/docker",
-            Self::Compose => "cli-plugins/docker-compose",
-            Self::Buildx => "cli-plugins/docker-buildx",
-            Self::Kubectl => "bin/kubectl",
-        })
+        let program = |name: &str| root.join(name).with_extension(std::env::consts::EXE_EXTENSION);
+        match self {
+            #[cfg(windows)]
+            Self::Image => crate::windows::data_disk(root),
+            #[cfg(not(windows))]
+            Self::Image => root.join("image"),
+            Self::K3s => root.join("tools/k3s"),
+            Self::Docker => program("bin/docker"),
+            Self::Compose => program("cli-plugins/docker-compose"),
+            Self::Buildx => program("cli-plugins/docker-buildx"),
+            Self::Kubectl => program("bin/kubectl"),
+        }
     }
 
     /// 记着装的是哪一份：内容是它的 SHA-256。
@@ -84,18 +87,60 @@ impl Package {
         self.source().size
     }
 
+    /// 给 x86-64 的 Windows 的那份。
+    #[cfg(windows)]
+    fn source(self) -> Source {
+        match self {
+            Self::Image => Source {
+                url: None,
+                size: 40_330_500,
+                sha256: "d235ad51b852b7f3484299200500510bbaae9d5218c13d3aa4ec5a4873afa256",
+            },
+            Self::K3s => Source {
+                url: Some("https://github.com/k3s-io/k3s/releases/download/v1.37.4%2Bk3s1/k3s"),
+                size: 81_477_794,
+                sha256: "ad6b0a993104a25431e33689048daa021c446e0dbe084da22ab3efe4cea65107",
+            },
+            Self::Docker => Source {
+                url: Some("https://download.docker.com/win/static/stable/x86_64/docker-29.10.2.zip"),
+                size: 54_092_216,
+                sha256: "3438bfa948dbdc580c02d2f8679589a3ff18876192ee5ec999275b27a67b54bf",
+            },
+            Self::Compose => Source {
+                url: Some(
+                    "https://github.com/docker/compose/releases/download/v5.8.1/docker-compose-windows-x86_64.exe",
+                ),
+                size: 34_348_032,
+                sha256: "7a0e8c884521adfb5dbf7c6250f89172cd7f5cb68ce284c401cc3fe1a116f988",
+            },
+            Self::Buildx => Source {
+                url: Some(
+                    "https://github.com/docker/buildx/releases/download/v0.39.1/buildx-v0.39.1.windows-amd64.exe",
+                ),
+                size: 69_929_000,
+                sha256: "4a665d2c71f6f87a42313cb8847b8e834e2dfb1626a1b57fcdbaacf41a6c8387",
+            },
+            Self::Kubectl => Source {
+                url: Some("https://dl.k8s.io/release/v1.37.4/bin/windows/amd64/kubectl.exe"),
+                size: 63_541_760,
+                sha256: "f167b827e2592ab050128d6d73c6d369fad6e6092b89c27ef1c48b923688acee",
+            },
+        }
+    }
+
     /// 给这台电脑的架构的那份。
+    #[cfg(not(windows))]
     fn source(self) -> Source {
         match (self, cfg!(target_arch = "aarch64")) {
             (Self::Image, true) => Source {
                 url: None,
-                size: 67_275_252,
-                sha256: "255bf0c9aa6674a3eaf26df3b676afc45af09f34d1c1fdcd1337fe102971bbfe",
+                size: 67_310_692,
+                sha256: "6e0a7935d121fdca6b867dceef26702a096091e815186cb1956d7de8b3abe92d",
             },
             (Self::Image, false) => Source {
                 url: None,
-                size: 83_600_712,
-                sha256: "bda1fdd5cb8326bd2361759b88f4ecdbf2e34ceecbfce03e9bed080ef9190d50",
+                size: 83_676_092,
+                sha256: "8e4aa8c668edab979ff68be1d08d5a1c02347b7d87fad9811cf8530339b5ecc0",
             },
             (Self::K3s, true) => Source {
                 url: Some("https://github.com/k3s-io/k3s/releases/download/v1.37.4%2Bk3s1/k3s-arm64"),
@@ -231,6 +276,12 @@ fn verify(source: &Source, part: &Path) -> io::Result<()> {
 fn put(package: Package, root: &Path, part: &Path) -> io::Result<()> {
     let path = package.path(root);
     fs::create_dir_all(path.parent().unwrap_or(root))?;
+    #[cfg(windows)]
+    if package == Package::Image {
+        remove(&package.receipt(root))?;
+        crate::windows::put_distro(root, part)?;
+        return finish(package, root, part);
+    }
     let fresh = path.with_extension("new");
     remove(&fresh)?;
     match package {
@@ -242,26 +293,40 @@ fn put(package: Package, root: &Path, part: &Path) -> io::Result<()> {
             let unpacked = path.with_extension("unpacked");
             remove(&unpacked)?;
             fs::create_dir(&unpacked)?;
-            unpack(part, &unpacked, &["docker/docker"])?;
-            fs::rename(unpacked.join("docker/docker"), &fresh)?;
+            let program = format!("docker/docker{}", std::env::consts::EXE_SUFFIX);
+            unpack(part, &unpacked, &[&program])?;
+            fs::rename(unpacked.join(program), &fresh)?;
             remove(&unpacked)?;
         }
         _ => {
             fs::copy(part, &fresh)?;
-            fs::set_permissions(&fresh, fs::Permissions::from_mode(0o755))?;
+            #[cfg(unix)]
+            fs::set_permissions(&fresh, std::os::unix::fs::PermissionsExt::from_mode(0o755))?;
         }
     }
     // 换到一半停了的，收据对不上，下次重装。
     remove(&package.receipt(root))?;
-    remove(&path)?;
+    // Windows 上正在跑的程序删不掉，但能挪开，下次换的时候再删。
+    let old = path.with_extension("old");
+    let _ = remove(&old);
+    remove(&path).or_else(|_| fs::rename(&path, &old))?;
     fs::rename(&fresh, &path)?;
+    finish(package, root, part)
+}
+
+/// 写下装的是哪一份，下载的文件用不着了。
+fn finish(package: Package, root: &Path, part: &Path) -> io::Result<()> {
     fs::write(package.receipt(root), package.source().sha256)?;
     fs::remove_file(part)
 }
 
-/// 只解出 `files`。macOS 自带的 tar 认得出是用什么压的。
+/// 只解出 `files`。macOS 和 Windows 自带的 tar 认得出是用什么压的，zip 也认得。
 fn unpack(archive: &Path, to: &Path, files: &[&str]) -> io::Result<()> {
-    let mut command = Command::new("/usr/bin/tar");
+    #[cfg(windows)]
+    let tar = crate::windows::system_program("tar.exe");
+    #[cfg(not(windows))]
+    let tar = "/usr/bin/tar";
+    let mut command = Command::new(tar);
     command.arg("-xf").arg(archive).arg("-C").arg(to).args(files);
     match output_within(&mut command, UNPACK_LIMIT) {
         Ok(output) if output.status.success() => Ok(()),
@@ -309,15 +374,16 @@ mod tests {
     #[test]
     fn an_older_copy_is_replaced() {
         let root = std::env::temp_dir().join(format!("runode-package-swap-{}", std::process::id()));
+        let kubectl = Package::Kubectl.path(&root);
         fs::create_dir_all(root.join("bin")).unwrap();
-        fs::write(root.join("bin/kubectl"), "old").unwrap();
+        fs::write(&kubectl, "old").unwrap();
         fs::write(root.join("bin/kubectl.sha256"), "old").unwrap();
         assert!(!Package::Kubectl.is_installed(&root));
         let part = root.join("part");
         fs::write(&part, "new").unwrap();
         put(Package::Kubectl, &root, &part).unwrap();
         assert!(Package::Kubectl.is_installed(&root));
-        assert_eq!(fs::read_to_string(root.join("bin/kubectl")).unwrap(), "new");
+        assert_eq!(fs::read_to_string(kubectl).unwrap(), "new");
         assert!(!part.exists());
         fs::remove_dir_all(&root).unwrap();
     }

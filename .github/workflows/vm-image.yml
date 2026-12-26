@@ -1,4 +1,4 @@
-# 做自带的 Docker 引擎用的虚拟机镜像，手动触发，两种架构一起做。产物下载下来放进 target/vm-image，
+# 做自带的 Docker 引擎用的虚拟机镜像和 WSL 的根文件系统，手动触发，一起做。产物下载下来放进 target/vm-image，
 # 用 crates/linux-vm/image/push.sh 推到 app 下载它的仓库，再把大小和 SHA-256 写进 runode-linux-vm 的 `Package::source`。
 # 装了哪些软件包写在 `vm-<版本>` 这个 Release 的说明里（notes.md），仓库里的镜像指着它。建 Release 要带
 # `--latest=false`：app 的自动更新和安装脚本从 releases/latest 下载，那里得一直是 app 的版本。
@@ -22,7 +22,7 @@ jobs:
       - name: 拉 libghostty-rs 子模块
         run: git submodule update --init --depth 1 vendor/libghostty-rs
       - name: 做镜像
-        run: make vm-image VM_ARCH="aarch64 x86_64"
+        run: make vm-image VM_ARCH="aarch64 x86_64 wsl-x86_64"
       - name: 列出大小和 SHA-256
         run: |
           cd target/vm-image

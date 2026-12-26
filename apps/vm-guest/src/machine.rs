@@ -4,6 +4,7 @@ use std::{
     ffi::{CStr, CString},
     fs::{self, File},
     io,
+    net::{Ipv4Addr, TcpListener},
     os::{
         fd::{AsRawFd, FromRawFd, OwnedFd},
         unix::{ffi::OsStrExt, net::UnixStream},
@@ -210,8 +211,29 @@ impl Listener {
     }
 }
 
+/// 不再听，正等在 `accept` 里的线程随之醒来、出错。
+pub fn stop_listening(listener: &TcpListener) {
+    // SAFETY: 描述符开着，不碰内存。
+    unsafe { libc::shutdown(listener.as_raw_fd(), libc::SHUT_RD) };
+}
+
+/// 默认的网关。
+pub fn gateway() -> Option<Ipv4Addr> {
+    default_gateway(&fs::read_to_string("/proc/net/route").ok()?)
+}
+
+/// `/proc/net/route` 里默认的网关：一行一条，第二、三列是目的地和网关，都是网络序的地址当成本机的整数写的。
+fn default_gateway(routes: &str) -> Option<Ipv4Addr> {
+    routes.lines().find_map(|route| {
+        let mut fields = route.split_whitespace().skip(1);
+        let gateway = fields.next().filter(|to| *to == "00000000").and(fields.next())?;
+        let gateway = u32::from_str_radix(gateway, 16).ok().filter(|gateway| *gateway != 0)?;
+        Some(gateway.to_ne_bytes().into())
+    })
+}
+
 /// 网卡 `name` 的 IPv4 地址。
-pub fn address_of(name: &CStr) -> Option<std::net::Ipv4Addr> {
+pub fn address_of(name: &CStr) -> Option<Ipv4Addr> {
     let mut list = std::ptr::null_mut();
     // SAFETY: 传的是可写的指针，成功后由 `freeifaddrs` 释放。
     check(unsafe { libc::getifaddrs(&raw mut list) }).ok()?;
@@ -234,4 +256,19 @@ pub fn address_of(name: &CStr) -> Option<std::net::Ipv4Addr> {
         libc::freeifaddrs(list);
     }
     found
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_the_default_gateway() {
+        let hex = |address: [u8; 4]| format!("{:08X}", u32::from_ne_bytes(address));
+        let head = "Iface\tDestination\tGateway \tFlags\n";
+        let near = format!("eth0\t{}\t00000000\t0001\n", hex([192, 168, 64, 0]));
+        let out = format!("eth0\t00000000\t{}\t0003\n", hex([192, 168, 64, 1]));
+        assert_eq!(default_gateway(&format!("{head}{near}{out}")), Some(Ipv4Addr::new(192, 168, 64, 1)));
+        assert_eq!(default_gateway(&format!("{head}{near}")), None);
+    }
 }

@@ -1,17 +1,12 @@
-# 根文件系统里装的 Alpine 软件包，一行一个。`linux-virt` 的内核另外取出来，这里只留它的模块。
+# 根文件系统里装的 Alpine 软件包，一行一个。
 alpine-baselayout
 busybox
 busybox-binsh
 musl-utils
 ca-certificates-bundle
 tzdata
-# 挂载、检查和撑大数据盘。
-e2fsprogs
-e2fsprogs-extra
-util-linux-misc
 # 按依赖载模块。
 kmod
-linux-virt
 # dockerd、它和 k3s 共用的 containerd，以及 containerd 要的 runc；k3s 用时另外下载。
 docker-engine
 containerd

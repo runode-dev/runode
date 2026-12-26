@@ -1,10 +1,14 @@
 //! 在 macOS 上跑这台小 Linux。
 
-mod engine;
+mod boot;
 mod forward;
 mod launchd;
 mod machine;
 
-pub use engine::{Engine, Options, Use, daemon_json, data_disk};
+/// 连进虚拟机的一条连接。
+pub type Stream = std::os::unix::net::UnixStream;
+
+pub use boot::{boot, data_disk};
+pub use forward::Forwards;
 pub use launchd::activated;
-pub use machine::{computer, supported};
+pub use machine::{Machine, computer, supported};

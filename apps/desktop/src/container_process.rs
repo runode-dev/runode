@@ -32,7 +32,7 @@ pub fn run() -> i32 {
     if let Some(path) = tool_path(&dirs) {
         runode_containers::set_path(path);
     }
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     runode_containers::set_own(runode_types::engine::CONTEXT, crate::engine_process::reach);
     let (listener, socket, _lock) = match listen(&dirs, dirs.containers_socket_file(), dirs.containers_lock_file()) {
         Ok(listening) => listening,
@@ -52,7 +52,7 @@ pub fn run() -> i32 {
 
 /// 这台电脑上有没有容器在跑，不为它拉起哪个引擎；`procs` 是现在的进程表。会阻塞一小会儿。
 pub(crate) fn any_running(procs: &Procs) -> bool {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     if crate::engine_process::runs_container() {
         return true;
     }
@@ -82,17 +82,21 @@ fn ask_docker() -> bool {
     }
     let own = dirs.runtime_dir().and_then(|dir| std::fs::canonicalize(dir).ok());
     runode_containers::any_running(|socket| {
-        // 这两处的 socket 有人连就会拉起停着的引擎：自带的，和 systemd 替 dockerd、podman 占着的。后者的容器都在进程表里。
-        socket.parent() == own.as_deref() || cfg!(target_os = "linux") && socket.starts_with("/run")
+        // 这几处有人连就会拉起停着的引擎：自带的（Windows 上是管道），和 systemd 替 dockerd、podman 占着的。后者的容器都
+        // 在进程表里。
+        let is_own_pipe = || socket.file_name().is_some_and(|pipe| pipe.as_encoded_bytes().starts_with(b"runode-"));
+        socket.parent() == own.as_deref()
+            || cfg!(windows) && is_own_pipe()
+            || cfg!(target_os = "linux") && socket.starts_with("/run")
     })
 }
 
 /// 找 docker 和 kubectl 用的 PATH，自带的引擎下载的那份排在最后。
 pub(crate) fn tool_path(dirs: &runode_paths::Dirs) -> Option<std::ffi::OsString> {
     let path = crate::process_env::user_path(None);
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     let path = path.map(|path| crate::engine_process::with_bin_dir(path, dirs));
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", windows)))]
     let _ = dirs;
     path
 }
@@ -130,18 +134,18 @@ fn answer(request: &ContainerRequest) -> io::Result<ContainerReply> {
             runode_containers::act(engine, action)?;
             ContainerReply::Done
         }
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         ContainerRequest::OwnEngine { seen } => {
             ContainerReply::OwnEngine { engine: crate::engine_process::answer(seen.clone())? }
         }
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         ContainerRequest::Engine { command } => {
             crate::engine_process::command(command)?;
             ContainerReply::Done
         }
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "macos", windows)))]
         ContainerRequest::OwnEngine { .. } => ContainerReply::OwnEngine { engine: None },
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "macos", windows)))]
         ContainerRequest::Engine { .. } => return Err(io::ErrorKind::Unsupported.into()),
     })
 }

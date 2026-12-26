@@ -78,7 +78,12 @@ pub(crate) fn status(env: &Env, json: bool, out: &mut dyn Write) -> Result<()> {
     writeln!(out, "Docker context: {CONTEXT}")?;
     let EngineSettings { cpus, memory, disk, idle_minutes, .. } = settings;
     let used = engine.disk_used as f64 / 1e9;
-    writeln!(out, "Limits: {cpus} CPUs, {memory} GB of memory, {disk} GB of disk ({used:.1} GB used)")?;
+    // Windows 上核数、内存和磁盘归 WSL 统一管，设置里的不起作用。
+    if cfg!(windows) {
+        writeln!(out, "Disk: {used:.1} GB used")?;
+    } else {
+        writeln!(out, "Limits: {cpus} CPUs, {memory} GB of memory, {disk} GB of disk ({used:.1} GB used)")?;
+    }
     match idle_minutes {
         0 => writeln!(out, "Stays on until stopped")?,
         minutes => writeln!(out, "Stops after {minutes} idle minutes")?,

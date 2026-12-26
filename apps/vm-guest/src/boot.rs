@@ -3,6 +3,7 @@
 use std::{
     fs::{self, File},
     io::{self, Read},
+    net::Ipv4Addr,
     os::unix::fs::symlink,
     path::Path,
     process::{Command, Stdio},
@@ -37,7 +38,7 @@ const KEPT: [(&str, &str); 5] = [
 
 /// 开机时载的模块：没有 udev，设备的驱动不会自己载入；别的用到时由内核叫 modprobe。
 const DEVICES: [&str; 4] = ["virtio_net", "virtiofs", "vmw_vsock_virtio_transport", "virtio_rng"];
-const FEATURES: [&str; 3] = ["binfmt_misc", "br_netfilter", "nf_conntrack"];
+pub const FEATURES: [&str; 3] = ["binfmt_misc", "br_netfilter", "nf_conntrack"];
 
 /// `/proc/sys` 下要改的几项：数据库、文件监听多的开发工具和 Kubernetes 常要调高的，以及没存盘的内容最多攒多少。
 const SETTINGS: [(&str, &str); 8] = [
@@ -101,17 +102,28 @@ fn wait_for(path: &Path) {
     }
 }
 
-/// 等外面来连之前能做的准备。
-fn prepare() -> io::Result<()> {
+/// 设好自己和各个服务的环境。
+///
+/// # Safety
+///
+/// 进程里只有一个线程。
+pub unsafe fn set_environment() -> io::Result<()> {
     // 转进来的每条连接占好几个。
     machine::limit_files(machine::MOST_FILES)?;
-    // SAFETY: 这时进程里只有一个线程。
+    // SAFETY: 由调用方担保。
     unsafe {
         std::env::set_var("PATH", "/usr/sbin:/usr/bin:/sbin:/bin");
         std::env::set_var("HOME", "/root");
         // `/tmp` 是外面的目录，里面的服务用自己的。
         std::env::set_var("TMPDIR", "/run/tmp");
     }
+    Ok(())
+}
+
+/// 等外面来连之前能做的准备。
+fn prepare() -> io::Result<()> {
+    // SAFETY: 这时进程里只有一个线程。
+    unsafe { set_environment()? };
     mount("devpts", "/dev/pts", "devpts", 0, "")?;
     mount("tmpfs", "/dev/shm", "tmpfs", 0, "")?;
     mount("tmpfs", "/run", "tmpfs", 0, "")?;
@@ -159,10 +171,14 @@ fn start_network() -> io::Result<()> {
     Ok(())
 }
 
-/// 等到有了地址，最多等 `limit`。
-pub fn wait_for_network(limit: Duration) {
+/// 等到接上了网，最多等 `limit`，返回默认的网关：它比地址晚一点才有。
+pub fn wait_for_network(limit: Duration) -> Option<Ipv4Addr> {
     let start = Instant::now();
-    while machine::address_of(c"eth0").is_none() && start.elapsed() < limit {
+    loop {
+        let gateway = machine::gateway();
+        if gateway.is_some() || start.elapsed() >= limit {
+            return gateway;
+        }
         thread::sleep(Duration::from_millis(5));
     }
 }
@@ -265,8 +281,11 @@ pub fn follow(start: &Start) {
 }
 
 /// 让内核碰到别的架构的程序时交给谁跑。`F` 是登记时就打开那个程序：容器里看不到它。
-fn run_other_architectures(rosetta: Option<&str>) -> io::Result<()> {
-    mount("binfmt_misc", "/proc/sys/fs/binfmt_misc", "binfmt_misc", 0, "")?;
+pub fn run_other_architectures(rosetta: Option<&str>) -> io::Result<()> {
+    // WSL 里多半已经挂着。
+    if !Path::new("/proc/sys/fs/binfmt_misc/register").exists() {
+        mount("binfmt_misc", "/proc/sys/fs/binfmt_misc", "binfmt_misc", 0, "")?;
+    }
     let (machine, runner, flags) = if cfg!(target_arch = "aarch64") {
         match rosetta {
             Some(tag) => {
@@ -281,6 +300,8 @@ fn run_other_architectures(rosetta: Option<&str>) -> io::Result<()> {
     // ELF 头里不看的几位：系统 ABI 和版本，以及可执行文件还是位置无关的。
     let mask = r"\xff\xff\xff\xff\xff\xfe\xfe\x00\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xff";
     let head = r"\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00";
+    // WSL 里登记是所有发行版共用的，上次的还在，而它开着的那份程序可能在已经删掉的磁盘上。
+    let _ = fs::write("/proc/sys/fs/binfmt_misc/foreign", "-1");
     fs::write("/proc/sys/fs/binfmt_misc/register", format!(":foreign:M::{head}{machine}:{mask}:{runner}:{flags}"))
 }
 
