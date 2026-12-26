@@ -271,6 +271,16 @@ pub(crate) fn run(command: Command, env: &Env, out: &mut dyn Write, err: &mut dy
         Command::SimulatorElements { device, json } => {
             crate::simulator::elements(env, device.as_deref(), json, out)?;
         }
+        Command::SimulatorSystems { platform, all, json } => crate::simulator::systems(env, platform, all, json, out)?,
+        Command::SimulatorModels { platform, system, json } => {
+            crate::simulator::models(env, platform, system.as_deref(), json, out)?;
+        }
+        Command::SimulatorCreate { platform, name, system, model } => {
+            crate::simulator::create(env, platform, name, system.as_deref(), model.as_deref(), out)?;
+        }
+        Command::SimulatorDownload { platform, system } => {
+            crate::simulator::download(env, platform, &system, out)?;
+        }
         Command::Simulator { device, action } => crate::simulator::perform(env, device.as_deref(), action)?,
         Command::RemotePair { addrs } => {
             crate::remote::pair(env, &addrs, out, &mut crate::remote::read_answer, crate::remote::LISTENER_WAIT)

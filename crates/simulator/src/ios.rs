@@ -3,6 +3,7 @@
 mod elements;
 mod framework;
 mod phone;
+mod systems;
 
 use std::{
     collections::BTreeMap,
@@ -20,6 +21,7 @@ use serde::Deserialize;
 
 pub(crate) use elements::elements;
 pub(crate) use phone::Phone;
+pub(crate) use systems::{create, download_plan, systems};
 
 use crate::{
     Turn,
@@ -75,9 +77,16 @@ pub(crate) fn wait_booted(udid: &str) -> io::Result<bool> {
 
 #[derive(Deserialize)]
 struct Listing {
+    devicetypes: Vec<Model>,
     runtimes: Vec<Runtime>,
     /// 按运行时的编号分的设备。
     devices: BTreeMap<String, Vec<ListedDevice>>,
+}
+
+#[derive(Deserialize)]
+struct Model {
+    identifier: String,
+    name: String,
 }
 
 #[derive(Deserialize)]
@@ -96,16 +105,25 @@ struct ListedDevice {
     state: String,
     #[serde(default)]
     is_available: bool,
+    #[serde(default)]
+    device_type_identifier: String,
+    /// 从没开过的没有。
+    last_used_at: Option<String>,
 }
 
 /// `simctl list -j` 里的 iPhone 和 iPad，系统新的排前面；手表、电视的和系统删掉了的不列。
 fn parse_list(json: &[u8]) -> io::Result<Vec<Simulator>> {
-    let Listing { mut runtimes, devices } = serde_json::from_slice(json)?;
+    let Listing { devicetypes, mut runtimes, devices } = serde_json::from_slice(json)?;
     runtimes.retain(|runtime| match &runtime.platform {
         Some(platform) => platform == "iOS",
         None => runtime.name.starts_with("iOS"),
     });
     runtimes.reverse();
+    // Xcode 自动建的都用机型的名字。
+    let named_by_xcode = |device: &ListedDevice| {
+        let model = devicetypes.iter().find(|model| model.identifier == device.device_type_identifier);
+        model.is_some_and(|model| model.name == device.name)
+    };
     Ok(runtimes
         .iter()
         .flat_map(|runtime| devices.get(&runtime.identifier).into_iter().flatten().map(move |device| (runtime, device)))
@@ -119,6 +137,7 @@ fn parse_list(json: &[u8]) -> io::Result<Vec<Simulator>> {
                 "Booting" => SimulatorState::Booting,
                 _ => SimulatorState::Shutdown,
             },
+            unused: device.state == "Shutdown" && device.last_used_at.is_none() && named_by_xcode(device),
         })
         .collect())
 }
@@ -140,6 +159,7 @@ pub(crate) fn manage(udid: &str, action: &SimulatorAction) -> io::Result<()> {
             let _shutting_down = shutting_down();
             tool::run(&mut simctl(["shutdown", udid]), SLOW)
         }
+        SimulatorAction::Delete => tool::run(&mut simctl(["delete", udid]), SLOW),
         SimulatorAction::Install { path } => tool::run(simctl(["install", udid]).arg(path), INSTALL_TIMEOUT),
         SimulatorAction::Launch { app } => tool::run(&mut simctl(["launch", udid, app]), SLOW),
         SimulatorAction::Screenshot { path } => {
@@ -199,11 +219,11 @@ fn keyboard(udid: &str) -> io::Result<String> {
 mod tests {
     use super::*;
 
-    /// 新系统排前面，没装 app 的运行时、手表和删掉了系统的设备不列。
+    /// 新系统排前面，没装 app 的运行时、手表和删掉了系统的设备不列；自己起了名字的不算没用过的。
     #[test]
     fn lists_iphones_and_ipads() {
         let json = br#"{
-            "devicetypes": [],
+            "devicetypes": [{"identifier": "t.iPhone-Air", "name": "iPhone Air"}],
             "runtimes": [
                 {"identifier": "r.iOS-26-0", "name": "iOS 26.0", "platform": "iOS"},
                 {"identifier": "r.watchOS-26-0", "name": "watchOS 26.0", "platform": "watchOS"},
@@ -211,7 +231,12 @@ mod tests {
             ],
             "devices": {
                 "r.iOS-26-0": [
-                    {"udid": "A", "name": "iPhone 17", "state": "Shutdown", "isAvailable": true},
+                    {"udid": "A", "name": "iPhone 17", "state": "Shutdown", "isAvailable": true,
+                     "lastUsedAt": "2026-12-26T04:41:59Z"},
+                    {"udid": "G", "name": "iPhone Air", "state": "Shutdown", "isAvailable": true,
+                     "deviceTypeIdentifier": "t.iPhone-Air"},
+                    {"udid": "H", "name": "Mine", "state": "Shutdown", "isAvailable": true,
+                     "deviceTypeIdentifier": "t.iPhone-Air"},
                     {"udid": "B", "name": "iPad", "state": "Booting", "isAvailable": true}
                 ],
                 "r.watchOS-26-0": [{"udid": "C", "name": "Watch", "state": "Booted", "isAvailable": true}],
@@ -226,13 +251,17 @@ mod tests {
         let listed: Vec<_> = parse_list(json)
             .unwrap()
             .into_iter()
-            .map(|simulator| (simulator.id.id, simulator.name, simulator.system, simulator.state))
+            .map(|simulator| (simulator.id.id, simulator.name, simulator.system, simulator.state, simulator.unused))
             .collect();
         let expected = [
-            ("D", "iPhone 18", "iOS 27.3", SimulatorState::Booted),
-            ("A", "iPhone 17", "iOS 26.0", SimulatorState::Shutdown),
-            ("B", "iPad", "iOS 26.0", SimulatorState::Booting),
+            ("D", "iPhone 18", "iOS 27.3", SimulatorState::Booted, false),
+            ("A", "iPhone 17", "iOS 26.0", SimulatorState::Shutdown, false),
+            ("G", "iPhone Air", "iOS 26.0", SimulatorState::Shutdown, true),
+            ("H", "Mine", "iOS 26.0", SimulatorState::Shutdown, false),
+            ("B", "iPad", "iOS 26.0", SimulatorState::Booting, false),
         ];
-        assert_eq!(listed, expected.map(|(id, name, system, state)| (id.into(), name.into(), system.into(), state)));
+        let expected =
+            expected.map(|(id, name, system, state, unused)| (id.into(), name.into(), system.into(), state, unused));
+        assert_eq!(listed, expected);
     }
 }

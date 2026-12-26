@@ -2,9 +2,7 @@
 
 `runode simulator` operates the simulators on the computer your terminal runs
 on. iOS needs a Mac with Xcode, Android the SDK with its emulator, HarmonyOS
-DevEco Studio or its command line tools. It does not create devices: if
-`runode simulator list` shows none, ask the user to make one in Xcode, Android
-Studio or DevEco Studio.
+DevEco Studio or its command line tools.
 
 ## Pick a device
 
@@ -29,6 +27,31 @@ They run without a window. Use `show` when the user wants to watch. A
 simulator that was already running belongs to the user or to another agent: do
 not shut it down or install over its apps without asking, and shut down the ones
 you booted when you are done.
+
+## Create one of your own
+
+When the user's devices are in use, or none fits, create your own and delete it
+when you are done:
+
+```sh
+runode simulator systems ios                       # what is downloaded
+runode simulator models ios                        # what it can be
+runode simulator create ios 'My test' --model 'iPhone 17'   # prints its id
+runode simulator boot 'My test'
+runode simulator shutdown 'My test'
+runode simulator delete 'My test'                  # with its apps and data
+```
+
+Delete only what you created. The platforms are `ios`, `android` and `harmony`;
+`--system` picks another downloaded system than the newest.
+
+`runode simulator systems ios --all` also lists what can be downloaded, and
+`runode simulator download ios 'iOS 26.4'` gets it. That is several GB and can
+take long, so ask the user first. Android and HarmonyOS systems come with a
+licence: if it is not accepted yet, `download` prints it and fails outside a
+terminal. Ask the user to run the command themselves; do not accept it for them.
+
+## Start a HarmonyOS emulator
 
 A HarmonyOS emulator does not start until the user has accepted Huawei's
 licences. Do not accept them yourself: ask the user to run

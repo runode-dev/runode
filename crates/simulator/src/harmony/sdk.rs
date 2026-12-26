@@ -8,7 +8,7 @@ use std::{
     time::Duration,
 };
 
-use serde::Deserialize;
+use serde::{Deserialize, de::DeserializeOwned};
 
 use crate::{
     Turn,
@@ -39,7 +39,7 @@ impl Instance {
 
     /// 系统和版本，去掉后面括号里的 API 版本。
     pub(super) fn system(&self) -> &str {
-        self.version.split('(').next().unwrap_or_default().trim()
+        system_name(&self.version)
     }
 }
 
@@ -105,7 +105,7 @@ impl Sdk {
 
     /// 这个用户的实例。
     pub(super) fn instances(&self) -> io::Result<Vec<Instance>> {
-        instances(&tool::text(Command::new(&self.emulator).args(["-list", "-details"]), QUICK)?)
+        json_list(&tool::text(Command::new(&self.emulator).args(["-list", "-details"]), QUICK)?)
     }
 
     /// hdc 连得上的模拟器在 hdc 里的编号和实例名。
@@ -148,8 +148,13 @@ pub(super) fn said(command: &mut Command, timeout: Duration) -> io::Result<Strin
     }
 }
 
-/// `Emulator -list -details` 说的实例：一个 JSON 数组，前面可能有几行别的话；一个也没有时是 `[Empty]`。
-fn instances(said: &str) -> io::Result<Vec<Instance>> {
+/// `HarmonyOS 7.0.0(26.0.1)` 去掉括号里的 API 版本。
+pub(super) fn system_name(version: &str) -> &str {
+    version.split('(').next().unwrap_or_default().trim()
+}
+
+/// `Emulator` 列出的东西：一个 JSON 数组，前面可能有几行别的话；一个也没有时是 `[Empty]`。
+pub(super) fn json_list<T: DeserializeOwned>(said: &str) -> io::Result<Vec<T>> {
     let json: String = said.lines().skip_while(|line| line.trim() != "[").collect();
     if json.is_empty() { Ok(Vec::new()) } else { Ok(serde_json::from_str(&json)?) }
 }
@@ -213,11 +218,11 @@ mod tests {
     { "isRunning": "false", "name": "Pad" }
 ]
 "#;
-        let found = instances(said).unwrap();
+        let found: Vec<Instance> = json_list(said).unwrap();
         let read: Vec<_> = found.iter().map(|it| (it.name.as_str(), it.system(), it.is_on())).collect();
         assert_eq!(read, [("Mate 90 Pro", "HarmonyOS 7.0.0", true), ("Pad", "", false)]);
-        assert_eq!(instances("[Empty]\n").unwrap(), []);
-        assert!(instances("[\n{\n").is_err());
+        assert!(json_list::<Instance>("[Empty]\n").unwrap().is_empty());
+        assert!(json_list::<Instance>("[\n{\n").is_err());
     }
 
     /// 真机、连不上的模拟器不算。

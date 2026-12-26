@@ -1,7 +1,7 @@
 //! `runode --simulator`：管手机模拟器的进程，由宿主所在的进程按需拉起，没有连接时自己退出。载入 Xcode 的私有框架、
 //! 编码都在这里，崩了只断模拟器的画面。在 `simulator_socket_file` 上等两种连接：第一帧是
 //! `ScreenClientMsg::SimulatorHello` 的看一台模拟器的画面并操作它，之后说 `runode_protocol::screen` 的话（`view`）；
-//! 第一帧是 `ClientMsg::ListSimulators`、`ClientMsg::Simulator`、`ClientMsg::ListSimulatorElements` 的问一件事，办完回一条
+//! 第一帧是 `answer` 认得的 `ClientMsg` 的问一件事，办完回一条
 //! `HostMsg` 就结束（`answer`）。
 
 use std::{
@@ -11,7 +11,7 @@ use std::{
 };
 
 use runode_protocol::{
-    ClientMsg, Frame, HostMsg, read_frame_limited,
+    ClientMsg, ErrorReason, Frame, HostMsg, read_frame_limited,
     screen::{Codec, SCREEN_VERSION, ScreenClientMsg, ScreenDisplay, ScreenHostMsg, StopCause},
     write_frame,
 };
@@ -67,7 +67,7 @@ pub fn run() -> i32 {
         }
     };
     tracing::info!("simulator process {} listening on {}", std::process::id(), socket.display());
-    serve(&listener, connection);
+    serve(&listener, runode_simulator::downloading, connection);
     // 还锁着时删掉 socket 文件：放开锁以后路径可能已经归新的模拟器进程了。
     let _ = std::fs::remove_file(&socket);
     tracing::info!("simulator process {} exits", std::process::id());
@@ -121,9 +121,25 @@ fn answer(request: ClientMsg) -> HostMsg {
             Some(req),
             runode_simulator::elements(&simulator).map(|elements| HostMsg::SimulatorElements { req, elements }),
         ),
+        ClientMsg::ListSimulatorSystems { req, platform, downloadable } => (
+            Some(req),
+            runode_simulator::systems(platform, downloadable).map(|systems| HostMsg::SimulatorSystems { req, systems }),
+        ),
+        ClientMsg::CreateSimulator { req, platform, name, system, model } => (
+            Some(req),
+            runode_simulator::create(platform, &name, &system, &model)
+                .map(|simulator| HostMsg::SimulatorCreated { req, simulator }),
+        ),
+        ClientMsg::DownloadSimulatorSystem { req, platform, system, step } => {
+            let download = runode_simulator::download(platform, &system, step);
+            (Some(req), Ok(HostMsg::SimulatorDownload { req, download }))
+        }
         _ => (None, Err(io::Error::other("not a simulator request"))),
     };
-    answer.unwrap_or_else(|err| HostMsg::Error { req, id: None, message: err.to_string(), reason: None })
+    answer.unwrap_or_else(|err| {
+        let reason = runode_simulator::lacks_android_tools(&err).then_some(ErrorReason::NoAndroidCommandLineTools);
+        HostMsg::Error { req, id: None, message: err.to_string(), reason }
+    })
 }
 
 fn perform(simulator: &SimulatorId, action: &SimulatorAction) -> io::Result<()> {

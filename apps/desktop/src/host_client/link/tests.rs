@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use runode_host::Host;
 #[cfg(unix)]
 use runode_terminal::session::Session;
+use runode_types::simulator::{SimulatorDownload, SimulatorDownloadStep, SimulatorId, SimulatorPlatform};
 
 use super::{
     reader::{dispatch, output, snapshot},
@@ -746,17 +747,41 @@ fn a_terminal_spawned_after_the_caller_gave_up_is_ended() {
     assert_eq!(killed_rx.recv_timeout(WAIT).unwrap(), SessionId(7));
 }
 
+/// 每种关于模拟器的回话都交得到问的一方。
 #[test]
-fn a_listing_of_simulators_reaches_who_asked() {
-    let link = fake_host(|mut stream| {
+fn answers_about_simulators_reach_who_asked() {
+    let platform = SimulatorPlatform::Ios;
+    let link = fake_host(move |mut stream| {
         while let Ok(Some(frame)) = read_frame(&mut stream) {
-            if let Ok(ClientMsg::ListSimulators { req, .. }) = frame.message::<ClientMsg>() {
-                answer(&mut stream, &HostMsg::Simulators { req, platforms: Vec::new(), simulators: Vec::new() });
-            }
+            let reply = match frame.message::<ClientMsg>() {
+                Ok(ClientMsg::ListSimulators { req, .. }) => {
+                    HostMsg::Simulators { req, platforms: Vec::new(), simulators: Vec::new() }
+                }
+                Ok(ClientMsg::ListSimulatorSystems { req, .. }) => {
+                    HostMsg::SimulatorSystems { req, systems: Vec::new() }
+                }
+                Ok(ClientMsg::CreateSimulator { req, .. }) => {
+                    HostMsg::SimulatorCreated { req, simulator: SimulatorId { platform, id: "A".into() } }
+                }
+                Ok(ClientMsg::DownloadSimulatorSystem { req, .. }) => {
+                    HostMsg::SimulatorDownload { req, download: SimulatorDownload::Idle }
+                }
+                _ => continue,
+            };
+            answer(&mut stream, &reply);
         }
     });
+    let text = String::new;
     let listed = link.request(|req| ClientMsg::ListSimulators { req, platforms_only: false }, WAIT);
     assert!(matches!(listed, Ok(HostMsg::Simulators { .. })), "{listed:?}");
+    let systems = link.request(|req| ClientMsg::ListSimulatorSystems { req, platform, downloadable: true }, WAIT);
+    assert!(matches!(systems, Ok(HostMsg::SimulatorSystems { .. })), "{systems:?}");
+    let create = |req| ClientMsg::CreateSimulator { req, platform, name: text(), system: text(), model: text() };
+    let created = link.request(create, WAIT);
+    assert!(matches!(created, Ok(HostMsg::SimulatorCreated { .. })), "{created:?}");
+    let step = SimulatorDownloadStep::Check;
+    let state = link.request(|req| ClientMsg::DownloadSimulatorSystem { req, platform, system: text(), step }, WAIT);
+    assert!(matches!(state, Ok(HostMsg::SimulatorDownload { .. })), "{state:?}");
 }
 
 /// 列命令和看板的请求超时只撤掉这一条：宿主另起线程办它们，卡住的只是那个线程，连接照用，会话不收到

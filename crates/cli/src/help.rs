@@ -473,13 +473,18 @@ out the same failure twice, is up to CMD. `schedule fire` first runs CMD too.
 const SIMULATOR: &str = "\
 Run and operate the iOS, Android and HarmonyOS simulators on this computer. iOS
 needs Xcode, Android the SDK with its emulator, HarmonyOS DevEco Studio or its
-command line tools; make the devices there. They run without a window of their
-own; `show` puts their screen in the app.
+command line tools. They run without a window of their own; `show` puts their
+screen in the app.
 
 Usage: runode simulator list [--json]
        runode simulator show [DEVICE]
        runode simulator boot DEVICE
        runode simulator shutdown [DEVICE]
+       runode simulator create PLATFORM NAME [--model MODEL] [--system SYSTEM]
+       runode simulator delete DEVICE
+       runode simulator systems PLATFORM [--all] [--json]
+       runode simulator models PLATFORM [--system SYSTEM] [--json]
+       runode simulator download PLATFORM SYSTEM
        runode simulator install FILE [--device DEVICE]
        runode simulator launch APP [--device DEVICE]
        runode simulator elements [--json] [--device DEVICE]
@@ -496,6 +501,19 @@ Commands:
   boot        Start a simulator and wait until it can be used, which can take
               minutes the first time
   shutdown    Shut a simulator down
+  create      Create a simulator, shut down, and print its id. Without --system
+              it gets the newest one downloaded, without --model the newest
+              model. On Android it needs the SDK's command line tools, and so do
+              the next four
+  delete      Delete a simulator that is shut down, with its apps and data.
+              Takes its whole id or name, not a part
+  systems     List the systems a new simulator can run: the downloaded ones,
+              with --all also those that can be downloaded
+  models      List the models a new simulator can be
+  download    Download a system, several GB, and wait for it. If its licence is
+              not accepted yet, prints it and asks, which only works in a
+              terminal. Goes on if you interrupt the command; run it again to
+              follow it
   install     Install an app: a .app or .ipa on iOS, an .apk on Android, a
               .hap on HarmonyOS
   launch      Open an installed app
@@ -513,6 +531,9 @@ Commands:
 Arguments:
   DEVICE   A simulator, as `runode simulator list` shows: its id or name, or a
            part that only one has. Not needed while exactly one is running
+  PLATFORM ios, android or harmony
+  SYSTEM   As `runode simulator systems` shows: its id, or its name if no other
+           has it, like 'iOS 27.3'
   APP      The bundle id on iOS, the package name on Android, the bundle name
            on HarmonyOS
   X Y ...  Pixels of the screenshot, counted from its top left corner
@@ -521,10 +542,14 @@ Arguments:
 
 Options:
       --device DEVICE  The simulator to use if several are running
+      --model MODEL    With `create`: as `runode simulator models` shows, its
+                       name or id
+      --system SYSTEM  With `create` and `models`: one that is downloaded
+      --all            With `systems`: also list what can be downloaded
       --duration MS    With `swipe`: how long it takes, 300 by default
-      --json           With `list` and `elements`: print JSON instead; there
-                       an element has its depth in the tree and its top left
-                       corner
+      --json           With `list`, `elements`, `systems` and `models`: print
+                       JSON instead; there an element has its depth in the
+                       tree and its top left corner
   -h, --help           Show this help
 
 On an iOS simulator, text other than plain ASCII goes through its clipboard,

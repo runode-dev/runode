@@ -4,6 +4,7 @@
 mod elements;
 mod scrcpy;
 mod sdk;
+mod systems;
 
 use std::{
     fs, io,
@@ -20,6 +21,7 @@ use runode_types::simulator::{
 
 pub(crate) use scrcpy::Phone;
 use sdk::Sdk;
+pub(crate) use systems::{NoTools, create, download_plan, systems};
 
 use crate::tool::{self, POLL, QUICK, shell_quoted};
 
@@ -51,6 +53,7 @@ pub(crate) fn list() -> io::Result<Vec<Simulator>> {
                 name: avd.display_name,
                 system: avd.system,
                 state,
+                unused: false,
             }
         })
         .collect())
@@ -65,13 +68,22 @@ pub(crate) fn manage(avd: &str, action: &SimulatorAction, logs: &Path) -> io::Re
     if *action == SimulatorAction::Boot {
         return boot(&sdk, avd, logs);
     }
+    if *action == SimulatorAction::Delete {
+        return systems::delete(&sdk, avd);
+    }
     let _switching = (*action == SimulatorAction::Shutdown).then(switching);
     let serial = sdk.serial(avd)?;
     match action {
         SimulatorAction::Shutdown => {
+            let attached = || Ok::<_, io::Error>(sdk.attached()?.iter().any(|(attached, _)| *attached == serial));
+            // 手机重启 adbd 的那一会儿 adb 里没有它，等它回来再关，不然看不出它关没关完。
+            let deadline = Instant::now() + QUICK;
+            while !attached()? && Instant::now() < deadline {
+                thread::sleep(POLL);
+            }
             tool::run(sdk.console(&serial).arg("kill"), QUICK)?;
             let deadline = Instant::now() + SHUTDOWN_TIMEOUT;
-            while sdk.attached()?.iter().any(|(attached, _)| *attached == serial) {
+            while attached()? {
                 if Instant::now() >= deadline {
                     return Err(io::Error::new(io::ErrorKind::TimedOut, format!("{avd} is still shutting down")));
                 }
@@ -119,7 +131,7 @@ fn found() -> io::Result<Sdk> {
 }
 
 /// 起模拟器到 adb 认得出它为止、叫它关机到 adb 里没有它为止都拿着，一次只办一台。这两段里 `is_on` 都说它关着。
-fn switching() -> MutexGuard<'static, ()> {
+pub(crate) fn switching() -> MutexGuard<'static, ()> {
     static SWITCHING: Mutex<()> = Mutex::new(());
     SWITCHING.lock().unwrap_or_else(PoisonError::into_inner)
 }

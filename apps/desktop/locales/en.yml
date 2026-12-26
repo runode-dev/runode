@@ -1740,9 +1740,6 @@ simulators:
   title: Simulators
   listing: Looking for simulators…
   list_failed: Cannot list the simulators
-  no_ios: None yet. Add one in Xcode, where it manages devices.
-  no_android: None yet. Add one in Android Studio's Device Manager.
-  no_harmony: None yet. Add one in DevEco Studio's Device Manager.
   booted: Running
   booting: Starting…
   shutdown: "Shut Down (%{key})"
@@ -1770,6 +1767,45 @@ simulators:
   lock: Lock or Wake
   turn_off: Shut Down
   shutting_down: Shutting down…
+  empty: None yet. Use the plus button to create one
+  unused: Never used
+  delete: "Delete (%{key})"
+  delete_title: "Delete %{name}?"
+  delete_detail: "The apps and data in this %{system} simulator are deleted with it. This can't be undone."
+  delete_confirm: Delete
+  delete_failed: "Could not delete %{name}"
+  create:
+    title: "New %{platform} Simulator"
+    system: System
+    model: Model
+    name: Name
+    listing: Looking for systems…
+    searching: Looking for systems to download…
+    search_failed: Could not look up systems to download
+    no_systems: No systems available
+    downloaded: Downloaded
+    downloadable: Available to download
+    will_download: This system is not downloaded yet. It is downloaded first.
+    will_download_size: "This system is not downloaded yet. %{size} are downloaded first."
+    downloading: "Downloading %{system}"
+    preparing: Preparing…
+    keeps_going: The simulator is created when this finishes. If you close this dialog, the download goes on and you can create the simulator later.
+    license: "Accept this license to download the system:"
+    agree: Accept and Download
+    decline: Decline
+    no_room: "Not enough disk space: this needs %{needed}, and %{free} are free."
+    download_failed: "Could not download it: %{reason}"
+    create: Create
+    download_and_create: Download and Create
+    creating: Creating…
+    cancel: Cancel
+    cancel_download: Cancel Download
+    close: Close
+    phone: Phone
+    foldable: Foldable
+    widefold: Wide foldable
+    triplefold: Tri-fold
+    tablet: Tablet
 divider:
   sidebar: Resize Sidebar
   panel: Resize Side Panel
@@ -1817,6 +1853,7 @@ host_error:
   not_a_directory: "%{path} is not a folder"
   permission_denied: "No permission to open %{path}"
   not_absolute: "%{path} is not a full path; start it with / or a drive letter"
+  no_android_tools: "To add or delete Android simulators, first install Android SDK Command-line Tools in Android Studio, under Settings > Languages & Frameworks > Android SDK > SDK Tools"
   timeout: The terminal host did not answer in time
   lost: Lost the connection to the terminal host
   not_connected: Not connected to the terminal host

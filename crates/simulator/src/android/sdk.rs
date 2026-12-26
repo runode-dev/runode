@@ -4,12 +4,14 @@ use std::{
     env, fs, io,
     path::{Path, PathBuf},
     process::Command,
+    sync::{Mutex, PoisonError},
 };
 
 use crate::tool::{self, QUICK};
 
 /// 找到的 SDK。
 pub(super) struct Sdk {
+    pub(super) root: PathBuf,
     adb: PathBuf,
     pub(super) emulator: PathBuf,
 }
@@ -59,8 +61,8 @@ impl Sdk {
             env::home_dir().map(|home| home.join("Android/Sdk"))
         };
         [set("ANDROID_HOME"), set("ANDROID_SDK_ROOT"), on_path, default].into_iter().flatten().find_map(|root| {
-            let sdk =
-                Self { adb: root.join("platform-tools").join(ADB), emulator: root.join("emulator").join(EMULATOR) };
+            let (adb, emulator) = (root.join("platform-tools").join(ADB), root.join("emulator").join(EMULATOR));
+            let sdk = Self { root, adb, emulator };
             (sdk.adb.is_file() && sdk.emulator.is_file()).then_some(sdk)
         })
     }
@@ -86,8 +88,16 @@ impl Sdk {
 
     /// 开着的模拟器，开机中的也算。
     pub(super) fn running(&self) -> io::Result<Vec<Emulator>> {
-        Ok(self
-            .attached()?
+        // 上回开着的几台的编号。第一次开机时手机会重启 adbd，那一会儿 adb 里没有它，它的控制台照样应答。
+        static SEEN: Mutex<Vec<String>> = Mutex::new(Vec::new());
+        let seen = || SEEN.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut attached = self.attached()?;
+        for serial in seen().iter() {
+            if attached.iter().all(|(known, _)| known != serial) {
+                attached.push((serial.clone(), false));
+            }
+        }
+        let running: Vec<_> = attached
             .into_iter()
             .filter_map(|(serial, online)| {
                 // 刚起来、正在退出的模拟器问不到名字。
@@ -95,7 +105,9 @@ impl Sdk {
                 let avd = said.lines().next()?.trim().to_owned();
                 Some(Emulator { serial, avd, online })
             })
-            .collect())
+            .collect();
+        *seen() = running.iter().map(|emulator| emulator.serial.clone()).collect();
+        Ok(running)
     }
 
     /// 开着的 `avd` 在 adb 里的编号。
@@ -136,14 +148,15 @@ fn current_size(displays: &str) -> Option<(u32, u32)> {
 
 /// 这个用户的 AVD，按显示的名字排。
 pub(super) fn avds() -> Vec<Avd> {
+    avd_home().map_or_else(Vec::new, |dir| avds_in(&dir))
+}
+
+/// 放 AVD 的目录。
+pub(super) fn avd_home() -> Option<PathBuf> {
     let set = |name| env::var_os(name).filter(|value| !value.is_empty()).map(PathBuf::from);
-    let Some(dir) = set("ANDROID_AVD_HOME")
+    set("ANDROID_AVD_HOME")
         .or_else(|| set("ANDROID_USER_HOME").map(|dir| dir.join("avd")))
         .or_else(|| env::home_dir().map(|home| home.join(".android").join("avd")))
-    else {
-        return Vec::new();
-    };
-    avds_in(&dir)
 }
 
 /// `dir` 里每个 AVD 一个 `<名字>.ini`，指着放它的 `config.ini` 的目录；目录搬过时按它旁边的同名目录找。
@@ -178,7 +191,7 @@ fn ini_value<'a>(ini: &'a str, key: &str) -> Option<&'a str> {
 }
 
 /// 系统镜像的目录（`system-images/android-36/…`）说的是哪一版 Android；没有对应版本号的照写 API 级别或代号。
-fn system_name(sysdir: &str) -> String {
+pub(super) fn system_name(sysdir: &str) -> String {
     let Some(platform) = sysdir.split(['/', '\\']).find_map(|part| part.strip_prefix("android-")) else {
         return String::new();
     };
@@ -189,6 +202,11 @@ fn system_name(sysdir: &str) -> String {
         Some(28) => "9".into(),
         Some(27) => "8.1".into(),
         Some(26) => "8.0".into(),
+        Some(25) => "7.1".into(),
+        Some(24) => "7.0".into(),
+        Some(23) => "6.0".into(),
+        Some(22) => "5.1".into(),
+        Some(21) => "5.0".into(),
         Some(api) => format!("API {api}"),
         None => platform.to_owned(),
     };
@@ -206,6 +224,39 @@ mod tests {
         assert_eq!(emulators(devices), [("emulator-5554".into(), true), ("emulator-5556".into(), false)]);
     }
 
+    /// 手机重启 adbd 的那一会儿 adb 里没有它，控制台还应答就算开着；控制台也不应答了才算关了。
+    #[cfg(unix)]
+    #[test]
+    fn an_emulator_missing_from_adb_for_a_moment_still_runs() {
+        let dir = env::temp_dir().join(format!("runode-adb-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let adb = dir.join("adb");
+        let script = r#"#!/bin/sh
+case $1 in
+devices) cat "$0.devices" ;;
+*) cat "$0.name" ;;
+esac
+"#;
+        // 由子进程写，这个进程里同时在起别的程序的测试才不会让它开着写、执行不了。
+        let written = Command::new("/bin/sh")
+            .args(["-c", r#"printf '%s' "$2" > "$1" && chmod +x "$1""#, "sh"])
+            .args([adb.as_os_str(), script.as_ref()])
+            .status();
+        assert!(written.unwrap().success());
+        let sdk = Sdk { root: dir.clone(), adb, emulator: PathBuf::new() };
+        let running = || -> Vec<_> {
+            sdk.running().unwrap().into_iter().map(|emulator| (emulator.avd, emulator.online)).collect()
+        };
+        fs::write(dir.join("adb.name"), "Pixel_10\r\nOK\r\n").unwrap();
+        fs::write(dir.join("adb.devices"), "List of devices attached\nemulator-5554\tdevice\n").unwrap();
+        assert_eq!(running(), [("Pixel_10".into(), true)]);
+        fs::write(dir.join("adb.devices"), "List of devices attached\n").unwrap();
+        assert_eq!(running(), [("Pixel_10".into(), false)]);
+        fs::remove_file(dir.join("adb.name")).unwrap();
+        assert_eq!(running(), []);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn reads_the_current_screen_size() {
         let displays = "  Display: mDisplayId=0\n    init=1080x2400 420dpi cur=2400x1080 app=2400x1017\n  cur=1x1";
@@ -219,6 +270,7 @@ mod tests {
         assert_eq!(system_name("system-images/android-36.1/google_apis/arm64-v8a/"), "Android 16");
         assert_eq!(system_name(r"system-images\android-32\google_apis\x86_64\"), "Android 12L");
         assert_eq!(system_name("system-images/android-30/default/x86_64/"), "Android 11");
+        assert_eq!(system_name("system-images/android-22/google_apis/arm64-v8a/"), "Android 5.1");
         assert_eq!(system_name("system-images/android-Baklava/google_apis/arm64-v8a/"), "Android Baklava");
         assert_eq!(system_name("custom/"), "");
     }

@@ -240,8 +240,9 @@ runode simulator tap 603 2225             # the X,Y that elements printed
 runode simulator screenshot /tmp/app.png
 ```
 
-How to read the elements, name a device when several run, type, swipe and press
-buttons: [references/simulators.md](references/simulators.md).
+How to read the elements, name a device when several run, type, swipe, press
+buttons, and create a simulator of your own:
+[references/simulators.md](references/simulators.md).
 
 ## Be careful
 

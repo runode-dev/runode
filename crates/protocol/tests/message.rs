@@ -18,7 +18,8 @@ use runode_types::{
     settings::TermSettings,
     shell::{IntegrationMode, Shell, ShellNames},
     simulator::{
-        Simulator, SimulatorAction, SimulatorButton, SimulatorElement, SimulatorId, SimulatorPlatform, SimulatorState,
+        Simulator, SimulatorAction, SimulatorButton, SimulatorDownload, SimulatorDownloadStep, SimulatorElement,
+        SimulatorId, SimulatorModel, SimulatorPlatform, SimulatorState, SimulatorSystem,
     },
 };
 use serde::Serialize;
@@ -1290,9 +1291,60 @@ fn simulator_messages() {
                 name: "Pixel 9".into(),
                 system: "Android 16".into(),
                 state: SimulatorState::Booted,
+                unused: false,
             }],
         },
         r#"{"type":"simulators","req":1,"platforms":["ios","android"],"simulators":[{"platform":"android","id":"Pixel_9","name":"Pixel 9","system":"Android 16","state":"booted"}]}"#,
+    );
+}
+
+/// 新建模拟器、下载系统的消息的 JSON 样子。
+#[test]
+fn simulator_creation_messages() {
+    fn round_trip<T: Serialize + serde::de::DeserializeOwned + PartialEq + std::fmt::Debug>(message: &T, json: &str) {
+        assert_eq!(serde_json::to_string(message).unwrap(), json);
+        assert_eq!(&serde_json::from_str::<T>(json).unwrap(), message);
+    }
+    let platform = SimulatorPlatform::Ios;
+    round_trip(
+        &ClientMsg::ListSimulatorSystems { req: 1, platform, downloadable: true },
+        r#"{"type":"list_simulator_systems","req":1,"platform":"ios","downloadable":true}"#,
+    );
+    let system = SimulatorSystem {
+        id: "27.3".into(),
+        name: "iOS 27.3".into(),
+        detail: String::new(),
+        downloaded: false,
+        size: Some(9),
+        models: vec![SimulatorModel { id: "t.iPhone".into(), name: "iPhone".into() }],
+    };
+    round_trip(
+        &HostMsg::SimulatorSystems { req: 1, systems: vec![system] },
+        r#"{"type":"simulator_systems","req":1,"systems":[{"id":"27.3","name":"iOS 27.3","downloaded":false,"size":9,"models":[{"id":"t.iPhone","name":"iPhone"}]}]}"#,
+    );
+    let step = SimulatorDownloadStep::Start { agreed: "Terms".into() };
+    round_trip(
+        &ClientMsg::DownloadSimulatorSystem { req: 2, platform, system: "27.3".into(), step },
+        r#"{"type":"download_simulator_system","req":2,"platform":"ios","system":"27.3","step":{"step":"start","agreed":"Terms"}}"#,
+    );
+    round_trip(
+        &HostMsg::SimulatorDownload { req: 2, download: SimulatorDownload::Running { percent: Some(3) } },
+        r#"{"type":"simulator_download","req":2,"download":{"state":"running","percent":3}}"#,
+    );
+    round_trip(
+        &ClientMsg::CreateSimulator {
+            req: 3,
+            platform,
+            name: "Mine".into(),
+            system: "27.3".into(),
+            model: "t.iPhone".into(),
+        },
+        r#"{"type":"create_simulator","req":3,"platform":"ios","name":"Mine","system":"27.3","model":"t.iPhone"}"#,
+    );
+    let simulator = SimulatorId { platform, id: "A-1".into() };
+    round_trip(
+        &HostMsg::SimulatorCreated { req: 3, simulator },
+        r#"{"type":"simulator_created","req":3,"simulator":{"platform":"ios","id":"A-1"}}"#,
     );
 }
 

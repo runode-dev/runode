@@ -21,7 +21,7 @@ use crate::{
     help,
     output::{SHORT_ID, plain, state_name, title},
     simulator,
-    spec::{BUTTONS, COMMANDS, UNTIL, is_command_count, service_kinds, subcommands, until_takes_value},
+    spec::{BUTTONS, COMMANDS, PLATFORMS, UNTIL, is_command_count, service_kinds, subcommands, until_takes_value},
 };
 
 /// 给 `shell` 装的补全脚本：`RUNODE_GET_COMPLETIONS` 问候选，`runode` 和 `rn` 都补。
@@ -186,6 +186,9 @@ const PAIR_OPTS: &[Opt] =
 
 const DEVICE: Opt = opt("--device", "The simulator, if several are running", Value::Simulator);
 const DEVICE_OPTS: &[Opt] = &[DEVICE, HELP];
+const ALL_SYSTEMS: Opt = opt("--all", "Also list what can be downloaded", Value::None);
+const SYSTEM: Opt = opt("--system", "The system, the newest downloaded one by default", Value::Free);
+const SIMULATOR_MODEL: Opt = opt("--model", "The model, the newest one by default", Value::Free);
 const SWIPE_OPTS: &[Opt] = &[DEVICE, opt("--duration", "Take MS milliseconds to swipe", Value::Free), HELP];
 
 /// 每条命令和它的子命令（`todo add` 这些）的选项；没有子命令的命令 `sub` 是 `None`。
@@ -205,6 +208,9 @@ fn options(command: &str, sub: Option<&str>) -> &'static [Opt] {
         }
         ("schedule", Some("add")) => SCHEDULE_ADD_OPTS,
         ("simulator", Some("list")) => &[JSON, HELP],
+        ("simulator", Some("systems")) => &[ALL_SYSTEMS, JSON, HELP],
+        ("simulator", Some("models")) => &[SYSTEM, JSON, HELP],
+        ("simulator", Some("create")) => &[SYSTEM, SIMULATOR_MODEL, HELP],
         ("simulator", Some("elements")) => &[DEVICE, JSON, HELP],
         ("simulator", Some("swipe")) => SWIPE_OPTS,
         ("simulator", Some("install" | "launch" | "tap" | "type" | "press" | "screenshot")) => DEVICE_OPTS,
@@ -418,7 +424,10 @@ fn candidates(previous: &[String], current: &str, env: &Env) -> (Also, Vec<(Stri
         }
         ("todo", Some("report"), 1) => (Also::Nothing, owned(OUTCOMES)),
         ("schedule", Some("rm" | "pause" | "resume" | "fire" | "runs"), 1) => (Also::Nothing, schedules(env)),
-        ("simulator", Some("show" | "boot" | "shutdown"), 1) => (Also::Nothing, simulators(env)),
+        ("simulator", Some("show" | "boot" | "shutdown" | "delete"), 1) => (Also::Nothing, simulators(env)),
+        ("simulator", Some("systems" | "models" | "create" | "download"), 1) => {
+            (Also::Nothing, PLATFORMS.iter().map(|&(name, _)| (name.to_owned(), String::new())).collect())
+        }
         ("simulator", Some("press"), 1) => {
             (Also::Nothing, BUTTONS.iter().map(|&(name, _)| (name.to_owned(), String::new())).collect())
         }
@@ -580,6 +589,9 @@ mod tests {
                     Some("type"),
                     Some("press"),
                     Some("screenshot"),
+                    Some("systems"),
+                    Some("models"),
+                    Some("create"),
                 ],
             ),
             ("remote", &[Some("pair"), Some("devices"), Some("revoke")]),

@@ -42,6 +42,74 @@ pub struct Simulator {
     /// 系统和版本，比如 `iOS 27.3`；查不到时为空。
     pub system: String,
     pub state: SimulatorState,
+    /// Xcode 自动建的、从没开过。别的平台总是 false。
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unused: bool,
+}
+
+/// 新建模拟器时能挑的一个系统。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SimulatorSystem {
+    /// iOS 是版本号，Android 是 SDK 里的包名，鸿蒙是 `设备类型/系统版本`。
+    pub id: String,
+    /// 系统和版本，比如 `iOS 27.3`。
+    pub name: String,
+    /// 同一版系统分几种时是哪一种：Android 是 API 级别和镜像的种类，鸿蒙是设备类型；iOS 的为空。
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub detail: String,
+    /// 已经在这台电脑上，不用再下载。
+    pub downloaded: bool,
+    /// 要下载多少字节；下载过的、查不到的为空。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<u64>,
+    /// 这个系统上能建的机型，新的排前面。
+    pub models: Vec<SimulatorModel>,
+}
+
+/// 一种机型。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SimulatorModel {
+    pub id: String,
+    pub name: String,
+}
+
+/// 对一个系统的下载做什么。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "step", rename_all = "snake_case")]
+pub enum SimulatorDownloadStep {
+    /// 开始下载；已经在下载的照旧。`agreed` 是用户看过并同意了的许可协议的全文，几份接在一起。
+    Start {
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        agreed: String,
+    },
+    /// 看下到哪了。
+    Check,
+    Cancel,
+}
+
+/// 一个系统下载得怎么样了。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum SimulatorDownload {
+    /// 没在下载，没下载过，或者取消了。
+    Idle,
+    /// `percent` 在还说不出进度时为空。
+    Running {
+        percent: Option<u8>,
+    },
+    /// 要用户先同意许可协议。`text` 是还没同意过的那几份的全文，同意以后原样加进 `Start` 的 `agreed`。
+    License {
+        text: String,
+    },
+    /// 磁盘放不下：要留出 `needed` 字节，只有 `free` 字节。
+    NoRoom {
+        needed: u64,
+        free: u64,
+    },
+    Failed {
+        reason: String,
+    },
+    Done,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -70,13 +138,15 @@ pub enum SimulatorButton {
     Rotate,
 }
 
-/// 对一台模拟器做的一件事。除 `Boot` 外都要它开着。坐标是截图里的像素，左上角是 (0, 0)。
+/// 对一台模拟器做的一件事。`Boot` 不管它开没开，`Delete` 要它关着，别的都要它开着。坐标是截图里的像素，左上角是 (0, 0)。
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum SimulatorAction {
     /// 开机，等到能操作为止；已经开着时什么都不做。
     Boot,
     Shutdown,
+    /// 删掉，连同里面的 app 和数据。
+    Delete,
     /// 装这台电脑上的一个 app：iOS 是 `.app` 目录或 `.ipa`，Android 是 `.apk`，鸿蒙是 `.hap`。
     Install {
         path: PathBuf,

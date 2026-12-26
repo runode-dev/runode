@@ -24,8 +24,11 @@ pub(crate) fn show_settings(cx: &mut App) {
 }
 
 impl WindowView {
-    /// 打开设置页；已经开着时把焦点给它。
+    /// 打开设置页；已经开着时把焦点给它。正在新建模拟器时不打开：建好了还要打开它的画面。
     pub(super) fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.new_simulator.as_ref().is_some_and(|dialog| dialog.view.read(cx).creating()) {
+            return;
+        }
         if !self.leave_todo_page(window, cx) {
             return;
         }
@@ -34,6 +37,7 @@ impl WindowView {
         self.leave_screen_page(window, cx);
         self.new_workspace = None;
         self.add_task = None;
+        self.new_simulator = None;
         self.commit_message_dialog = None;
         if self.settings_page().is_none() {
             let this = cx.entity().downgrade();
@@ -63,6 +67,7 @@ impl WindowView {
             || self.new_worktree.is_some()
             || !self.asks.is_empty()
             || self.add_task.is_some()
+            || self.new_simulator.is_some()
             || self.commit_message_dialog.is_some()
     }
 

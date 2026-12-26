@@ -8,12 +8,15 @@ use runode_protocol::{
     todo::{MAX_RUN_TIMEOUT, Outcome, When},
 };
 use runode_todo::LocalTime;
-use runode_types::{input::parse_key_list, simulator::SimulatorAction};
+use runode_types::{
+    input::parse_key_list,
+    simulator::{SimulatorAction, SimulatorPlatform},
+};
 
 use crate::{
     help,
     select::Selector,
-    spec::{BUTTONS, UNTIL, is_command_count, list, subcommand_list},
+    spec::{BUTTONS, PLATFORMS, UNTIL, is_command_count, list, subcommand_list},
 };
 
 /// `simulator swipe` 没给 `--duration` 时划多久，毫秒。
@@ -87,6 +90,30 @@ pub(crate) enum Command {
     SimulatorElements {
         device: Option<String>,
         json: bool,
+    },
+    /// 列新建模拟器时能挑的系统，`all` 时连还没下载的一起列。
+    SimulatorSystems {
+        platform: SimulatorPlatform,
+        all: bool,
+        json: bool,
+    },
+    /// 列一个系统上能建的机型。`system` 是标识或名字，没给时是下载过的里面最新的。
+    SimulatorModels {
+        platform: SimulatorPlatform,
+        system: Option<String>,
+        json: bool,
+    },
+    /// 新建一台模拟器。没给 `system` 时是下载过的里面最新的，没给 `model` 时是最新的机型。
+    SimulatorCreate {
+        platform: SimulatorPlatform,
+        name: String,
+        system: Option<String>,
+        model: Option<String>,
+    },
+    /// 下载一个系统，等它下完。
+    SimulatorDownload {
+        platform: SimulatorPlatform,
+        system: String,
     },
     /// 对一台模拟器办一件事。`device` 是标识或名字，没给时是唯一开着的那台；`action` 里的路径可以是相对的。
     Simulator {
@@ -306,6 +333,8 @@ pub(crate) fn parse(args: &[String]) -> Result<Command, String> {
                 flags.addrs.push(addr.parse().map_err(|_| format!("--addr takes an IP address, not {addr}"))?);
             }
             "--device" => flags.device = Some(value(&mut rest, arg)?.to_owned()),
+            "--system" => flags.system = Some(value(&mut rest, arg)?.to_owned()),
+            "--all" => flags.all = true,
             "--duration" => {
                 let millis = value(&mut rest, arg)?;
                 flags.duration =
@@ -488,18 +517,27 @@ pub(crate) fn parse(args: &[String]) -> Result<Command, String> {
             let [a, b] = words else { return Err("swap needs two SESSIONs".into()) };
             Command::Swap { a: Selector::parse(a)?, b: Selector::parse(b)?, focus: std::mem::take(&mut flags.focus) }
         }
+        "simulator"
+            if matches!(words.first().map(String::as_str), Some("systems" | "models" | "create" | "download")) =>
+        {
+            simulator_setup(&words[0], &words[1..], &mut flags)?
+        }
         "simulator" => {
             let (what, words) =
                 words.split_first().ok_or_else(|| format!("simulator needs {}", subcommand_list("simulator", "or")))?;
             let name = format!("simulator {what}");
-            // 这三条的位置参数就是哪一台，别的用 `--device`。
-            if matches!(what.as_str(), "show" | "boot" | "shutdown") && flags.device.is_some() {
+            // 这几条的位置参数就是哪一台，别的用 `--device`。
+            if matches!(what.as_str(), "show" | "boot" | "shutdown" | "delete") && flags.device.is_some() {
                 return Err(format!("{name} takes the DEVICE itself, without --device"));
             }
             let action = match what.as_str() {
                 "list" => {
                     no_more(words, 0, &name)?;
                     None
+                }
+                "delete" => {
+                    only(words, &name, "a DEVICE")?;
+                    Some(SimulatorAction::Delete)
                 }
                 "show" | "shutdown" => {
                     no_more(words, 1, &name)?;
@@ -537,7 +575,7 @@ pub(crate) fn parse(args: &[String]) -> Result<Command, String> {
                 other => return Err(format!("simulator knows {}, not {other}", subcommand_list("simulator", "and"))),
             };
             let device = match what.as_str() {
-                "show" | "boot" | "shutdown" => words.first().cloned(),
+                "show" | "boot" | "shutdown" | "delete" => words.first().cloned(),
                 "list" => None,
                 _ => flags.device.take(),
             };
@@ -737,6 +775,33 @@ pub(crate) fn parse(args: &[String]) -> Result<Command, String> {
     flags.unused().map_or(Ok(command), |flag| Err(format!("{name} does not take {flag}")))
 }
 
+/// `simulator` 里新建模拟器用的几条：`systems`、`models`、`create` 和 `download`，第一个词都是平台。
+fn simulator_setup(what: &str, words: &[String], flags: &mut Flags) -> Result<Command, String> {
+    let name = &format!("simulator {what}");
+    let platforms = || list(PLATFORMS.iter().map(|&(name, _)| name), "or");
+    let (word, rest) = words.split_first().ok_or_else(|| format!("{name} needs a PLATFORM: {}", platforms()))?;
+    let platform = PLATFORMS.iter().find(|(name, _)| name == word);
+    let platform = platform.ok_or_else(|| format!("{name} takes {}, not {word}", platforms()))?.1;
+    let json = |flags: &mut Flags| std::mem::take(&mut flags.json);
+    Ok(match what {
+        "systems" => {
+            no_more(rest, 0, name)?;
+            Command::SimulatorSystems { platform, all: std::mem::take(&mut flags.all), json: json(flags) }
+        }
+        "models" => {
+            no_more(rest, 0, name)?;
+            Command::SimulatorModels { platform, system: flags.system.take(), json: json(flags) }
+        }
+        "create" => Command::SimulatorCreate {
+            platform,
+            name: only(rest, name, "a NAME")?.clone(),
+            system: flags.system.take(),
+            model: flags.model.take(),
+        },
+        _ => Command::SimulatorDownload { platform, system: only(rest, name, "a SYSTEM")?.clone() },
+    })
+}
+
 /// 读到的选项。命令用掉的取走，剩下的就是这条命令不认的。
 #[derive(Default)]
 struct Flags {
@@ -759,6 +824,8 @@ struct Flags {
     fold: Option<bool>,
     addrs: Vec<IpAddr>,
     device: Option<String>,
+    system: Option<String>,
+    all: bool,
     duration: Option<u32>,
     prompt: Option<String>,
     agent: Option<String>,
@@ -825,6 +892,8 @@ impl Flags {
             (self.fold.is_some(), "--fold or --no-fold"),
             (!self.addrs.is_empty(), "--addr"),
             (self.device.is_some(), "--device"),
+            (self.system.is_some(), "--system"),
+            (self.all, "--all"),
             (self.duration.is_some(), "--duration"),
             (self.prompt.is_some(), "--prompt"),
             (self.agent.is_some(), "--agent"),

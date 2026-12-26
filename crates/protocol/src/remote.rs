@@ -144,9 +144,13 @@ impl crate::ClientMsg {
             Shutdown { .. } => Some("shut the host down"),
             Handoff { .. } | HandoffReady | HandoffAbort { .. } | HandoffDone => Some("hand the host over"),
             OpenPaths { .. } => Some("open files in the runode window"),
-            ListSimulators { .. } | Simulator { .. } | ListSimulatorElements { .. } | ShowSimulator { .. } => {
-                Some("use this computer's simulators")
-            }
+            ListSimulators { .. }
+            | Simulator { .. }
+            | ListSimulatorElements { .. }
+            | ListSimulatorSystems { .. }
+            | CreateSimulator { .. }
+            | DownloadSimulatorSystem { .. }
+            | ShowSimulator { .. } => Some("use this computer's simulators"),
             UiReply { .. } if mobile => Some("answer for the runode window"),
             SetOptions { .. } if mobile => Some("change the host's options"),
             SetTheme { .. } if mobile => Some("change the terminal theme"),

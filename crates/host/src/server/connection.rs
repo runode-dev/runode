@@ -579,7 +579,10 @@ impl Connection {
             }),
             ClientMsg::ListSimulators { req, .. }
             | ClientMsg::Simulator { req, .. }
-            | ClientMsg::ListSimulatorElements { req, .. } => {
+            | ClientMsg::ListSimulatorElements { req, .. }
+            | ClientMsg::ListSimulatorSystems { req, .. }
+            | ClientMsg::CreateSimulator { req, .. }
+            | ClientMsg::DownloadSimulatorSystem { req, .. } => {
                 self.read_files_in(&self.simulator_waiting, req, "host-simulator", move || simulators::ask(&message));
             }
             ClientMsg::FindCommands { req, path, programs } => {

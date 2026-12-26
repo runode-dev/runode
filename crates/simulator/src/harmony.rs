@@ -6,6 +6,7 @@ mod elements;
 mod frames;
 mod phone;
 mod sdk;
+mod systems;
 
 use std::{
     fs, io,
@@ -26,6 +27,7 @@ use serde::Deserialize;
 
 pub(crate) use phone::Phone;
 use sdk::Sdk;
+pub(crate) use systems::{create, download_plan, systems};
 
 use crate::tool::{self, POLL, QUICK, shell_quoted};
 
@@ -59,6 +61,7 @@ pub(crate) fn list() -> io::Result<Vec<Simulator>> {
                 id: SimulatorId { platform: SimulatorPlatform::Harmony, id: instance.name.clone() },
                 name: instance.name,
                 state,
+                unused: false,
             }
         })
         .collect())
@@ -75,6 +78,9 @@ pub(crate) fn manage(name: &str, action: &SimulatorAction, logs: &Path) -> io::R
     }
     if *action == SimulatorAction::Shutdown {
         return shut_down(&sdk, name);
+    }
+    if *action == SimulatorAction::Delete {
+        return systems::delete(&sdk, name);
     }
     let serial = sdk.serial(name)?;
     match action {
@@ -133,7 +139,7 @@ fn found() -> io::Result<Sdk> {
 }
 
 /// 起模拟器到它说自己在跑为止、叫它关机到它说自己关着为止都拿着，一次只办一台。
-fn switching() -> MutexGuard<'static, ()> {
+pub(crate) fn switching() -> MutexGuard<'static, ()> {
     static SWITCHING: Mutex<()> = Mutex::new(());
     SWITCHING.lock().unwrap_or_else(PoisonError::into_inner)
 }

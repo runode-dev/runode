@@ -215,6 +215,14 @@ impl Menu {
         }
     }
 
+    /// 选中的那一项，展开着的子菜单里选了时是那里的。
+    fn selected(&self) -> Option<&MenuItem> {
+        match self.submenu.as_ref().and_then(|submenu| Some((submenu.parent, submenu.highlighted?))) {
+            Some((parent, ix)) => self.submenu_items(parent)?.get(ix)?.as_ref(),
+            None => self.items.get(self.highlighted?)?.as_ref(),
+        }
+    }
+
     /// 第 `ix` 项的子菜单。
     fn submenu_items(&self, ix: usize) -> Option<&[Option<MenuItem>]> {
         self.items.get(ix)?.as_ref()?.submenu.as_deref()
@@ -333,8 +341,8 @@ fn menu_separator(fg: Hsla) -> Div {
     div().flex_none().h(px(1.)).mx(px(6.)).my(px(4.)).bg(fg.opacity(0.12))
 }
 
-/// 菜单和子菜单里的一行，从左边打勾的那一列（`check_column` 时才留，字对齐）画到字；悬停和按下的处理、行尾的
-/// 东西由调用方接着加。
+/// 菜单和子菜单里的一行，从左边打勾的那一列（`check_column` 时才留，字对齐）画到字和右边淡淡的快捷键；悬停和按下
+/// 的处理、行尾的东西由调用方接着加。
 fn menu_row(item: &MenuItem, id: ElementId, highlighted: bool, check_column: bool, theme: &Theme) -> Stateful<Div> {
     let fg = theme.popover_foreground;
     div()
@@ -372,6 +380,10 @@ fn menu_row(item: &MenuItem, id: ElementId, highlighted: bool, check_column: boo
                 .map(|icon| svg().flex_none().path(icon).size(px(13.)).mr(px(-8.)).text_color(theme.subtle_foreground)),
         )
         .child(item_text(item, theme))
+        // 命令的说明可能很长，限定它占一行的比例，多了截断。
+        .children(item.shortcut.clone().map(|shortcut| {
+            div().flex_none().max_w(relative(0.6)).truncate().text_color(theme.muted_foreground).child(shortcut)
+        }))
 }
 
 /// 子菜单各行的元素 id：按字取，同名的按第几次出现区分；和上一层的行 id 分开。
@@ -584,10 +596,20 @@ pub trait MenuHost: Sized + 'static {
         }
     }
 
-    /// 按上一帧画出的行 `id` 右边的第 `button` 个按钮。
+    /// 按上一帧画出的行 `id`（菜单的或者展开着的子菜单的）右边的第 `button` 个按钮：关掉菜单再派发。
     fn press_menu_row_button(&mut self, id: &ElementId, button: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(ix) = self.menu().and_then(|menu| row_of(&menu.items, id)) {
-            self.press_menu_button(ix, button, window, cx);
+        let action = self.menu().and_then(|menu| {
+            let item = match row_of(&menu.items, id) {
+                Some(ix) => menu.items[ix].as_ref()?,
+                None => {
+                    let items = menu.submenu_items(menu.submenu.as_ref()?.parent)?;
+                    items[submenu_row_ids(items).iter().position(|row| row == id)?].as_ref()?
+                }
+            };
+            Some(item.buttons.get(button)?.1.boxed_clone())
+        });
+        if let Some(action) = action {
+            self.run_menu_action(action.as_ref(), window, cx);
         }
     }
 
@@ -640,14 +662,6 @@ pub trait MenuHost: Sized + 'static {
         }
     }
 
-    /// 按第 `ix` 项右边的第 `button` 个按钮：关掉菜单再派发。
-    fn press_menu_button(&mut self, ix: usize, button: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let button = self.menu().and_then(|menu| menu.items.get(ix)?.as_ref()?.buttons.get(button));
-        if let Some(action) = button.map(|(_, action)| action.boxed_clone()) {
-            self.run_menu_action(action.as_ref(), window, cx);
-        }
-    }
-
     /// 关掉菜单，焦点给 `target`，再派发 `action`：和按快捷键走同一条路。
     fn run_menu_action(&mut self, action: &dyn Action, window: &mut Window, cx: &mut Context<Self>) {
         let Some(menu) = self.menu_slot().take() else {
@@ -665,13 +679,13 @@ pub trait MenuHost: Sized + 'static {
         let modifiers = event.keystroke.modifiers;
         if modifiers.secondary(cx) && modifiers.number_of_modifiers() == 1 {
             let key = event.keystroke.key.as_str();
-            let pressed = menu.highlighted.and_then(|ix| {
-                let buttons = &menu.items.get(ix)?.as_ref()?.buttons;
-                Some((ix, buttons.iter().position(|(button, _)| button.secondary_key == Some(key))?))
+            let pressed = menu.selected().and_then(|item| {
+                let (_, action) = item.buttons.iter().find(|(button, _)| button.secondary_key == Some(key))?;
+                Some(action.boxed_clone())
             });
-            if let Some((ix, button)) = pressed {
+            if let Some(action) = pressed {
                 cx.stop_propagation();
-                self.press_menu_button(ix, button, window, cx);
+                self.run_menu_action(action.as_ref(), window, cx);
             }
             return;
         }
@@ -783,8 +797,6 @@ pub trait MenuHost: Sized + 'static {
         // 辅助工具悬停不了，行里的按钮在它读着时一直露出来，不然按不到。
         let a11y = window.is_a11y_active();
         let theme = cx.theme();
-        // 选中的行底色已经是 `popover_selected`，行里按钮悬停时再深一些。
-        let button_hover_bg = theme.mix(0.22);
         let fg = theme.popover_foreground;
         // 有勾选项时每一行左边都留出打勾的那一列，字对齐。
         let check_column = menu.items.iter().flatten().any(|item| item.checked.is_some());
@@ -800,7 +812,7 @@ pub trait MenuHost: Sized + 'static {
             // 整行能点的只在选中时露出按钮，不然每行行尾都摆一个；整行没有动作的（灰着的小标题）一直露出，
             // 有动作却不可用的不露。
             let disabled = item.action.is_some() && !item.enabled;
-            let buttons = (!disabled && (!row_action || highlighted || a11y)).then_some(&item.buttons);
+            let buttons = !disabled && (!row_action || highlighted || a11y);
             let view = cx.entity().downgrade();
             let id = ids[ix].clone();
             menu_row(item, id.clone(), highlighted, check_column, theme)
@@ -834,19 +846,6 @@ pub trait MenuHost: Sized + 'static {
                     // 只有按下的处理时辅助工具按不到，另外登记。
                     .on_a11y_press(view, move |this, window, cx| this.activate_menu_row(&id, window, cx))
                 })
-                .children(
-                    item.shortcut
-                        .clone()
-                        // 命令的说明可能很长，限定它占一行的比例，多了截断。
-                        .map(|shortcut| {
-                            div()
-                                .flex_none()
-                                .max_w(relative(0.6))
-                                .truncate()
-                                .text_color(cx.theme().muted_foreground)
-                                .child(shortcut)
-                        }),
-                )
                 .when(item.submenu.is_some(), |row| {
                     row.child(
                         svg()
@@ -856,32 +855,7 @@ pub trait MenuHost: Sized + 'static {
                             .text_color(cx.theme().muted_foreground),
                     )
                 })
-                .children(buttons.filter(|buttons| !buttons.is_empty()).map(|buttons| {
-                    div().flex_none().mr(px(-6.)).flex().gap(px(2.)).children(buttons.iter().enumerate().map(
-                        |(b, (button, _))| {
-                            let view = cx.entity().downgrade();
-                            let (id, pressed) = (ids[ix].clone(), ids[ix].clone());
-                            // 菜单项高亮着时底色已经亮了一档，悬停再亮一些。
-                            Button::new(("file-menu-button", b), button.tooltip.clone())
-                                .icon(button.icon)
-                                .icon_size(12.)
-                                .with_size(ButtonSize::IconSm)
-                                .size(px(18.))
-                                .hover(|button| button.bg(button_hover_bg))
-                                .tooltip(tooltip(button.tooltip.clone(), None))
-                                .on_mouse_down(
-                                    MouseButton::Left,
-                                    cx.listener(move |this, _, window, cx| {
-                                        cx.stop_propagation();
-                                        this.press_menu_row_button(&pressed, b, window, cx);
-                                    }),
-                                )
-                                .on_a11y_press(view, move |this, window, cx| {
-                                    this.press_menu_row_button(&id, b, window, cx)
-                                })
-                        },
-                    ))
-                }))
+                .children(buttons.then(|| self.render_row_buttons(item, &ids[ix], cx)).flatten())
                 .into_any_element()
         });
         let list = Popover::new("file-menu")
@@ -919,6 +893,35 @@ pub trait MenuHost: Sized + 'static {
         Some(div().child(list).children(submenu))
     }
 
+    /// 行 `id` 右边的图标按钮，没有时为空。
+    fn render_row_buttons(&self, item: &MenuItem, id: &ElementId, cx: &Context<Self>) -> Option<Div> {
+        if item.buttons.is_empty() {
+            return None;
+        }
+        // 选中的行底色已经是 `popover_selected`，行里按钮悬停时再深一些。
+        let hover_bg = cx.theme().mix(0.22);
+        let buttons = item.buttons.iter().enumerate().map(|(b, (button, _))| {
+            let view = cx.entity().downgrade();
+            let (id, pressed) = (id.clone(), id.clone());
+            Button::new(("file-menu-button", b), button.tooltip.clone())
+                .icon(button.icon)
+                .icon_size(12.)
+                .with_size(ButtonSize::IconSm)
+                .size(px(18.))
+                .hover(move |button| button.bg(hover_bg))
+                .tooltip(tooltip(button.tooltip.clone(), None))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.press_menu_row_button(&pressed, b, window, cx);
+                    }),
+                )
+                .on_a11y_press(view, move |this, window, cx| this.press_menu_row_button(&id, b, window, cx))
+        });
+        Some(div().flex_none().mr(px(-6.)).flex().gap(px(2.)).children(buttons))
+    }
+
     /// 展开着的子菜单。焦点留在上一层的菜单上，键盘操作由它的 `menu_key` 转过来。
     fn render_submenu(&self, window: &Window, cx: &mut Context<Self>) -> Option<Popover> {
         let menu = self.menu()?;
@@ -926,6 +929,8 @@ pub trait MenuHost: Sized + 'static {
         let items = menu.submenu_items(submenu.parent)?;
         let parent_label = menu.items.get(submenu.parent)?.as_ref()?.label.clone();
         let theme = cx.theme();
+        // 辅助工具读着时按钮一直露出来。
+        let a11y = window.is_a11y_active();
         let check_column = items.iter().flatten().any(|item| item.checked.is_some());
         let ids = submenu_row_ids(items);
         let rows = items.iter().enumerate().map(|(ix, item)| {
@@ -956,6 +961,7 @@ pub trait MenuHost: Sized + 'static {
                     )
                     .on_a11y_press(view, move |this, window, cx| this.activate_submenu_row(&id, window, cx))
                 })
+                .children((highlighted || a11y).then(|| self.render_row_buttons(item, &ids[ix], cx)).flatten())
                 .into_any_element()
         });
         Some(

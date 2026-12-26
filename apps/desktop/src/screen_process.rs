@@ -93,7 +93,7 @@ pub fn run() -> i32 {
     #[cfg(windows)]
     restore_left(&dirs, None);
     tracing::info!("screen process {} listening on {}", std::process::id(), socket.display());
-    serve(&listener, connection);
+    serve(&listener, || false, connection);
     // 还锁着时删掉 socket 文件：放开锁以后路径可能已经归新的采集进程了。
     let _ = std::fs::remove_file(&socket);
     tracing::info!("screen process {} exits", std::process::id());
@@ -118,12 +118,12 @@ pub(crate) fn listen(
     Ok((listener, socket, lock))
 }
 
-/// 接连接，每条起一个线程跑 `connection`，没有连接持续 `IDLE_EXIT` 时返回。
-pub(crate) fn serve(listener: &UnixListener, connection: fn(UnixStream) -> io::Result<()>) {
+/// 接连接，每条起一个线程跑 `connection`，没有连接、`busy` 也说没事要做持续 `IDLE_EXIT` 时返回。
+pub(crate) fn serve(listener: &UnixListener, busy: fn() -> bool, connection: fn(UnixStream) -> io::Result<()>) {
     let active = Arc::new(AtomicUsize::new(0));
     let mut idle_since = Instant::now();
     loop {
-        if active.load(Ordering::Relaxed) > 0 {
+        if active.load(Ordering::Relaxed) > 0 || busy() {
             idle_since = Instant::now();
         } else if idle_since.elapsed() >= IDLE_EXIT {
             return;

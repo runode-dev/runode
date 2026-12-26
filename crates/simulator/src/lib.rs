@@ -1,11 +1,12 @@
-//! 这台电脑上的手机模拟器，不碰界面：列出（`list`），开关机、装 app、点按、截图（`perform`），读屏幕上的界面元素
-//! （`elements`），看画面并操作（`Session`）。
+//! 这台电脑上的手机模拟器，不碰界面：列出（`list`），开关机、删除、装 app、点按、截图（`perform`），读屏幕上的界面元素
+//! （`elements`），看画面并操作（`Session`），新建（`systems`、`create`），下载新建要用的系统（`download`）。
 //!
 //! iOS 只在 macOS 上有：管理用 `simctl`，画面和输入用 Xcode 的私有框架（`ios`）。Android 用 SDK 里的 `emulator` 和
 //! `adb`，画面和输入用放进模拟器里跑的 scrcpy-server（`android`）。鸿蒙用 DevEco 里的 `Emulator` 和 `hdc`，画面从模拟器写的
 //! 共享内存里读（`harmony`）。没装某一端的工具时那一端是空的，不报错。
 
 mod android;
+mod download;
 mod harmony;
 mod input;
 #[cfg(target_os = "macos")]
@@ -23,12 +24,15 @@ use std::{
 
 use runode_types::{
     screen::ScreenInput,
-    simulator::{Simulator, SimulatorAction, SimulatorButton, SimulatorElement, SimulatorId, SimulatorPlatform},
+    simulator::{
+        Simulator, SimulatorAction, SimulatorButton, SimulatorElement, SimulatorId, SimulatorPlatform, SimulatorSystem,
+    },
 };
 
 #[cfg(target_os = "macos")]
 pub use objc2_io_surface::IOSurfaceRef;
 
+pub use download::{download, downloading};
 use input::{Controls, Device};
 
 /// 每隔这么久看一次模拟器还开着没有。
@@ -161,8 +165,60 @@ pub fn wait_booted(id: &SimulatorId) -> io::Result<bool> {
     }
 }
 
+/// 新建 `platform` 的模拟器时能挑的系统和机型，下载过的排在前面，新的排在前面。`downloadable` 时连还没下载的一起列，
+/// 查不到有哪些能下载时报错。
+pub fn systems(platform: SimulatorPlatform, downloadable: bool) -> io::Result<Vec<SimulatorSystem>> {
+    match platform {
+        #[cfg(target_os = "macos")]
+        SimulatorPlatform::Ios => ios::systems(downloadable),
+        #[cfg(not(target_os = "macos"))]
+        SimulatorPlatform::Ios => Err(no_ios()),
+        SimulatorPlatform::Android => android::systems(downloadable),
+        SimulatorPlatform::Harmony => harmony::systems(downloadable),
+    }
+}
+
+/// 新建一台叫 `name` 的模拟器，不开机。`system` 和 `model` 是 `systems` 给的标识，系统要下载过。
+pub fn create(platform: SimulatorPlatform, name: &str, system: &str, model: &str) -> io::Result<SimulatorId> {
+    let id = match platform {
+        #[cfg(target_os = "macos")]
+        SimulatorPlatform::Ios => ios::create(name, system, model),
+        #[cfg(not(target_os = "macos"))]
+        SimulatorPlatform::Ios => Err(no_ios()),
+        SimulatorPlatform::Android => android::create(name, system, model),
+        SimulatorPlatform::Harmony => harmony::create(name, system, model),
+    }?;
+    Ok(SimulatorId { platform, id })
+}
+
+/// 做不成是因为没装 Android SDK 的命令行工具。
+pub fn lacks_android_tools(err: &io::Error) -> bool {
+    err.get_ref().is_some_and(|err| err.is::<android::NoTools>())
+}
+
+/// 怎么下载 `platform` 的 `system`。
+fn download_plan(platform: SimulatorPlatform, system: &str) -> io::Result<download::Plan> {
+    match platform {
+        #[cfg(target_os = "macos")]
+        SimulatorPlatform::Ios => Ok(ios::download_plan(system)),
+        #[cfg(not(target_os = "macos"))]
+        SimulatorPlatform::Ios => Err(no_ios()),
+        SimulatorPlatform::Android => android::download_plan(system),
+        SimulatorPlatform::Harmony => harmony::download_plan(system),
+    }
+}
+
 /// 对模拟器 `id` 做一件事，做完才返回。Android 和鸿蒙模拟器自己的日志写在 `logs` 目录里。
 pub fn perform(id: &SimulatorId, action: &SimulatorAction, logs: &Path) -> io::Result<()> {
+    // 正在起、正在关的那一段 `is_on` 说它关着，等过去再看。
+    let _switching = (*action == SimulatorAction::Delete).then(|| match id.platform {
+        SimulatorPlatform::Ios => None,
+        SimulatorPlatform::Android => Some(android::switching()),
+        SimulatorPlatform::Harmony => Some(harmony::switching()),
+    });
+    if *action == SimulatorAction::Delete && is_on(id)? {
+        return Err(io::Error::other("it is running, shut it down first"));
+    }
     let controls = || Ok::<_, io::Error>(Controls::new(open(id, None, Arc::new(|_| {}))?));
     match action {
         SimulatorAction::Tap { x, y } => controls()?.tap((*x, *y)),

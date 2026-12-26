@@ -2,7 +2,7 @@
 //! 另外手写在 `help`。
 
 use runode_autostart::Kind;
-use runode_types::simulator::SimulatorButton;
+use runode_types::simulator::{SimulatorButton, SimulatorPlatform};
 
 /// 命令和它们的一句话说明，帮助总览列出的命令和说明要和这里一样。
 pub(crate) const COMMANDS: &[(&str, &str)] = &[
@@ -55,6 +55,11 @@ pub(crate) fn subcommands(command: &str) -> &'static [(&'static str, &'static st
             ("show", "Show a simulator in the app"),
             ("boot", "Start a simulator and wait until it can be used"),
             ("shutdown", "Shut a simulator down"),
+            ("create", "Create a simulator"),
+            ("delete", "Delete a simulator and its data"),
+            ("systems", "List the systems a new simulator can run"),
+            ("models", "List the models a new simulator can be"),
+            ("download", "Download a system for new simulators"),
             ("install", "Install an app"),
             ("launch", "Open an installed app"),
             ("elements", "Print the elements on the screen as a tree"),
@@ -105,6 +110,13 @@ pub(crate) const UNTIL: &[(&str, &str)] = &[
     ("command", "the next command at the shell prompt finished"),
     ("text", "a line on the screen matches a regex"),
     ("quiet", "the screen did not change for some seconds"),
+];
+
+/// 模拟器的平台在命令行里的写法。
+pub(crate) const PLATFORMS: &[(&str, SimulatorPlatform)] = &[
+    ("ios", SimulatorPlatform::Ios),
+    ("android", SimulatorPlatform::Android),
+    ("harmony", SimulatorPlatform::Harmony),
 ];
 
 /// `simulator press` 能按的键。

@@ -1,6 +1,5 @@
-//! 手机模拟器归单独一个进程（`runode --simulator`）管：它要载入 Xcode 的私有框架，崩了不能连累会话。前端的请求
-//! （`ClientMsg::ListSimulators`、`ClientMsg::Simulator`、`ClientMsg::ListSimulatorElements`）原样转给它（`ask`），一条连接
-//! 问一件事。
+//! 手机模拟器归单独一个进程（`runode --simulator`）管：它要载入 Xcode 的私有框架，崩了不能连累会话。前端要它办的
+//! 请求原样转给它（`ask`），一条连接问一件事。
 
 use std::io;
 

@@ -1817,9 +1817,6 @@ simulators:
   title: 模擬器
   listing: 正在尋找模擬器…
   list_failed: 無法列出模擬器
-  no_ios: 還沒有，在 Xcode 的裝置管理裡加入
-  no_android: 還沒有，在 Android Studio 的 Device Manager 裡加入
-  no_harmony: 還沒有，在 DevEco Studio 的裝置管理員裡加入
   booted: 執行中
   booting: 正在啟動…
   shutdown: "關機（%{key}）"
@@ -1847,6 +1844,45 @@ simulators:
   lock: 鎖定或喚醒
   turn_off: 關機
   shutting_down: 正在關機…
+  empty: 還沒有，點右邊的加號新增
+  unused: 從沒用過的
+  delete: "刪除（%{key}）"
+  delete_title: "刪除 %{name}？"
+  delete_detail: "這台 %{system} 模擬器裡裝的 app 和資料會一起刪掉，無法復原。"
+  delete_confirm: 刪除
+  delete_failed: "沒能刪掉 %{name}"
+  create:
+    title: "新增 %{platform} 模擬器"
+    system: 系統
+    model: 機型
+    name: 名稱
+    listing: 正在尋找系統…
+    searching: 正在尋找可以下載的系統…
+    search_failed: 查不到可以下載的系統
+    no_systems: 沒有可以用的系統
+    downloaded: 已經下載的
+    downloadable: 可以下載的
+    will_download: 這個系統還沒下載，會先下載再新增。
+    will_download_size: "這個系統還沒下載，會先下載 %{size} 再新增。"
+    downloading: "正在下載 %{system}"
+    preparing: 準備中…
+    keeps_going: 下載完就新增。關掉這個對話框也會繼續下載，下載完以後再回來新增。
+    license: 下載前要先同意下面的授權合約：
+    agree: 同意並下載
+    decline: 不同意
+    no_room: "磁碟空間不夠：下載和解開要 %{needed}，現在只剩 %{free}。"
+    download_failed: "沒能下載：%{reason}"
+    create: 新增
+    download_and_create: 下載並新增
+    creating: 正在新增…
+    cancel: 取消
+    cancel_download: 取消下載
+    close: 關閉
+    phone: 手機
+    foldable: 摺疊螢幕
+    widefold: 闊摺疊
+    triplefold: 三摺疊
+    tablet: 平板
 divider:
   sidebar: 調整側欄的寬度
   panel: 調整右側面板的寬度
@@ -1894,6 +1930,7 @@ host_error:
   not_a_directory: "%{path} 不是資料夾"
   permission_denied: "沒有權限打開 %{path}"
   not_absolute: "%{path} 不是完整的路徑，要從 / 或磁碟機代號寫起"
+  no_android_tools: "新增、刪除 Android 模擬器要先安裝 Android SDK Command-line Tools：在 Android Studio 的設定裡打開 Languages & Frameworks > Android SDK > SDK Tools 勾選安裝"
   timeout: 終端宿主沒有及時回話
   lost: 和終端宿主的連線斷了
   not_connected: 沒連上終端宿主

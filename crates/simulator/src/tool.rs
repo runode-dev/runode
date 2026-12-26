@@ -41,6 +41,13 @@ pub(crate) fn text(command: &mut Command, timeout: Duration) -> io::Result<Strin
     run(command, timeout).map(|out| String::from_utf8_lossy(&out).into_owned())
 }
 
+/// 用系统的 curl 取 `url`，取到的内容写到标准输出。
+pub(crate) fn curl(url: &str) -> Command {
+    let mut command = Command::new(runode_subprocess::curl_program());
+    command.args(["-q", "-fsSL", "--proto", "=https", "--max-time", "15", url]);
+    command
+}
+
 /// `run`，`text` 从标准输入交给它。
 #[cfg(target_os = "macos")]
 pub(crate) fn feed(command: &mut Command, text: &str, timeout: Duration) -> io::Result<Vec<u8>> {

@@ -1,12 +1,19 @@
 //! 标题栏右上角的模拟器按钮：当前 workspace 所在的主机（本机或 SSH 主机）装了 Xcode、Android SDK 或 DevEco 时才有。弹出
-//! 的菜单列出那台机器上的手机模拟器，开着的在最上面一组、行尾有关机按钮，别的按平台分组，点一台就开机、把它的画面
-//! 吸附到右侧面板上（`screen_viewer`）。菜单每次打开时重列一次，列好之前先给上回的。命令行的 `runode simulator show` 也从这里打开画面。
+//! 的菜单列出那台机器上的手机模拟器，开着的在最上面一组、行尾有关机按钮，别的按平台分组、行尾有删除按钮，点一台就开
+//! 机、把它的画面吸附到右侧面板上（`screen_viewer`）。平台标题旁的加号打开新建的对话框（`create`）。菜单每次打开时重列
+//! 一次，列好之前先给上回的。命令行的 `runode simulator show` 也从这里打开画面。
+
+mod create;
 
 use std::{collections::HashMap, time::Duration};
 
-use gpui::{Action, App, Context, Focusable as _, Global, Window, prelude::*, px};
+use create::{CreateEvent, CreateSimulator};
+use gpui::{
+    Action, App, Context, Entity, Focusable as _, Global, PromptButton, PromptLevel, Subscription, Window, prelude::*,
+    px,
+};
 use runode_protocol::{ClientMsg, HostMsg};
-use runode_types::simulator::{Simulator, SimulatorId, SimulatorPlatform, SimulatorState};
+use runode_types::simulator::{Simulator, SimulatorAction, SimulatorId, SimulatorPlatform, SimulatorState};
 
 use super::{
     Dropdown, TITLEBAR_HEIGHT, ToggleSimulators, WindowView,
@@ -21,7 +28,7 @@ use crate::{
     screen_viewer::SUPPORTED,
     ui::{
         button::Toggle,
-        icons::{PHONE_ICON, POWER_ICON},
+        icons::{PHONE_ICON, PLUS_ICON, POWER_ICON, TRASH_ICON},
         menu::{MenuButton, MenuHost as _, MenuItem, MenuTrigger as _},
         tooltip::tooltip,
     },
@@ -29,6 +36,8 @@ use crate::{
 
 /// 列模拟器最多等这么久：管模拟器的进程没在跑时要先拉起来。
 const LIST_TIMEOUT: Duration = Duration::from_secs(30);
+/// 删一台最多等这么久。
+const DELETE_TIMEOUT: Duration = Duration::from_secs(90);
 
 /// 各主机上的模拟器，整个 app 一份。
 #[derive(Default)]
@@ -60,6 +69,30 @@ pub(super) struct ShutDownSimulator {
     host: HostId,
     id: SimulatorId,
     name: String,
+}
+
+/// 模拟器菜单里关着的那台行尾的删除按钮。
+#[derive(Clone, PartialEq, Action)]
+#[action(namespace = runode, no_json)]
+pub(super) struct DeleteSimulator {
+    host: HostId,
+    id: SimulatorId,
+    name: String,
+    system: String,
+}
+
+/// 模拟器菜单里平台标题旁的加号：打开新建的对话框。
+#[derive(Clone, PartialEq, Action)]
+#[action(namespace = runode, no_json)]
+pub(super) struct NewSimulator {
+    host: HostId,
+    platform: SimulatorPlatform,
+}
+
+/// 开着的新建对话框。
+pub(super) struct NewSimulatorDialog {
+    pub(super) view: Entity<CreateSimulator>,
+    _events: Subscription,
 }
 
 /// 这台机器解得了画面、`host` 上的模拟器又连得过去：配对的电脑不行。
@@ -138,53 +171,80 @@ fn items(host: &HostId, known: &HostSimulators) -> Vec<Option<MenuItem>> {
         None => return vec![Some(MenuItem::label(tr("simulators.listing"), None, None))],
     };
     let mut items = Vec::new();
-    for (title, none, group) in groups(&known.platforms, simulators) {
+    for Group { platform, simulators, unused, empty } in groups(&known.platforms, simulators) {
         if !items.is_empty() {
             items.push(None);
         }
-        let title = MenuItem::label(title, None, None);
-        items.push(Some(match none {
-            Some(none) => title.with_description(tr(none)),
-            None => title,
-        }));
-        items.extend(group.into_iter().map(|simulator| Some(item(host, simulator))));
+        let title = platform.map_or_else(|| tr("simulators.booted"), |platform| platform.system_name().into());
+        let mut title = MenuItem::label(title, None, None);
+        if empty {
+            title = title.with_description(tr("simulators.empty"));
+        }
+        if let Some(platform) = platform {
+            let button = MenuButton {
+                icon: PLUS_ICON,
+                tooltip: rust_i18n::t!("simulators.create.title", platform = platform.system_name()).into(),
+                secondary_key: None,
+            };
+            title = title.with_button(button, Box::new(NewSimulator { host: host.clone(), platform }));
+        }
+        items.push(Some(title));
+        let rows = |group: Vec<&Simulator>| group.into_iter().map(|simulator| Some(item(host, simulator))).collect();
+        let listed: Vec<_> = rows(simulators);
+        items.extend(listed);
+        if !unused.is_empty() {
+            items.push(Some(MenuItem::submenu(tr("simulators.unused"), rows(unused))));
+        }
     }
     items
 }
 
-/// 菜单分成的几组：标题、一台也没有时的说明（译文键）和各台。开着的不分平台放在最上面一组，免得被别的平台挤到菜单
-/// 底下看不见；关着的每个平台一组。
-fn groups<'a>(
-    platforms: &[SimulatorPlatform],
-    simulators: &'a [Simulator],
-) -> Vec<(String, Option<&'static str>, Vec<&'a Simulator>)> {
+/// 菜单里的一组。
+#[derive(Debug, PartialEq)]
+struct Group<'a> {
+    /// 开着的那一组不分平台，为空。
+    platform: Option<SimulatorPlatform>,
+    simulators: Vec<&'a Simulator>,
+    /// 收进子菜单的，`Simulator::unused` 的那些。
+    unused: Vec<&'a Simulator>,
+    /// 这个平台一台也没有，开着的也没有。
+    empty: bool,
+}
+
+/// 菜单分成的几组。开着的不分平台放在最上面一组，免得被别的平台挤到菜单底下看不见；关着的每个平台一组，没有时也留着
+/// 标题，新建的加号在它旁边。
+fn groups<'a>(platforms: &[SimulatorPlatform], simulators: &'a [Simulator]) -> Vec<Group<'a>> {
     let (running, off): (Vec<_>, Vec<_>) =
         simulators.iter().partition(|simulator| simulator.state != SimulatorState::Shutdown);
-    let mut groups = Vec::new();
-    if !running.is_empty() {
-        groups.push((tr("simulators.booted"), None, running));
-    }
-    for platform in platforms {
-        let group: Vec<_> = off.iter().copied().filter(|simulator| simulator.id.platform == *platform).collect();
-        let none = match platform {
-            _ if simulators.iter().any(|simulator| simulator.id.platform == *platform) => None,
-            SimulatorPlatform::Ios => Some("simulators.no_ios"),
-            SimulatorPlatform::Android => Some("simulators.no_android"),
-            SimulatorPlatform::Harmony => Some("simulators.no_harmony"),
-        };
-        if none.is_some() || !group.is_empty() {
-            groups.push((platform.system_name().into(), none, group));
-        }
-    }
-    groups
+    let by_platform = platforms.iter().map(|&platform| {
+        let off = off.iter().copied().filter(|simulator| simulator.id.platform == platform);
+        let (unused, off) = off.partition(|simulator| simulator.unused);
+        let empty = simulators.iter().all(|simulator| simulator.id.platform != platform);
+        Group { platform: Some(platform), simulators: off, unused, empty }
+    });
+    let running_group = (!running.is_empty()).then(|| Group {
+        platform: None,
+        simulators: running.clone(),
+        unused: Vec::new(),
+        empty: false,
+    });
+    running_group.into_iter().chain(by_platform).collect()
 }
 
 fn item(host: &HostId, simulator: &Simulator) -> MenuItem {
-    let Simulator { id, name, system, state } = simulator.clone();
+    let Simulator { id, name, system, state, unused: _ } = simulator.clone();
     let open = OpenSimulator { host: host.clone(), id: id.clone(), name: name.clone() };
-    let item = MenuItem::label(name.clone(), Some(system.into()), Some(Box::new(open))).with_tooltip(name.clone());
+    let detail = Some(system.clone().into());
+    let item = MenuItem::label(name.clone(), detail, Some(Box::new(open))).with_tooltip(name.clone());
     let item = match state {
-        SimulatorState::Shutdown => return item,
+        SimulatorState::Shutdown => {
+            let button = MenuButton {
+                icon: TRASH_ICON,
+                tooltip: rust_i18n::t!("simulators.delete", key = crate::keybinds::secondary_text("backspace")).into(),
+                secondary_key: Some("backspace"),
+            };
+            return item.with_button(button, Box::new(DeleteSimulator { host: host.clone(), id, name, system }));
+        }
         SimulatorState::Booting => item.with_description(tr("simulators.booting")),
         SimulatorState::Booted => item,
     };
@@ -295,6 +355,77 @@ impl WindowView {
         .detach();
     }
 
+    /// 问过以后在后台删掉关着的一台，看着它的页面跟着关掉；删不掉时弹框说原因。
+    pub(super) fn delete_simulator(&mut self, action: &DeleteSimulator, window: &mut Window, cx: &mut Context<Self>) {
+        let DeleteSimulator { host, id, name, system } = action.clone();
+        let answer = crate::prompt::show(
+            window,
+            PromptLevel::Warning,
+            &rust_i18n::t!("simulators.delete_title", name = name),
+            Some(&rust_i18n::t!("simulators.delete_detail", system = system)),
+            &[PromptButton::new(tr("simulators.delete_confirm")), PromptButton::cancel(tr("simulators.create.cancel"))],
+            cx,
+        );
+        cx.spawn_in(window, async move |this, cx| {
+            if !matches!(answer.await, Ok(0)) {
+                return;
+            }
+            let (link, simulator) = (host.clone(), id.clone());
+            let deleted = cx.background_spawn(async move {
+                let make = |req| ClientMsg::Simulator { req, simulator, action: SimulatorAction::Delete };
+                hosts::link_of(&link).request(make, DELETE_TIMEOUT)
+            });
+            let deleted = deleted.await;
+            this.update_in(cx, |this, window, cx| match deleted {
+                Ok(_) => this.forget_simulator(&host, &id, window, cx),
+                Err(err) => {
+                    let title = rust_i18n::t!("simulators.delete_failed", name = name);
+                    let detail = format!("{err:#}");
+                    crate::prompt::tell(window, PromptLevel::Warning, &title, &detail, tr("simulators.ok"), cx);
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// 主机 `host` 上的 `id` 删掉了：从记着的清单里去掉，关掉看着它的页面。
+    fn forget_simulator(&mut self, host: &HostId, id: &SimulatorId, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(HostSimulators { listed: Some(Ok(simulators)), .. }) =
+            cx.default_global::<Simulators>().0.get_mut(host)
+        {
+            simulators.retain(|simulator| simulator.id != *id);
+        }
+        let shows = |target: &Target| matches!(target, Target::Simulator { host: on, id: shown, .. } if on == host && shown == id);
+        let viewer = self.screen_viewers.views().find(|view| shows(view.read(cx).target())).map(Entity::entity_id);
+        if let Some(viewer) = viewer {
+            self.close_screen_viewer(viewer, window, cx);
+        }
+    }
+
+    /// 打开新建模拟器的对话框，建好了打开它的画面。
+    pub(super) fn new_simulator(&mut self, action: &NewSimulator, window: &mut Window, cx: &mut Context<Self>) {
+        let NewSimulator { host, platform } = action.clone();
+        let listed = cx.try_global::<Simulators>().and_then(|known| known.0.get(&host)?.listed.as_ref()?.as_ref().ok());
+        let taken = listed.into_iter().flatten().filter(|simulator| simulator.id.platform == platform);
+        let taken = taken.map(|simulator| simulator.name.clone()).collect();
+        let view = cx.new(|cx| CreateSimulator::new(host.clone(), platform, taken, window, cx));
+        let events = cx.subscribe_in(&view, window, move |this, _, event: &CreateEvent, window, cx| {
+            this.new_simulator = None;
+            window.focus(&this.focus_handle(cx), cx);
+            if let CreateEvent::Created { id, name } = event {
+                let target = Target::Simulator { host: host.clone(), id: id.clone(), name: name.clone() };
+                this.show_screen_viewer(target, true, window, cx);
+            }
+            // 建好时可能盖着 ssh 的询问，焦点留给它。
+            this.focus_ask(window, cx);
+            cx.notify();
+        });
+        window.focus(&view.focus_handle(cx), cx);
+        self.new_simulator = Some(NewSimulatorDialog { view, _events: events });
+        cx.notify();
+    }
+
     /// 标题栏右上角、命令按钮左边的模拟器按钮，菜单挂在它下面，开着时底色亮一些。
     pub(super) fn render_simulators_button(&self, window: &Window, cx: &mut Context<Self>) -> Toggle {
         let open = self.simulators_menu_open();
@@ -316,26 +447,30 @@ mod tests {
     use super::*;
 
     fn simulator(platform: SimulatorPlatform, name: &str, state: SimulatorState) -> Simulator {
-        Simulator { id: SimulatorId { platform, id: name.into() }, name: name.into(), system: "27.3".into(), state }
+        let id = SimulatorId { platform, id: name.into() };
+        Simulator { id, name: name.into(), system: "27.3".into(), state, unused: false }
     }
 
     #[test]
     fn running_simulators_come_first_whatever_the_platform() {
         use {SimulatorPlatform::*, SimulatorState::*};
+        let new = Simulator { unused: true, ..simulator(Ios, "iPhone Air", Shutdown) };
         let simulators = vec![
             simulator(Ios, "iPad", Shutdown),
             simulator(Ios, "iPhone 18", Booted),
+            new,
             simulator(Android, "Pixel 9", Booting),
         ];
+        let names = |group: &[&Simulator]| group.iter().map(|it| it.name.clone()).collect::<Vec<_>>();
         let groups: Vec<_> = groups(&[Ios, Android, Harmony], &simulators)
             .into_iter()
-            .map(|(title, none, group)| (title, none.is_some(), group.iter().map(|s| s.name.as_str()).collect()))
+            .map(|group| (group.platform, names(&group.simulators), names(&group.unused), group.empty))
             .collect();
-        // Android 的都开着，不再单列一组；鸿蒙一台也没有，留着标题说明去哪里加。
-        let expected: [(String, bool, Vec<_>); 3] = [
-            (tr("simulators.booted"), false, vec!["iPhone 18", "Pixel 9"]),
-            ("iOS".into(), false, vec!["iPad"]),
-            ("HarmonyOS".into(), true, vec![]),
+        let expected = [
+            (None, vec!["iPhone 18".to_owned(), "Pixel 9".into()], vec![], false),
+            (Some(Ios), vec!["iPad".into()], vec!["iPhone Air".into()], false),
+            (Some(Android), vec![], vec![], false),
+            (Some(Harmony), vec![], vec![], true),
         ];
         assert_eq!(groups, expected);
     }

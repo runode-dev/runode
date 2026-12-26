@@ -63,6 +63,9 @@ impl WindowView {
             })
             .detach();
         }
+        if self.asks.is_empty() {
+            self.focus_under_ask = window.focused(cx);
+        }
         self.asks.push_back(AskDialog { id, ask, focus: cx.focus_handle(), field });
         if self.asks.len() == 1 {
             self.focus_ask(window, cx);
@@ -70,7 +73,8 @@ impl WindowView {
         cx.notify();
     }
 
-    fn focus_ask(&self, window: &mut Window, cx: &mut Context<Self>) {
+    /// 把焦点给显示着的询问，没有时不动。
+    pub(super) fn focus_ask(&self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(dialog) = self.asks.front() else {
             return;
         };
@@ -80,7 +84,7 @@ impl WindowView {
         }
     }
 
-    /// 回答询问 `id`（`None` 是取消），收起它，焦点给下一个，没有了就还给窗口。
+    /// 回答询问 `id`（`None` 是取消），收起它，焦点给下一个，没有了就还给下面的对话框，对话框也没有时给窗口。
     fn answer_ask(&mut self, id: u64, reply: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ix) = self.asks.iter().position(|dialog| dialog.id == id) else {
             return;
@@ -91,7 +95,11 @@ impl WindowView {
         }
         if front {
             if self.asks.is_empty() {
-                window.focus(&self.focus_handle(cx), cx);
+                let before = self.focus_under_ask.take().filter(|_| self.modal_dialog_open());
+                // 新建模拟器的对话框换了样子，原来的栏可能不在了。
+                let dialog = self.new_simulator.as_ref().map(|dialog| dialog.view.focus_handle(cx));
+                let focus = dialog.or(before).unwrap_or_else(|| self.focus_handle(cx));
+                window.focus(&focus, cx);
             } else {
                 self.focus_ask(window, cx);
             }

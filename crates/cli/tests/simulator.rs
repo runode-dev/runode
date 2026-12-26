@@ -6,7 +6,8 @@ use common::*;
 use runode_cli::exit;
 use runode_protocol::{ClientMsg, HostMsg};
 use runode_types::simulator::{
-    Simulator, SimulatorAction, SimulatorButton, SimulatorElement, SimulatorId, SimulatorPlatform, SimulatorState,
+    Simulator, SimulatorAction, SimulatorButton, SimulatorDownload, SimulatorDownloadStep, SimulatorElement,
+    SimulatorId, SimulatorModel, SimulatorPlatform, SimulatorState, SimulatorSystem,
 };
 
 fn simulator(platform: SimulatorPlatform, id: &str, name: &str, state: SimulatorState) -> Simulator {
@@ -15,7 +16,8 @@ fn simulator(platform: SimulatorPlatform, id: &str, name: &str, state: Simulator
         SimulatorPlatform::Android => "Android 16",
         SimulatorPlatform::Harmony => "HarmonyOS 7.0.0",
     };
-    Simulator { id: SimulatorId { platform, id: id.into() }, name: name.into(), system: system.into(), state }
+    let id = SimulatorId { platform, id: id.into() };
+    Simulator { id, name: name.into(), system: system.into(), state, unused: false }
 }
 
 fn element(depth: u32, kind: &str, label: &str) -> SimulatorElement {
@@ -138,6 +140,7 @@ fn acts_on_the_running_one_unless_told_which() {
     assert_eq!(run("simulator boot missing", &fake.env).0, exit::FAILED);
     assert_eq!(sent("simulator boot 9155"), ("91559FF1".into(), SimulatorAction::Boot));
     assert_eq!(sent("simulator shutdown"), ("18EDA48A".into(), SimulatorAction::Shutdown));
+    assert_eq!(sent("simulator delete pixel_9"), ("Pixel_9".into(), SimulatorAction::Delete));
     // 模拟器在宿主那边截图、装 app，相对的路径它不认得。
     let here = std::env::current_dir().unwrap();
     assert_eq!(sent("simulator screenshot shot.png").1, SimulatorAction::Screenshot { path: here.join("shot.png") });
@@ -157,6 +160,23 @@ fn show_tells_the_app_the_name() {
     }
 }
 
+/// 只写了名字的一部分、几台重名时都不删；一台开着也不替用户挑它。
+#[test]
+fn deletes_only_the_one_named_in_full() {
+    let mut simulators = phones();
+    simulators.push(simulator(SimulatorPlatform::Ios, "T1", "Twin", SimulatorState::Booted));
+    simulators.push(simulator(SimulatorPlatform::Ios, "T2", "Twin", SimulatorState::Shutdown));
+    let fake = host("sim-delete", simulators);
+    for (device, said) in
+        [("pixel", "named exactly pixel"), ("9155", "named exactly 9155"), ("twin", "matches several")]
+    {
+        let (code, _, err) = run(&format!("simulator delete {device}"), &fake.env);
+        assert_eq!(code, exit::FAILED, "{device}");
+        assert!(err.contains(said), "{device}: {err}");
+        assert!(asked(&fake).is_none(), "{device}");
+    }
+}
+
 #[test]
 fn says_which_ones_it_could_be() {
     let mut both = phones();
@@ -169,6 +189,122 @@ fn says_which_ones_it_could_be() {
     let (code, _, err) = run("simulator elements", &fake.env);
     assert_eq!(code, exit::FAILED);
     assert!(err.contains("runode simulator boot"), "{err}");
+}
+
+/// 能建 iOS 27.3 和 27.2、能下载 26.4 的假宿主；下载依次说 `download` 里的几句。
+fn catalog(name: &str, download: Vec<SimulatorDownload>) -> FakeHost {
+    let system = |version: &str, size: Option<u64>| SimulatorSystem {
+        id: version.into(),
+        name: format!("iOS {version}"),
+        detail: String::new(),
+        downloaded: size.is_none(),
+        size,
+        models: ["iPhone 18 Pro", "iPhone 17"]
+            .map(|name| SimulatorModel { id: format!("t.{}", name.replace(' ', "-")), name: name.into() })
+            .into(),
+    };
+    let mut download = download.into_iter();
+    FakeHost::start(name, move |message| match message {
+        ClientMsg::ListSimulatorSystems { req, downloadable, .. } => {
+            let mut systems = vec![system("27.3", None), system("27.2", None)];
+            systems.extend(downloadable.then(|| system("26.4", Some(8_460_000_000))));
+            vec![HostMsg::SimulatorSystems { req: *req, systems }]
+        }
+        ClientMsg::CreateSimulator { req, platform, .. } => vec![HostMsg::SimulatorCreated {
+            req: *req,
+            simulator: SimulatorId { platform: *platform, id: "NEW-1".into() },
+        }],
+        ClientMsg::DownloadSimulatorSystem { req, .. } => {
+            vec![HostMsg::SimulatorDownload { req: *req, download: download.next().unwrap() }]
+        }
+        _ => vec![],
+    })
+}
+
+/// 没说系统和机型时都用最新的；说了的按名字或标识认，不分大小写。
+#[test]
+fn creates_a_simulator() {
+    let fake = catalog("sim-create", Vec::new());
+    let sent = |line: &str| {
+        let (code, out, err) = run(line, &fake.env);
+        assert_eq!((code, out.as_str()), (exit::OK, "NEW-1\n"), "{line}: {err}");
+        fake.drain().into_iter().find_map(|received| match received {
+            Received::Control(ClientMsg::CreateSimulator { name, system, model, .. }) => Some((name, system, model)),
+            _ => None,
+        })
+    };
+    let expected = |name: &str, system: &str, model: &str| Some((name.into(), system.into(), model.into()));
+    assert_eq!(sent("simulator create ios Mine"), expected("Mine", "27.3", "t.iPhone-18-Pro"));
+    assert_eq!(
+        sent("simulator create ios Mine --system 27.2 --model t.iphone-17"),
+        expected("Mine", "27.2", "t.iPhone-17")
+    );
+    let (code, _, err) = run("simulator create ios Mine --system 26.4", &fake.env);
+    assert_eq!(code, exit::FAILED);
+    assert!(err.contains("runode simulator download ios"), "{err}");
+    let (code, _, err) = run("simulator create ios Mine --model Pixel", &fake.env);
+    assert_eq!(code, exit::FAILED);
+    assert!(err.contains("runode simulator models ios"), "{err}");
+}
+
+/// 几个系统同名时不替用户挑，列出标识；说了机型的从有这种机型的里面挑。
+#[test]
+fn asks_which_of_the_systems_with_the_same_name() {
+    let system = |kind: &str, model: &str| SimulatorSystem {
+        id: format!("{kind}/7"),
+        name: "HarmonyOS-7".into(),
+        detail: kind.into(),
+        downloaded: true,
+        size: None,
+        models: vec![SimulatorModel { id: model.into(), name: model.into() }],
+    };
+    let fake = FakeHost::start("sim-same-name", move |message| match message {
+        ClientMsg::ListSimulatorSystems { req, .. } => {
+            vec![HostMsg::SimulatorSystems { req: *req, systems: vec![system("phone", "Mate"), system("fold", "X8")] }]
+        }
+        ClientMsg::CreateSimulator { req, platform, system, .. } => vec![HostMsg::SimulatorCreated {
+            req: *req,
+            simulator: SimulatorId { platform: *platform, id: system.clone() },
+        }],
+        _ => vec![],
+    });
+    for line in ["simulator create harmony Mine --system HarmonyOS-7", "simulator download harmony HarmonyOS-7"] {
+        let (code, _, err) = run(line, &fake.env);
+        assert_eq!(code, exit::FAILED, "{line}");
+        assert!(err.contains("phone/7, fold/7"), "{line}: {err}");
+    }
+    for (line, picked) in [
+        ("simulator create harmony Mine", "phone/7\n"),
+        ("simulator create harmony Mine --model X8", "fold/7\n"),
+        ("simulator create harmony Mine --system HarmonyOS-7 --model X8", "fold/7\n"),
+    ] {
+        let (code, out, err) = run(line, &fake.env);
+        assert_eq!((code, out.as_str()), (exit::OK, picked), "{line}: {err}");
+    }
+}
+
+#[test]
+fn lists_the_systems() {
+    let fake = catalog("sim-systems", Vec::new());
+    let (code, out, err) = run("simulator systems ios --all", &fake.env);
+    assert_eq!(code, exit::OK, "{err}");
+    assert!(out.contains("iOS 26.4") && out.contains("available") && out.contains("8.5 GB"), "{out}");
+    assert!(!run("simulator systems ios", &fake.env).1.contains("26.4"));
+}
+
+/// 协议打印出来，但不在终端里时不替用户同意。
+#[test]
+fn does_not_accept_a_licence_for_the_user() {
+    let license = SimulatorDownload::License { text: "Terms A".into() };
+    let fake = catalog("sim-licence", vec![SimulatorDownload::Running { percent: Some(12) }, license]);
+    let (code, out, err) = run("simulator download ios 26.4", &fake.env);
+    assert_eq!(code, exit::FAILED);
+    assert!(out.contains("10%") && out.contains("Terms A") && err.contains("by a person"), "{out}{err}");
+    let agreed = fake.drain().into_iter().any(|received| {
+        let Received::Control(ClientMsg::DownloadSimulatorSystem { step, .. }) = received else { return false };
+        matches!(step, SimulatorDownloadStep::Start { agreed } if !agreed.is_empty())
+    });
+    assert!(!agreed);
 }
 
 /// 每个元素一行，中点就是要点的地方；`--json` 给出全部。
@@ -193,6 +329,10 @@ fn wrong_arguments_are_named() {
     for (line, said) in [
         ("simulator", "simulator needs list"),
         ("simulator boot", "needs a DEVICE"),
+        ("simulator delete", "needs a DEVICE"),
+        ("simulator create ios", "needs a NAME"),
+        ("simulator create", "needs a PLATFORM: ios, android or harmony"),
+        ("simulator systems windows", "takes ios, android or harmony, not windows"),
         ("simulator tap 1", "needs X and Y"),
         ("simulator tap 1 -2", "unknown option"),
         ("simulator tap 1 b", "takes pixels, not b"),

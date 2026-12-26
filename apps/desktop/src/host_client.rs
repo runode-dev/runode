@@ -873,6 +873,7 @@ pub fn error_text(message: &str, reason: Option<&runode_protocol::ErrorReason>) 
             rust_i18n::t!("host_error.permission_denied", path = path.display())
         }
         Some(ErrorReason::NotAbsolute { path }) => rust_i18n::t!("host_error.not_absolute", path = path.display()),
+        Some(ErrorReason::NoAndroidCommandLineTools) => rust_i18n::t!("host_error.no_android_tools"),
         Some(ErrorReason::Unknown) | None => return message.to_owned(),
     };
     text.into_owned()

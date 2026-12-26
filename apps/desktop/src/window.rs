@@ -382,8 +382,12 @@ pub struct WindowView {
     new_worktree: Option<new_worktree::NewWorktreeDialog>,
     /// ssh 要问用户的，排着队。
     asks: askpass::Asks,
+    /// 询问弹出来之前焦点在哪。
+    focus_under_ask: Option<FocusHandle>,
     /// 添加命令的对话框。
     add_task: Option<tasks::AddTaskDialog>,
+    /// 新建模拟器的对话框。
+    new_simulator: Option<simulators::NewSimulatorDialog>,
     /// Git 面板里 AI 写提交说明的对话框。
     commit_message_dialog: Option<git_panel::CommitMessageDialog>,
     /// 开着的整页，同一时刻至多一个。
@@ -557,7 +561,9 @@ impl WindowView {
             new_workspace: None,
             new_worktree: None,
             asks: Default::default(),
+            focus_under_ask: None,
             add_task: None,
+            new_simulator: None,
             commit_message_dialog: None,
             page: None,
             screen_viewers: screen_viewer::ScreenViewers::default(),
@@ -994,6 +1000,7 @@ impl Render for WindowView {
             || new_worktree.is_some()
             || ask.is_some()
             || add_task.is_some()
+            || self.new_simulator.is_some()
             || commit_message_dialog.is_some()
             || todo_dialog.is_some();
         let floating_screens = self.render_floating_screens(window, cx);
@@ -1106,6 +1113,8 @@ impl Render for WindowView {
             .on_action(Self::act(cx, Self::toggle_simulators))
             .on_action(Self::act(cx, Self::open_simulator))
             .on_action(Self::act(cx, Self::shut_down_simulator))
+            .on_action(Self::act(cx, Self::delete_simulator))
+            .on_action(Self::act(cx, Self::new_simulator))
             .on_action(cx.listener(Self::toggle_schedules))
             .on_action(Self::act(cx, Self::new_todo))
             .on_action(Self::act(cx, Self::arrange_panes))
@@ -1147,6 +1156,9 @@ impl Render for WindowView {
             .children(add_task.map(|dialog| dialog.aria_hidden(asking)))
             .children(commit_message_dialog.map(|dialog| dialog.aria_hidden(asking)))
             .children(todo_dialog)
+            .children(self.new_simulator.as_ref().map(|dialog| {
+                div().id("new-simulator").absolute().inset_0().aria_hidden(asking).child(dialog.view.clone())
+            }))
             .children(ask)
     }
 }

@@ -110,10 +110,15 @@ $S app && $S smoke      # 先确认 app 连着的宿主是好的
 用自己新建的 iOS 模拟器（`xcrun simctl create`，用完 `shutdown`、`delete`）、没被占用的 Android AVD 和自己新建的鸿蒙实例（`Emulator -create`，用完 `-stop`、`-delete`），别人开着的不碰，也不跑 `hdc kill`：它会断开所有人的 hdc 连接。Mac 上开着 Xcode 的 Device Hub 时，往 iOS 模拟器打非 ASCII 文字会改掉 Mac 的剪贴板，不测这一项。
 
 - 命令行：`$S host` 后用 `$S rn simulator list|boot|tap|elements|screenshot|shutdown` 走一遍，截图存到会话的 scratchpad 自己看。沙盒换了家目录，测 Android 要先 `export ANDROID_AVD_HOME=$HOME/.android/avd` 再起沙盒，并把模拟器的控制台令牌硬链接进去：`ln ~/.emulator_console_auth_token <沙盒目录>/`。
+  - 新建的 AVD 只认沙盒里那把 adb 密钥，连用户的 adb 服务会一直是 `unauthorized`：起沙盒前另外 `export ANDROID_ADB_SERVER_PORT=5038`，用沙盒自己的 adb 服务，用完 `adb -P 5038 kill-server`。
   - 测鸿蒙要在沙盒里把 `.Huawei`、`Library/Huawei`、`Library/Application Support/Huawei`、`Library/Caches/Huawei`（记着同意过协议）链接到真的家目录里的同名目录，再 `export DEVECO_SDK_HOME=<DevEco 目录>/sdk` 后起沙盒。
   - 鸿蒙实例换了家目录开机，会弹框问要不要清掉数据，不答就一直等着，所以一台实例只固定在沙盒里或沙盒外开。
   - `$S stop` 会把沙盒里开的鸿蒙模拟器一起结束。
 - 画面和输入：`RUNODE_TEST_SIMULATOR=ios:<UDID>`（或 `android:<AVD 名>`、`harmony:<实例名>`）跑 `cargo test -p runode --bin runode -- --ignored shows_a_simulator_and_turns_it`，约 20 秒，不开窗口；改了开关机的再跑 `tells_that_a_simulator_is_shut_down`，它会把那台关掉再开。鸿蒙自带的 app 不跟着转屏，另要 `RUNODE_TEST_APP=<包名>`，写一个装好了的、`orientation` 是 `auto_rotation` 的 app。
+- 新建、删除和下载：`$S rn simulator create|delete|systems|models|download`，或者界面里平台标题旁的加号。
+  - Android 的下载用临时 SDK，不往用户的 SDK 里装：新目录里链接 `emulator`、`platform-tools`，复制 `cmdline-tools`（`avdmanager` 按自己的真实位置找 SDK）和 `licenses`，`ANDROID_HOME` 指过去，`ANDROID_AVD_HOME` 也指到临时目录。`API 21` 的镜像最小，约半分钟下完。
+  - iOS 和鸿蒙的系统装在整台电脑共用的地方，一个有几 GB，只测开始、进度和取消，不装完。
+  - 没同意过的许可协议只看到显示出来为止，不替用户点同意。
 - 界面：`$S app` 后从标题栏的手机图标打开一台，看画面、点按、旋转、浮动、搬进单独的窗口、关机后的提示和「启动」；`$S rn simulator show <名字>` 能从命令行打开同一页。
 
 ### 系统通知和 agent 的状态（`window::agents`、`alerts`、`agent` 的规则）

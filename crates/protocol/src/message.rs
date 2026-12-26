@@ -42,7 +42,10 @@ use runode_types::{
     session::SessionMeta,
     settings::TermSettings,
     shell::{IntegrationMode, ShellNames},
-    simulator::{Simulator, SimulatorAction, SimulatorElement, SimulatorId, SimulatorPlatform},
+    simulator::{
+        Simulator, SimulatorAction, SimulatorDownload, SimulatorDownloadStep, SimulatorElement, SimulatorId,
+        SimulatorPlatform, SimulatorSystem,
+    },
 };
 use serde::{Deserialize, Serialize};
 
@@ -303,6 +306,20 @@ pub enum ClientMsg {
     Simulator { req: u32, simulator: SimulatorId, action: SimulatorAction },
     /// 读宿主这台机器上一台开着的模拟器屏幕上的界面元素，回 `HostMsg::SimulatorElements`。宿主自己办，不转给界面。
     ListSimulatorElements { req: u32, simulator: SimulatorId },
+    /// 列宿主这台机器上新建 `platform` 的模拟器时能挑的系统和机型，回 `HostMsg::SimulatorSystems`。`downloadable` 时
+    /// 连还没下载的一起列，要上网查。宿主自己办，不转给界面。
+    ListSimulatorSystems {
+        req: u32,
+        platform: SimulatorPlatform,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        downloadable: bool,
+    },
+    /// 在宿主这台机器上新建一台叫 `name` 的模拟器，不开机，回 `HostMsg::SimulatorCreated`。`system` 和 `model` 是
+    /// `SimulatorSystem`、`SimulatorModel` 的 `id`，系统要下载过。宿主自己办，不转给界面。
+    CreateSimulator { req: u32, platform: SimulatorPlatform, name: String, system: String, model: String },
+    /// 在宿主这台机器上下载 `system`（`SimulatorSystem` 的 `id`），马上回 `HostMsg::SimulatorDownload`；要知道后来怎么样，
+    /// 隔一会儿再用 `Check` 问。没有人问也接着下载。宿主自己办，不转给界面。
+    DownloadSimulatorSystem { req: u32, platform: SimulatorPlatform, system: String, step: SimulatorDownloadStep },
     /// 在 app 里打开宿主这台机器上的一台模拟器的画面，没开着的先开机，标题写 `name`。宿主转给 app 的界面，回
     /// `Done`；没有界面连着时回 `Error`。
     ShowSimulator { req: u32, simulator: SimulatorId, name: String },
@@ -509,6 +526,8 @@ pub enum ErrorReason {
     PermissionDenied { path: PathBuf },
     /// `path` 不是绝对路径。
     NotAbsolute { path: PathBuf },
+    /// 装了 Android SDK，没装里面的命令行工具，新建、删除不了模拟器，也下载不了系统。
+    NoAndroidCommandLineTools,
     /// 比自己新的宿主才有的原因，前端显示 `message`。
     #[serde(other)]
     Unknown,
@@ -739,6 +758,21 @@ pub enum HostMsg {
     SimulatorElements {
         req: u32,
         elements: Vec<SimulatorElement>,
+    },
+    /// 回 `ClientMsg::ListSimulatorSystems`，下载过的排在前面，新的排在前面。
+    SimulatorSystems {
+        req: u32,
+        systems: Vec<SimulatorSystem>,
+    },
+    /// 回 `ClientMsg::CreateSimulator`。
+    SimulatorCreated {
+        req: u32,
+        simulator: SimulatorId,
+    },
+    /// 回 `ClientMsg::DownloadSimulatorSystem`。
+    SimulatorDownload {
+        req: u32,
+        download: SimulatorDownload,
     },
     /// 回 `ClientMsg::FindCommands`：和请求里的 `programs` 一一对应，找到的是命令的文件名（Windows 上带着
     /// 扩展名，比如 `claude.cmd`），找不到的为 `None`。
