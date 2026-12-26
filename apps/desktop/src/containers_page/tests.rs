@@ -198,6 +198,28 @@ fn asks_before_deleting_and_goes_ahead_only_on_yes() {
 }
 
 #[test]
+fn a_yes_acts_on_the_engine_that_was_named_in_the_question() {
+    let cx = &mut TestAppContext::single();
+    let host = host("switch");
+    let (page, cx) = open(&host, cx);
+    page.update_in(cx, |page, window, cx| page.act_on("id-web", Act::Remove, window, cx));
+    cx.run_until_parked();
+    // 问着的时候，看着的换成了别的引擎。
+    page.update(cx, |page, _| {
+        let Some(Ok(engines)) = &mut page.engines else { panic!("no engines") };
+        engines.engines[0].id.context = "production".into();
+    });
+    cx.simulate_prompt_answer(&tr("containers.act.remove"));
+    cx.run_until_parked();
+    let asked = with_fake(&host, |fake| fake.asked.clone());
+    let acted = asked.iter().find_map(|it| match it {
+        ContainerRequest::Act { engine, .. } => Some(engine.clone()),
+        _ => None,
+    });
+    assert_eq!(acted, Some(engine().id));
+}
+
+#[test]
 fn logs_open_in_a_terminal() {
     let cx = &mut TestAppContext::single();
     let host = host("logs");

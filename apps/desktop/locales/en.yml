@@ -1050,6 +1050,8 @@ settings:
     more: "%{name}: more"
     edit: Open
     edit_daemon: Open the Docker configuration file
+    disable_button: Turn Off
+    disable_title: Turn off the engine?
     delete_button: Delete
     cancel: Cancel
     delete_title: Delete the engine and all its data?

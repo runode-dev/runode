@@ -283,6 +283,10 @@ impl ContainersPage {
         of_kind.clone().find(|engine| Some(&engine.id) == picked).or_else(|| of_kind.next())
     }
 
+    fn engine_id(&self) -> Option<EngineId> {
+        self.engine().map(|engine| engine.id.clone())
+    }
+
     /// 现在这一类列出来的，还没列到时为空。
     fn resources(&self) -> Option<&Resources> {
         self.lists.get(&(self.engine()?.id.clone(), self.section))
@@ -497,8 +501,10 @@ impl ContainersPage {
             return;
         }
         let Some(action) = item.action(act) else { return };
+        let Some(engine) = self.engine_id() else { return };
         let warning = item.warning(act);
-        self.confirm(Job { ids: vec![id.to_owned()], name: item.name(), act, action }, warning, window, cx);
+        let job = Job { engine, ids: vec![id.to_owned()], name: item.name(), act, action };
+        self.confirm(job, warning, window, cx);
     }
 
     /// 对 `key`（`Place::key`）那个 compose 项目的几个容器一起做 `act`。
@@ -515,10 +521,11 @@ impl ContainersPage {
             return;
         }
         let Some(action) = group.action(act) else { return };
+        let Some(engine) = self.engine_id() else { return };
         let ids: Vec<String> = group.items.iter().map(|item| item.id()).collect();
         let warning =
             (act == Act::Remove).then(|| rust_i18n::t!("containers.warn.project", count = ids.len()).into_owned());
-        self.confirm(Job { ids, name: title, act, action }, warning, window, cx);
+        self.confirm(Job { engine, ids, name: title, act, action }, warning, window, cx);
     }
 
     /// 终端里跑的命令，写给现在这个引擎。
@@ -583,8 +590,7 @@ impl ContainersPage {
 
     /// 请引擎做 `job`，没办成时说原因。
     fn perform(&mut self, job: Job, cx: &mut Context<Self>) {
-        let Job { ids, name, act, action } = job;
-        let Some(engine) = self.engine().map(|engine| engine.id.clone()) else { return };
+        let Job { engine, ids, name, act, action } = job;
         self.failure = None;
         self.doing.extend(ids.iter().map(|id| (id.clone(), act)));
         let asked = self.ask(ContainerRequest::Act { engine, action });
@@ -612,10 +618,7 @@ impl ContainersPage {
         let Some(Item::Workload(workload)) = self.item(id) else { return };
         let (name, action) =
             (workload.id.name.clone(), ContainerAction::ScaleWorkload { workload: workload.id.clone(), replicas });
-        let request = |this: &Self| {
-            let engine = this.engine()?.id.clone();
-            Some(this.ask(ContainerRequest::Act { engine, action }))
-        };
+        let Some(engine) = self.engine_id() else { return };
         let answer = (replicas == 0).then(|| {
             let title = rust_i18n::t!("containers.scale_zero_title", name = name.as_str());
             self.ask_user(&title, &tr("containers.scale_zero_detail"), tr("containers.scale_zero"), window, cx)
@@ -626,7 +629,8 @@ impl ContainersPage {
             {
                 return;
             }
-            let Ok(Some(asked)) = this.update(cx, |this, _| request(this)) else { return };
+            let asked = this.update(cx, |this, _| this.ask(ContainerRequest::Act { engine, action }));
+            let Ok(asked) = asked else { return };
             let done = asked.await;
             this.update(cx, |this, cx| {
                 if let Err(reason) = done {
@@ -643,12 +647,14 @@ impl ContainersPage {
 
     /// 删掉没有标签、也没有容器在用的镜像，先问。
     fn prune_images(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(engine) = self.engine_id() else { return };
         let title = tr("containers.prune_title");
         let answer = self.ask_user(&title, &tr("containers.prune_detail"), tr("containers.prune"), window, cx);
         cx.spawn(async move |this, cx| {
             if answer.await.ok() == Some(0) {
                 let name = tr("containers.unused_images");
-                let job = Job { ids: Vec::new(), name, act: Act::Remove, action: ContainerAction::PruneImages };
+                let action = ContainerAction::PruneImages;
+                let job = Job { engine, ids: Vec::new(), name, act: Act::Remove, action };
                 this.update(cx, |this, cx| this.perform(job, cx)).ok();
             }
         })
@@ -687,6 +693,8 @@ impl ContainersPage {
 
 /// 请引擎办的一件事。
 struct Job {
+    /// 问的时候写着的那个引擎，答的时候看着的可能已经是别的了。
+    engine: EngineId,
     /// 办的时候写着正在做的那几样（`Item::id`）。
     ids: Vec<String>,
     /// 给用户看的名字。

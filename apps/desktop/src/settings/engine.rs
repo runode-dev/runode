@@ -200,8 +200,12 @@ impl SettingsView {
         let failure = self.engine.as_ref().and_then(|(watch, _)| watch.read(cx).failure().map(str::to_owned));
         let on = engine.enabled;
         let switch = Switch::new("engine-enabled", title.clone(), on);
-        let switch = self.unless_busy(switch, cx, move |this, _, cx| {
-            this.command_engine(if on { EngineCommand::Disable } else { EngineCommand::Enable { current: None } }, cx);
+        let switch = self.unless_busy(switch, cx, move |this, window, cx| {
+            if on {
+                this.disable_engine(window, cx);
+            } else {
+                this.command_engine(EngineCommand::Enable { current: None }, cx);
+            }
         });
         row(title, Some(hint.into()), switch, None, failure.or_else(|| status.problem.clone()), theme)
     }
@@ -279,17 +283,40 @@ impl SettingsView {
         cx.notify();
     }
 
+    /// 停用引擎，有容器在跑时先问。
+    fn disable_engine(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let running = self.engine(cx).map_or(0, |engine| engine.status.containers);
+        if running == 0 {
+            self.command_engine(EngineCommand::Disable, cx);
+            return;
+        }
+        let detail = rust_i18n::t!("containers.own.stop_detail", count = running);
+        self.confirm_engine("disable", &detail, EngineCommand::Disable, window, cx);
+    }
+
     /// 删掉引擎和里面的所有东西，先问。
     fn delete_engine(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.confirm_engine("delete", &tr("settings.engine.delete_detail"), EngineCommand::Delete, window, cx);
+    }
+
+    /// 弹框问 `key` 的那件事，答应了才吩咐 `command`。
+    fn confirm_engine(
+        &mut self,
+        key: &str,
+        detail: &str,
+        command: EngineCommand,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let answers = [
-            PromptButton::new(tr("settings.engine.delete_button")),
+            PromptButton::new(tr(&format!("settings.engine.{key}_button"))),
             PromptButton::cancel(tr("settings.engine.cancel")),
         ];
-        let (title, detail) = (tr("settings.engine.delete_title"), tr("settings.engine.delete_detail"));
-        let answer = crate::prompt::show(window, PromptLevel::Warning, &title, Some(&detail), &answers, cx);
+        let title = tr(&format!("settings.engine.{key}_title"));
+        let answer = crate::prompt::show(window, PromptLevel::Warning, &title, Some(detail), &answers, cx);
         cx.spawn(async move |this, cx| {
             if answer.await.ok() == Some(0) {
-                this.update(cx, |this, cx| this.command_engine(EngineCommand::Delete, cx)).ok();
+                this.update(cx, |this, cx| this.command_engine(command, cx)).ok();
             }
         })
         .detach();
@@ -310,9 +337,76 @@ fn daemon_file() -> std::io::Result<std::path::PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use runode_types::engine::EngineStatus;
+    use std::{
+        collections::HashSet,
+        sync::{Arc, Mutex},
+    };
+
+    use futures::{FutureExt as _, future::BoxFuture};
+    use gpui::TestAppContext;
+    use runode_types::{
+        container::{ContainerReply, ContainerRequest},
+        engine::EngineStatus,
+    };
 
     use super::*;
+    use crate::config::AppConfig;
+
+    /// 两个容器在跑的引擎，吩咐过它的都记着。
+    static COMMANDS: Mutex<Vec<EngineCommand>> = Mutex::new(Vec::new());
+
+    fn ask(_: HostId, request: ContainerRequest) -> BoxFuture<'static, Result<ContainerReply, String>> {
+        let status = EngineStatus { phase: EnginePhase::On, containers: 2, ..EngineStatus::default() };
+        let engine = OwnEngine {
+            enabled: true,
+            settings: EngineSettings::for_computer(10, 18),
+            status,
+            to_download: 0,
+            disk_used: 0,
+            cpus: 10,
+            memory: 18,
+        };
+        let reply = match request {
+            ContainerRequest::OwnEngine { seen: Some(_) } => return std::future::pending().boxed(),
+            ContainerRequest::OwnEngine { seen: None } => ContainerReply::OwnEngine { engine: Some(engine) },
+            ContainerRequest::Engine { command } => {
+                COMMANDS.lock().unwrap().push(command);
+                ContainerReply::Done
+            }
+            other => panic!("{other:?}"),
+        };
+        std::future::ready(Ok(reply)).boxed()
+    }
+
+    #[test]
+    fn turning_it_off_asks_while_containers_run() {
+        let cx = &mut TestAppContext::single();
+        cx.update(|cx| {
+            cx.set_global(AppConfig(Arc::new(runode_config::Config::default())));
+            let (black, white) = (runode_types::color::Rgb(0, 0, 0), runode_types::color::Rgb(255, 255, 255));
+            cx.set_global(Theme::new(black, white, [black; 16]));
+            cx.set_global(crate::ui::font_size::UiFontSize(12.));
+        });
+        let (view, cx) = cx.add_window_view(|window, cx| {
+            let mut view = SettingsView::new(|_| HashSet::new(), window, cx);
+            let watch = own_engine::watch(HostId::Local, ask, cx);
+            let changed = cx.observe(&watch, |_, _, cx| cx.notify());
+            view.engine = Some((watch, changed));
+            view
+        });
+        cx.run_until_parked();
+        for (answer, commands) in
+            [("settings.engine.cancel", vec![]), ("settings.engine.disable_button", vec![EngineCommand::Disable])]
+        {
+            view.update_in(cx, |view, window, cx| view.disable_engine(window, cx));
+            cx.run_until_parked();
+            let (_, detail) = cx.pending_prompt().expect("a question");
+            assert!(detail.contains('2'), "{detail}");
+            cx.simulate_prompt_answer(&tr(answer));
+            cx.run_until_parked();
+            assert_eq!(*COMMANDS.lock().unwrap(), commands);
+        }
+    }
 
     #[test]
     fn steps_stay_within_the_computer_and_disks_only_grow() {

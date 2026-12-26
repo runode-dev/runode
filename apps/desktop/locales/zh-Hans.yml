@@ -1050,6 +1050,8 @@ settings:
     more: "%{name}：增加"
     edit: 打开
     edit_daemon: 打开 Docker 配置文件
+    disable_button: 停用
+    disable_title: 停用引擎？
     delete_button: 删除
     cancel: 取消
     delete_title: 删除引擎和里面的所有数据？
