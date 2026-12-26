@@ -62,6 +62,7 @@ pub(crate) fn list() -> io::Result<Vec<Simulator>> {
                 name: instance.name,
                 state,
                 unused: false,
+                out_of_reach: false,
             }
         })
         .collect())
@@ -207,10 +208,7 @@ fn boot(sdk: &Sdk, name: &str, logs: &Path) -> io::Result<()> {
 fn wait_watchdog_gone(name: &str) -> io::Result<()> {
     let watchdog = format!("emulator-crash-service -socket {name}_crash ");
     let deadline = Instant::now() + WATCHDOG_TIMEOUT;
-    while cfg!(unix)
-        && tool::text(Command::new("/bin/ps").args(["-axww", "-o", "command="]), QUICK)?.contains(&watchdog)
-        && Instant::now() < deadline
-    {
+    while cfg!(unix) && tool::processes()?.contains(&watchdog) && Instant::now() < deadline {
         thread::sleep(POLL);
     }
     Ok(())

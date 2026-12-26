@@ -545,7 +545,10 @@ Usage: runode simulator list [--json]
        runode simulator screenshot FILE [--device DEVICE]
 
 Commands:
-  list        List the simulators and whether they run
+  list        List the simulators and whether they run. An unreachable one,
+              out_of_reach in the JSON, runs too, but runode cannot operate it:
+              another program opened it in a place of its own, or it is a watch
+              or a TV
   show        Show a simulator's screen in the app's window, starting it if it
               is shut down
   boot        Start a simulator and wait until it can be used, which can take

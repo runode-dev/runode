@@ -1884,7 +1884,7 @@ simulators:
   opening: "正在打开 %{name}…"
   reconnecting: "画面断了，正在重连（第 %{attempt} 次）…"
   shut_down: 这台模拟器关着。
-  deleted: 这台模拟器已经删掉了。
+  deleted: 找不到这台模拟器了，可能已经删掉。
   boot: 启动
   stopped: "看不了这台模拟器：%{reason}"
   closed: 和模拟器的连接断开了。
@@ -1902,6 +1902,8 @@ simulators:
   shutting_down: 正在关机…
   empty: 还没有，点右边的加号新建
   unused: 从没用过的
+  out_of_reach: 别的程序打开的，这里看不了
+  phones_only: 这里只能看 iPhone 和 iPad
   delete: "删除（%{key}）"
   delete_title: "删除 %{name}？"
   delete_detail: "这台 %{system} 模拟器里装的 app 和数据会一起删掉，恢复不了。"

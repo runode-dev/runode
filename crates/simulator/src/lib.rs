@@ -25,7 +25,8 @@ use std::{
 use runode_types::{
     screen::ScreenInput,
     simulator::{
-        Simulator, SimulatorAction, SimulatorButton, SimulatorElement, SimulatorId, SimulatorPlatform, SimulatorSystem,
+        Simulator, SimulatorAction, SimulatorButton, SimulatorElement, SimulatorId, SimulatorPlatform, SimulatorState,
+        SimulatorSystem,
     },
 };
 
@@ -124,35 +125,94 @@ pub fn platforms() -> Vec<SimulatorPlatform> {
 
 /// 这台电脑上的模拟器，按平台排。一端列不出来时记一条警告，照样给出别的。
 pub fn list() -> Vec<Simulator> {
-    let platforms = [
+    let listings = [
         #[cfg(target_os = "macos")]
-        ("iOS simulators", thread::spawn(ios::list)),
-        ("Android emulators", thread::spawn(android::list)),
-        ("HarmonyOS emulators", thread::spawn(harmony::list)),
+        (SimulatorPlatform::Ios, thread::spawn(ios::list)),
+        (SimulatorPlatform::Android, thread::spawn(android::list)),
+        (SimulatorPlatform::Harmony, thread::spawn(harmony::list)),
     ];
     let mut simulators = Vec::new();
-    for (what, listing) in platforms {
+    let mut complete = platforms();
+    for (platform, listing) in listings {
         match listing.join() {
             Ok(Ok(found)) => simulators.extend(found),
-            Ok(Err(err)) => tracing::warn!("cannot list the {what}: {err}"),
-            Err(_) => {}
+            failed => {
+                complete.retain(|listed| *listed != platform);
+                if let Ok(Err(err)) = failed {
+                    tracing::warn!("cannot list the {} simulators: {err}", platform.system_name());
+                }
+            }
+        }
+    }
+    // shortcut: Windows 上没有 `ps`，别的程序开的不列，在 Windows 上看得了鸿蒙的画面时补上。
+    if cfg!(unix) {
+        match tool::processes() {
+            Ok(processes) => {
+                let others = out_of_reach(&processes, &simulators);
+                // 没装工具、没列全的平台上，剩下的不一定是别的程序开的。
+                simulators.extend(others.into_iter().filter(|other| complete.contains(&other.id.platform)));
+            }
+            Err(err) => tracing::warn!("cannot look for simulators of other programs: {err}"),
         }
     }
     simulators
 }
 
+/// `processes`（`ps` 列出的命令行，一行一个）里开着、`listed` 里却没有的：别的程序用它自己的目录或 adb 服务开的，SDK 的
+/// 工具不列。
+///
+/// shortcut: 和 `listed` 里的一台重名时分不出来，不另列；有人碰上时改成连实例的目录一起比
+fn out_of_reach(processes: &str, listed: &[Simulator]) -> Vec<Simulator> {
+    let mut found: Vec<Simulator> = Vec::new();
+    for line in processes.lines() {
+        // 名字里可以有连着的空格，拼回去要和原来一样。
+        let Some(id) = simulator_of(&line.split(' ').collect::<Vec<_>>()) else { continue };
+        // iOS 的 `simctl` 全都列得出来，只有正在删的会剩下。
+        if id.platform == SimulatorPlatform::Ios || listed.iter().chain(&found).any(|known| known.id == id) {
+            continue;
+        }
+        found.push(Simulator {
+            name: id.id.clone(),
+            system: id.platform.system_name().into(),
+            id,
+            state: SimulatorState::Booted,
+            unused: false,
+            out_of_reach: true,
+        });
+    }
+    found
+}
+
 /// `ps` 列出的一个进程的命令行，按空白切开的，是一台开着的模拟器；正在开机、关机的也算。
 pub fn is_simulator_process(args: &[&str]) -> bool {
+    simulator_of(args).is_some()
+}
+
+/// 命令行是 `args` 的进程是哪一台开着的模拟器。
+fn simulator_of(args: &[&str]) -> Option<SimulatorId> {
     // Xcode 的预览和并行测试另有自己的目录放设备，`list` 不列它们。
     if args.first() == Some(&"launchd_sim") {
-        return args.iter().any(|arg| arg.contains("/CoreSimulator/Devices/"));
+        let (_, device) = args.iter().find_map(|arg| arg.split_once("/CoreSimulator/Devices/"))?;
+        let udid = device.split('/').next().unwrap_or_default();
+        return Some(SimulatorId { platform: SimulatorPlatform::Ios, id: udid.into() });
     }
     // 程序的路径里可能有空格，切成了几段；AVD 也能写成 `@名字`。
-    let options = args.iter().position(|arg| arg.starts_with(['-', '@'])).unwrap_or(args.len());
+    let options = args.iter().position(|arg| arg.starts_with(['-', '@']))?;
     let (program, options) = args.split_at(options);
-    let Some(&last) = program.last() else { return false };
-    let started = || options.first().is_some_and(|option| ["-start", "-hvd"].contains(option));
-    last.contains("/emulator/qemu/") && last.contains("/qemu-system-") || last.ends_with("/Emulator") && started()
+    let last = program.last()?;
+    if last.contains("/emulator/qemu/") && last.contains("/qemu-system-") {
+        let avd = options.iter().find_map(|option| option.strip_prefix('@')).or_else(|| {
+            let name = options.iter().position(|option| *option == "-avd")? + 1;
+            options.get(name).copied()
+        })?;
+        return Some(SimulatorId { platform: SimulatorPlatform::Android, id: avd.into() });
+    }
+    if last.ends_with("/Emulator") && ["-start", "-hvd"].contains(&options[0]) {
+        // 实例的名字里可能有空格。
+        let name: Vec<_> = options[1..].iter().copied().take_while(|word| !word.starts_with('-')).collect();
+        return Some(SimulatorId { platform: SimulatorPlatform::Harmony, id: name.join(" ") });
+    }
+    None
 }
 
 /// 模拟器 `id` 开着机，正在开机的也算。
@@ -447,6 +507,30 @@ mod tests {
         ] {
             assert!(!is_simulator(line), "{line}");
         }
+    }
+
+    /// 列出来的不重复列；一台有好几个进程时只列一次。
+    #[test]
+    fn simulators_of_other_programs_are_found_among_the_processes() {
+        let processes = "\
+launchd_sim /Users/me/Library/Developer/CoreSimulator/Devices/A/data/var/run/launchd_bootstrap.plist
+/sdk/emulator/qemu/darwin-aarch64/qemu-system-aarch64-headless -avd Pixel_9 -no-window
+/sdk/emulator/qemu/darwin-aarch64/qemu-system-aarch64-headless -port 5590 -avd theirs -no-window
+bash /sdk/harmony/emulator/Emulator -start Mate 90  Pro -instancePath /their/emulators -noWindow
+/sdk/harmony/emulator/Emulator.app/Contents/emulator/Emulator -start Mate 90  Pro -instancePath /their/emulators -noWindow
+/sdk/harmony/emulator/Emulator.app/Contents/emulator/emulator-crash-service -socket Mate 90  Pro_crash
+";
+        let listed = Simulator {
+            id: SimulatorId { platform: SimulatorPlatform::Android, id: "Pixel_9".into() },
+            name: "Pixel 9".into(),
+            system: "Android 16".into(),
+            state: SimulatorState::Booted,
+            unused: false,
+            out_of_reach: false,
+        };
+        let found = out_of_reach(processes, &[listed]);
+        let found: Vec<_> = found.iter().map(|it| (it.name.as_str(), it.system.as_str(), it.out_of_reach)).collect();
+        assert_eq!(found, [("theirs", "Android", true), ("Mate 90  Pro", "HarmonyOS", true)]);
     }
 
     /// 积下的滚轮中间夹着指针的挪动也并成一次，别的操作照先后办。

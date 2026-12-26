@@ -1,7 +1,8 @@
 //! 标题栏右上角的模拟器按钮：当前 workspace 所在的主机（本机或 SSH 主机）装了 Xcode、Android SDK 或 DevEco 时才有。弹出
 //! 的菜单列出那台机器上的手机模拟器，开着的在最上面一组、行尾有关机按钮，别的按平台分组、行尾有删除按钮，点一台就开
 //! 机、把它的画面吸附到右侧面板上（`screen_viewer`）。平台标题旁的加号打开新建的对话框（`create`）。菜单每次打开时重列
-//! 一次，列好之前先给上回的。有模拟器开着时按钮上带个绿点（`set_running`）。命令行的 `runode simulator show` 也从这里打开画面。
+//! 一次，列好之前先给上回的。有模拟器开着时按钮上带个绿点（`set_running`）；别的程序打开的也列出来，灰着，点不了。
+//! 命令行的 `runode simulator show` 也从这里打开画面。
 
 mod create;
 
@@ -253,9 +254,16 @@ fn groups<'a>(platforms: &[SimulatorPlatform], simulators: &'a [Simulator]) -> V
 }
 
 fn item(host: &HostId, simulator: &Simulator) -> MenuItem {
-    let Simulator { id, name, system, state, unused: _ } = simulator.clone();
-    let open = OpenSimulator { host: host.clone(), id: id.clone(), name: name.clone() };
+    let Simulator { id, name, system, state, unused: _, out_of_reach } = simulator.clone();
     let detail = Some(system.clone().into());
+    if out_of_reach {
+        let reason = match id.platform {
+            SimulatorPlatform::Ios => tr("simulators.phones_only"),
+            _ => tr("simulators.out_of_reach"),
+        };
+        return MenuItem::label(name, detail, None).with_description(reason.clone()).with_tooltip(reason);
+    }
+    let open = OpenSimulator { host: host.clone(), id: id.clone(), name: name.clone() };
     let item = MenuItem::label(name.clone(), detail, Some(Box::new(open))).with_tooltip(name.clone());
     let item = match state {
         SimulatorState::Shutdown => {
@@ -472,7 +480,7 @@ mod tests {
 
     fn simulator(platform: SimulatorPlatform, name: &str, state: SimulatorState) -> Simulator {
         let id = SimulatorId { platform, id: name.into() };
-        Simulator { id, name: name.into(), system: "27.3".into(), state, unused: false }
+        Simulator { id, name: name.into(), system: "27.3".into(), state, unused: false, out_of_reach: false }
     }
 
     #[test]

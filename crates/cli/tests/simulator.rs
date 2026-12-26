@@ -17,7 +17,7 @@ fn simulator(platform: SimulatorPlatform, id: &str, name: &str, state: Simulator
         SimulatorPlatform::Harmony => "HarmonyOS 7.0.0",
     };
     let id = SimulatorId { platform, id: id.into() };
-    Simulator { id, name: name.into(), system: system.into(), state, unused: false }
+    Simulator { id, name: name.into(), system: system.into(), state, unused: false, out_of_reach: false }
 }
 
 fn element(depth: u32, kind: &str, label: &str) -> SimulatorElement {
@@ -189,6 +189,29 @@ fn says_which_ones_it_could_be() {
     let (code, _, err) = run("simulator elements", &fake.env);
     assert_eq!(code, exit::FAILED);
     assert!(err.contains("runode simulator boot"), "{err}");
+}
+
+/// 别的程序打开的列得出来，但不算开着的那台，指名也不操作它。
+#[test]
+fn leaves_the_ones_of_other_programs_alone() {
+    let theirs = simulator(SimulatorPlatform::Harmony, "theirs", "theirs", SimulatorState::Booted);
+    let mut simulators = phones();
+    simulators.push(Simulator { out_of_reach: true, ..theirs });
+    let fake = host("sim-theirs", simulators);
+    let (_, out, _) = run("simulator list", &fake.env);
+    assert!(out.lines().any(|line| line.starts_with("theirs ") && line.contains(" unreachable ")), "{out}");
+    assert_eq!(run("simulator tap 1 2", &fake.env).0, exit::OK);
+    assert!(matches!(asked(&fake), Some(ClientMsg::Simulator { simulator, .. }) if simulator.id == "18EDA48A"));
+    for command in ["shutdown", "delete"] {
+        let (code, _, err) = run(&format!("simulator {command} theirs"), &fake.env);
+        assert_eq!(code, exit::FAILED, "{command}");
+        assert!(err.contains("another program") && asked(&fake).is_none(), "{command}: {err}");
+    }
+    let mut offered = Vec::new();
+    let words = ["simulator", "shutdown", ""].map(str::to_owned);
+    assert_eq!(runode_cli::complete(&words, words.len() - 1, &fake.env, &mut offered), exit::OK);
+    let offered = String::from_utf8(offered).unwrap();
+    assert!(offered.contains("Pixel_9") && !offered.contains("theirs"), "{offered}");
 }
 
 /// 能建 iOS 27.3 和 27.2、能下载 26.4 的假宿主；下载依次说 `download` 里的几句。

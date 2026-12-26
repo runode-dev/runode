@@ -51,7 +51,7 @@ pub(crate) fn list(env: &Env, json: bool, out: &mut dyn Write) -> Result<()> {
             simulator.name.clone(),
             platform_name(simulator.id.platform).into(),
             simulator.system.clone(),
-            state_name(simulator.state).into(),
+            if simulator.out_of_reach { "unreachable" } else { state_name(simulator.state) }.into(),
             simulator.id.id.clone(),
         ]
     });
@@ -140,9 +140,9 @@ pub(crate) fn load(connection: &Connection, deadline: Instant) -> Result<(Vec<Si
 }
 
 /// `device` 指的那台：标识或名字，不分大小写；没有正好对上的时，找标识以它开头或名字里带它的。对上几台时只有一台
-/// 开着就是它。没给时是唯一开着的那台。
+/// 开着就是它。没给时是唯一开着的那台。操作不了的开着也不算。
 fn find<'a>(simulators: &'a [Simulator], device: Option<&str>) -> Result<&'a Simulator> {
-    let running = |simulator: &&Simulator| simulator.state != SimulatorState::Shutdown;
+    let running = |simulator: &&Simulator| simulator.state != SimulatorState::Shutdown && !simulator.out_of_reach;
     let Some(device) = device else {
         let open: Vec<_> = simulators.iter().filter(running).collect();
         return match open[..] {
@@ -161,7 +161,7 @@ fn find<'a>(simulators: &'a [Simulator], device: Option<&str>) -> Result<&'a Sim
     }
     let open: Vec<_> = found.iter().copied().filter(running).collect();
     match (&found[..], &open[..]) {
-        ([only], _) | (_, [only]) => Ok(only),
+        ([only], _) | (_, [only]) => reachable(only),
         ([], _) => Err(anyhow!("no simulator {device}; `runode simulator list` shows them")),
         _ => Err(anyhow!("{device} matches several simulators, use an id:\n{}", names(&found))),
     }
@@ -170,10 +170,22 @@ fn find<'a>(simulators: &'a [Simulator], device: Option<&str>) -> Result<&'a Sim
 /// 要删的那一台：标识或名字写全了、而且只有一台对得上才算。
 fn find_exact<'a>(simulators: &'a [Simulator], device: &str) -> Result<&'a Simulator> {
     match exact(simulators, device)[..] {
-        [only] => Ok(only),
+        [only] => reachable(only),
         [] => Err(anyhow!("no simulator is named exactly {device}; `runode simulator list` shows names and ids")),
         ref several => Err(anyhow!("{device} matches several simulators, use an id:\n{}", names(several))),
     }
+}
+
+/// `simulator`，操作不了的报错。
+fn reachable(simulator: &Simulator) -> Result<&Simulator> {
+    if simulator.out_of_reach {
+        let reason = match simulator.id.platform {
+            SimulatorPlatform::Ios => "only iPhones and iPads can be operated",
+            _ => "another program opened it in a place of its own",
+        };
+        bail!("runode cannot reach {}: {reason}", plain(&simulator.name));
+    }
+    Ok(simulator)
 }
 
 /// 标识或名字正好是 `device` 的，不分大小写。

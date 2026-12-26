@@ -225,9 +225,9 @@ fn stopped(simulator: &SimulatorId, reason: String) -> ScreenHostMsg {
     ScreenHostMsg::stopped(reason, cause)
 }
 
-/// `simulator` 已经删掉了；查不出来时不算。
+/// `simulator` 已经删掉了；查不出来时不算，开着的也不算：AVD 放在别的目录里的开着时才找得到。
 fn deleted(simulator: &SimulatorId) -> bool {
-    matches!(runode_simulator::exists(simulator), Ok(false))
+    matches!(runode_simulator::exists(simulator), Ok(false)) && matches!(runode_simulator::is_on(simulator), Ok(false))
 }
 
 /// 一条连接上在发的画面。

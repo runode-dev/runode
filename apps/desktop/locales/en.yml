@@ -1807,7 +1807,7 @@ simulators:
   opening: "Opening %{name}…"
   reconnecting: "Lost the picture. Reconnecting (attempt %{attempt})…"
   shut_down: This simulator is shut down.
-  deleted: This simulator has been deleted.
+  deleted: This simulator cannot be found. It may have been deleted.
   boot: Start
   stopped: "Cannot show the simulator: %{reason}"
   closed: The connection to the simulator closed.
@@ -1825,6 +1825,8 @@ simulators:
   shutting_down: Shutting down…
   empty: None yet. Use the plus button to create one
   unused: Never used
+  out_of_reach: Opened by another program
+  phones_only: Only iPhones and iPads can be shown
   delete: "Delete (%{key})"
   delete_title: "Delete %{name}?"
   delete_detail: "The apps and data in this %{system} simulator are deleted with it. This can't be undone."

@@ -40,7 +40,16 @@ pub(crate) fn available() -> bool {
 pub(crate) fn list() -> io::Result<Vec<Simulator>> {
     let Some(sdk) = Sdk::find() else { return Ok(Vec::new()) };
     let running = sdk.running()?;
-    Ok(sdk::avds()
+    let mut avds = sdk::avds();
+    // AVD 放在别的目录里的，开着时照样能看、能操作，只是读不到它的配置。
+    for emulator in &running {
+        let name = &emulator.avd;
+        if avds.iter().all(|avd| avd.name != *name) {
+            let system = SimulatorPlatform::Android.system_name().into();
+            avds.push(sdk::Avd { name: name.clone(), display_name: name.replace('_', " "), system });
+        }
+    }
+    Ok(avds
         .into_iter()
         .map(|avd| {
             let state = match running.iter().find(|emulator| emulator.avd == avd.name) {
@@ -54,6 +63,7 @@ pub(crate) fn list() -> io::Result<Vec<Simulator>> {
                 system: avd.system,
                 state,
                 unused: false,
+                out_of_reach: false,
             }
         })
         .collect())

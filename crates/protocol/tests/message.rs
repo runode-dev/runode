@@ -1334,6 +1334,7 @@ fn simulator_messages() {
                 system: "Android 16".into(),
                 state: SimulatorState::Booted,
                 unused: false,
+                out_of_reach: false,
             }],
         },
         r#"{"type":"simulators","req":1,"platforms":["ios","android"],"simulators":[{"platform":"android","id":"Pixel_9","name":"Pixel 9","system":"Android 16","state":"booted"}]}"#,

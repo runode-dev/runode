@@ -15,7 +15,9 @@ Name a device by its id, its name, or a part that only one has. `show`, `boot`
 and `shutdown` take it as their argument, every other command as
 `--device DEVICE`. While exactly one is running you can leave it out; give it
 anyway when the user has devices of their own running, so that yours is the one
-you operate.
+you operate. One whose STATE is `unreachable` (`"out_of_reach": true` in the
+JSON, next to `"state": "booted"`) runs too, but runode cannot operate it:
+another program opened it in a place of its own, or it is a watch or a TV.
 
 ```sh
 runode simulator boot Pixel_9            # can take minutes the first time

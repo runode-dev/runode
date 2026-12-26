@@ -45,6 +45,9 @@ pub struct Simulator {
     /// Xcode 自动建的、从没开过。别的平台总是 false。
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unused: bool,
+    /// 开着，但 Runode 看不了也操作不了：别的程序用它自己的目录或 adb 服务开的，或者是手表、电视。
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub out_of_reach: bool,
 }
 
 /// 新建模拟器时能挑的一个系统。

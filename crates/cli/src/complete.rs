@@ -525,13 +525,14 @@ fn schedules(env: &Env) -> Vec<(String, String)> {
     schedules.iter().map(|schedule| (schedule.id.clone(), schedule.spec.title.clone())).collect()
 }
 
-/// 模拟器的标识，名字、系统和状态做说明。
+/// 操作得了的模拟器的标识，名字、系统和状态做说明。
 fn simulators(env: &Env) -> Vec<(String, String)> {
     let deadline = Instant::now() + HOST_TIMEOUT;
     let listed = Connection::open_by(env, deadline).and_then(|connection| simulator::load(&connection, deadline));
     let Ok((_, simulators)) = listed else { return Vec::new() };
     simulators
         .into_iter()
+        .filter(|found| !found.out_of_reach)
         .map(|found| {
             let doc = format!("{} ({}), {}", found.name, found.system, simulator::state_name(found.state));
             (found.id.id, doc)

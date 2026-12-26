@@ -1884,7 +1884,7 @@ simulators:
   opening: "正在開啟 %{name}…"
   reconnecting: "畫面中斷，正在重新連線（第 %{attempt} 次）…"
   shut_down: 這台模擬器已關機。
-  deleted: 這台模擬器已經刪除了。
+  deleted: 找不到這台模擬器了，可能已經刪除。
   boot: 啟動
   stopped: "無法顯示這台模擬器：%{reason}"
   closed: 和模擬器的連線中斷了。
@@ -1902,6 +1902,8 @@ simulators:
   shutting_down: 正在關機…
   empty: 還沒有，點右邊的加號新增
   unused: 從沒用過的
+  out_of_reach: 別的程式開啟的，這裡看不了
+  phones_only: 這裡只能看 iPhone 和 iPad
   delete: "刪除（%{key}）"
   delete_title: "刪除 %{name}？"
   delete_detail: "這台 %{system} 模擬器裡裝的 app 和資料會一起刪掉，無法復原。"

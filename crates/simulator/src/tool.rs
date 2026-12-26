@@ -41,6 +41,11 @@ pub(crate) fn text(command: &mut Command, timeout: Duration) -> io::Result<Strin
     run(command, timeout).map(|out| String::from_utf8_lossy(&out).into_owned())
 }
 
+/// 这台电脑上各个进程的命令行，一行一个。只有 Unix 上有。
+pub(crate) fn processes() -> io::Result<String> {
+    text(Command::new("/bin/ps").args(["-axww", "-o", "command="]), QUICK)
+}
+
 /// 用系统的 curl 取 `url`，取到的内容写到标准输出。
 pub(crate) fn curl(url: &str) -> Command {
     let mut command = Command::new(runode_subprocess::curl_program());
