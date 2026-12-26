@@ -16,7 +16,7 @@
 //!
 //! 页是一个单独的视图（`GitPanel`），一个窗口一个，各 workspace 的面板（`rows` 的 `PanelState`）按
 //! `WorkspaceId` 各记一份，显示的、操作的是 app 经 `set_workspace` 说的那个 workspace 的。git 状态经
-//! `set_git` 交进来，栏宽和状态栏的高度经 `set_input` 交进来。同一个仓库的操作排队，跑的时候这个仓库
+//! `set_git` 交进来，栏宽经 `set_input` 交进来。同一个仓库的操作排队，跑的时候这个仓库
 //! 不接新的操作。要 app 办的事经 `GitPanelEvent` 交出去。显示设置和图表的高度整个窗口一份，app 随窗口存档。
 
 pub(crate) mod ago;
@@ -49,15 +49,16 @@ use crate::ui::{
     },
     kbd::Kbd,
     menu::{Menu, MenuAnchors, MenuHost, MenuItem},
-    panel::{TITLEBAR_HEIGHT, added_label, panel_message, panel_title, removed_label, sync_icon},
-    scrollbar::list_scrollbar,
+    panel::{added_label, panel_message, panel_title, removed_label, sync_icon},
+    scrollbar::{list_scrollbar, scrollbar},
     textarea::{Textarea, TextareaEvent, TextareaState},
     theme::ActiveTheme as _,
     tooltip::tooltip,
 };
 use gpui::{
-    Action, AnyElement, App, Context, Div, Entity, EventEmitter, FocusHandle, Focusable, MouseButton, MouseDownEvent,
-    Render, Role, SharedString, Stateful, Window, actions, div, list, prelude::*, px, svg, uniform_list,
+    Action, AnyElement, App, Axis, Context, Div, Entity, EventEmitter, FocusHandle, Focusable, MouseButton,
+    MouseDownEvent, Pixels, Render, Role, ScrollEvent, ScrollHandle, SharedString, Stateful, UniformListScrollHandle,
+    Window, actions, div, list, prelude::*, px, svg, uniform_list,
 };
 use runode_git::{self as git, DiffSide, HunkAction, Operation, RepoKind, Section};
 
@@ -150,6 +151,8 @@ const COMMIT_BOX_LINES: (usize, usize) = (1, 8);
 /// 分支一行和提交按钮的高度。
 const BRANCH_BAR_HEIGHT: f32 = 30.;
 const COMMIT_BUTTON_HEIGHT: f32 = 26.;
+/// 多个仓库时尽量给改动列表留这么高，面板太矮时还会更矮。
+const CHANGES_MIN_HEIGHT: f32 = 120.;
 /// 标题栏上图标按钮的边长。
 const HEADER_BUTTON_SIZE: f32 = 22.;
 
@@ -168,8 +171,6 @@ enum PrimaryAction {
 pub struct Input {
     /// 面板多宽：图表的行据此决定放不放得下日期和引用标签。
     pub width: f32,
-    /// 窗口底部状态栏多高（收着时为零）：图表展开着时没拖过的高度按面板标题以下还剩多高算。
-    pub status_bar_height: f32,
 }
 
 /// 整个窗口一份的设置，app 随窗口存档。
@@ -252,6 +253,8 @@ pub struct GitPanel {
     options: Options,
     /// 弹菜单的几个按钮画在哪。
     anchors: MenuAnchors,
+    /// 标题以下的整页：第一块是改动，第二块是图表。
+    page: ScrollHandle,
 }
 
 impl EventEmitter<GitPanelEvent> for GitPanel {}
@@ -288,10 +291,11 @@ impl GitPanel {
             clicked: None,
             options: Options::default(),
             anchors: MenuAnchors::default(),
+            page: ScrollHandle::new(),
         }
     }
 
-    /// 换上栏宽和状态栏的高度。只记下来，不重画：app 在画的时候调。
+    /// 换上栏宽。只记下来，不重画：app 在画的时候调。
     pub fn set_input(&mut self, input: Input) {
         self.input = input;
     }
@@ -803,6 +807,7 @@ impl GitPanel {
             (None, None) => return div(),
         };
         div()
+            .debug_selector(|| "git-commit-area".into())
             .flex_none()
             .px(px(10.))
             .py(px(8.))
@@ -1355,8 +1360,13 @@ impl Render for GitPanel {
                 .role(Role::Tree)
                 .aria_label(title)
                 .flex_1()
-                .min_h_0()
+                .flex_basis(px(CHANGES_MIN_HEIGHT))
+                .min_h(scaled(list::ROW_HEIGHT))
                 .relative()
+                .on_scroll({
+                    let list = panel.list.clone();
+                    keep_scroll(move || (list.scroll_px_offset_for_scrollbar().y, list.max_offset_for_scrollbar().y))
+                })
                 .child(
                     list(panel.list.clone(), cx.processor(move |this, ix: usize, _, cx| this.render_git_item(ix, cx)))
                         .size_full(),
@@ -1374,9 +1384,10 @@ impl Render for GitPanel {
                         .role(Role::Tree)
                         .aria_label(title)
                         .flex_1()
-                        .min_h_0()
+                        .min_h(scaled(list::ROW_HEIGHT))
                         .flex()
                         .flex_col()
+                        .on_scroll(keep_scroll(scrolled(&panel.scroll)))
                         .child(
                             uniform_list(
                                 "git-rows",
@@ -1388,9 +1399,9 @@ impl Render for GitPanel {
                         )
                         .into_any_element()
                 };
+                // 最矮到分支栏、提交区和一行改动那么高，图表再高也不盖到它上面。
                 div()
                     .flex_1()
-                    .min_h_0()
                     .flex()
                     .flex_col()
                     .child(self.render_branch_bar(git, cx))
@@ -1401,8 +1412,24 @@ impl Render for GitPanel {
                     .into_any_element()
             }
         };
-        let room = f32::from(window.viewport_size().height) - TITLEBAR_HEIGHT - self.input.status_bar_height;
-        let graph = panel.git.clone().map(|git| self.render_graph_pane(&git, room, cx));
+        let graph = panel.git.clone().map(|git| self.render_graph_pane(&git, cx));
+        // 面板矮得改动和图表都缩到最小还放不下时，标题以下整页滚动。
+        let page = div()
+            .flex_1()
+            .min_h_0()
+            .relative()
+            .child(
+                div()
+                    .id("git-page")
+                    .size_full()
+                    .flex()
+                    .flex_col()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.page)
+                    .child(body)
+                    .children(graph),
+            )
+            .child(scrollbar("git-page-scroll", self.page.clone(), Axis::Vertical));
         // 外框由 app 画，这里自己写满宽高。动作挂在这里，菜单派发到面板的焦点上。
         div()
             .size_full()
@@ -1440,10 +1467,27 @@ impl Render for GitPanel {
             .on_action(cx.listener(Self::git_toggle_submodules))
             .on_action(cx.listener(Self::git_toggle_worktrees))
             .child(header)
-            .child(body)
-            .children(graph)
+            .child(page)
             .children(self.render_context_menu(window, cx))
     }
+}
+
+/// 列表自己还滚得动时滚轮只滚它，不带着整页一起滚。`scrolled` 给出列表滚到哪（往下为负）、最多能滚多远。
+fn keep_scroll(
+    scrolled: impl Fn() -> (Pixels, Pixels) + 'static,
+) -> impl Fn(&ScrollEvent, &mut Window, &mut App) + 'static {
+    move |_, _, cx| {
+        let (offset, max) = scrolled();
+        if offset < px(0.) && offset > -max {
+            cx.stop_propagation();
+        }
+    }
+}
+
+/// `uniform_list` 滚到哪、最多能滚多远。
+fn scrolled(scroll: &UniformListScrollHandle) -> impl Fn() -> (Pixels, Pixels) + 'static {
+    let list = scroll.0.borrow().base_handle.clone();
+    move || (list.offset().y, list.max_offset().y)
 }
 
 /// 一个仓库的块里各个元素的 id，按根目录取：辅助工具按元素 id 给节点编号，按块的序号取的话，多出或少了

@@ -22,7 +22,7 @@ use crate::ui::{
     icons::{ARROW_DOWN_ICON, REFRESH_ICON},
     menu::{MenuHost as _, MenuItem},
     panel::side_panel_bg,
-    panel::{DIVIDER_GRAB_WIDTH, TITLEBAR_HEIGHT, added_label, removed_label, split_handle},
+    panel::{DIVIDER_GRAB_WIDTH, added_label, removed_label, split_handle},
     theme::{ADDED, ActiveTheme as _, REMOVED, RENAMED},
     tooltip::tooltip,
 };
@@ -30,7 +30,7 @@ use gpui::SharedString;
 use gpui::{
     AccessibleAction, Action, AnyElement, BorderStyle, Bounds, ClipboardItem, ContentMask, Context, Div, Hsla,
     MouseButton, MouseDownEvent, PathBuilder, Pixels, PromptLevel, Role, Window, canvas, div, fill, img, point,
-    prelude::*, px, quad, svg, uniform_list,
+    prelude::*, px, quad, relative, svg, uniform_list,
 };
 use runode_config::WindowStyle;
 use runode_git::{self as git, Commit, DiffSide, GraphRow, Half, LaneColor, RefKind};
@@ -40,10 +40,11 @@ use crate::config::AppConfig;
 use crate::project_host::ProjectRepo;
 
 use super::{
-    GitPanel, GitPanelEvent,
+    GitPanel, GitPanelEvent, keep_scroll,
     list::{Diff, ROW_HEIGHT, a11y_open_diff, chevron, file_description, status_letter},
     repo_id, repo_name,
     rows::{Busy, CommitChanges, CommitNote, GRAPH_PAGE, GitRow, Graph, GraphNote},
+    scrolled,
 };
 
 /// HEAD 往下那条 lane 用蓝色，和 HEAD 的标签同色；HEAD 还没推上去时，从推上去的地方往下换成紫色，
@@ -81,11 +82,9 @@ const MORE_LABEL_WIDTH: f32 = 22.;
 const GRAPH_MORE_GROUP: &str = "git-graph-more";
 /// 文件比提交、块头比文件往右缩进的宽度。
 const INDENT: f32 = 12.;
-/// 图表展开着时没拖过的高度占面板标题以下的几成；拖动时最矮这么高，上面的改动列表至少留
-/// `CHANGES_MIN_HEIGHT`。
+/// 图表展开着时没拖过的高度占面板标题以下的几成；最矮这么高。
 const GRAPH_SHARE: f32 = 0.4;
 const GRAPH_MIN_HEIGHT: f32 = 90.;
-const CHANGES_MIN_HEIGHT: f32 = 120.;
 
 /// 图表里一个提交的右键菜单项。
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -112,12 +111,6 @@ pub struct GitCommitAction {
 
 /// 辅助工具加减一下，图表高这么多。
 const GRAPH_STEP: f32 = ROW_HEIGHT * 3.;
-
-/// 图表展开着时多高：`saved` 是拖过的高度，`room` 是面板标题以下的高度，`content` 是标题加所有行画全要的
-/// 高度。没拖过时不比 `content` 高，提交少的仓库把地方让给上面的改动。
-fn graph_height(saved: Option<f32>, room: f32, content: f32) -> f32 {
-    saved.unwrap_or((room * GRAPH_SHARE).min(content)).min(room - CHANGES_MIN_HEIGHT).max(GRAPH_MIN_HEIGHT)
-}
 
 /// 图表的标题加 `rows` 这些行画全要多高，`scale` 是界面字号的倍数。历史还在读（只有一行
 /// `GraphNote::Loading`）或还没有行时没有上限：读到了再按行数收，高度不来回跳。
@@ -155,8 +148,8 @@ impl GitPanel {
     }
 
     /// 面板底部的图表：标题一行，点了收起展开；展开时下面是提交的列表，高度由标题上沿的分隔线
-    /// 拖动，双击分隔线恢复默认高度。`room` 是面板标题以下的高度。
-    pub(crate) fn render_graph_pane(&self, git: &git::Repos, room: f32, cx: &mut Context<Self>) -> Div {
+    /// 拖动，双击分隔线恢复默认高度。
+    pub(crate) fn render_graph_pane(&self, git: &git::Repos, cx: &mut Context<Self>) -> Div {
         let panel = self.state();
         let open = !self.options.graph_collapsed;
         let fg_hsla = cx.theme().foreground;
@@ -212,21 +205,41 @@ impl GitPanel {
                 cx.emit(GitPanelEvent::OptionsChanged);
                 cx.notify();
             });
-        let pane = div().relative().flex_none().w_full().flex().flex_col().child(header);
+        let pane = div()
+            .debug_selector(|| "git-graph-pane".into())
+            .relative()
+            .flex_none()
+            .w_full()
+            .flex()
+            .flex_col()
+            .child(header);
         if !open {
             return pane;
         }
-        let list = div().id("git-graph").role(Role::Tree).aria_label(title).flex_1().min_h_0().flex().flex_col().child(
-            uniform_list(
-                "git-graph-rows",
-                panel.graph_rows.len(),
-                cx.processor(move |this, range: Range<usize>, _, cx| this.render_graph_rows(range, cx)),
-            )
-            .track_scroll(&panel.graph_scroll)
-            .flex_1(),
-        );
+        let list = div()
+            .id("git-graph")
+            .role(Role::Tree)
+            .aria_label(title)
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .on_scroll(keep_scroll(scrolled(&panel.graph_scroll)))
+            .child(
+                uniform_list(
+                    "git-graph-rows",
+                    panel.graph_rows.len(),
+                    cx.processor(move |this, range: Range<usize>, _, cx| this.render_graph_rows(range, cx)),
+                )
+                .track_scroll(&panel.graph_scroll)
+                .flex_1(),
+            );
+        // 没拖过时不比内容高，提交少的仓库把地方让给上面的改动。
         let content = graph_content(&panel.graph_rows, font_size::scale(cx));
-        let height = graph_height(self.options.graph_height, room, content);
+        let pane = match self.options.graph_height {
+            Some(height) => pane.h(px(height)),
+            None => pane.h(relative(GRAPH_SHARE)).when(content.is_finite(), |pane| pane.max_h(px(content))),
+        };
         let pressed = |this: &mut Self, double: bool, cx: &mut Context<Self>| {
             if double {
                 this.options.graph_height = None;
@@ -235,8 +248,11 @@ impl GitPanel {
                 cx.emit(GitPanelEvent::StartGraphResize);
             }
         };
-        let nudge = move |this: &mut Self, delta: f32, _: &mut Window, cx: &mut Context<Self>| {
-            this.options.graph_height = Some(graph_height(Some(height + delta * GRAPH_STEP), room, f32::INFINITY));
+        // 从画出来的高度加减：拖过的高度放不下时画的比它矮。
+        let nudge = |this: &mut Self, delta: f32, _: &mut Window, cx: &mut Context<Self>| {
+            let Some(shown) = this.page.bounds_for_item(1) else { return };
+            let height = f32::from(shown.size.height) + delta * GRAPH_STEP;
+            this.options.graph_height = Some(height.max(GRAPH_MIN_HEIGHT));
             cx.emit(GitPanelEvent::OptionsChanged);
         };
         let label = rust_i18n::t!("git.graph.resize").into_owned();
@@ -246,13 +262,14 @@ impl GitPanel {
             .top(px(-DIVIDER_GRAB_WIDTH / 2.))
             .w_full()
             .h(px(DIVIDER_GRAB_WIDTH));
-        pane.h(px(height)).child(list).child(handle)
+        // 份额取得很大，面板放不下时先缩图表。
+        pane.flex_shrink(1000.).min_h(px(GRAPH_MIN_HEIGHT)).child(list).child(handle)
     }
 
-    /// 拖动图表上沿的分隔线，上沿跟到窗口里的纵坐标 `y`；`viewport` 是面板底边在窗口里的纵坐标，面板从窗口
-    /// 顶上一直到它。app 跟着鼠标调，调完让页重画。
-    pub fn resize_graph(&mut self, y: f32, viewport: f32) {
-        self.options.graph_height = Some(graph_height(Some(viewport - y), viewport - TITLEBAR_HEIGHT, f32::INFINITY));
+    /// 拖动图表上沿的分隔线，上沿跟到窗口里的纵坐标 `y`。app 跟着鼠标调，调完让页重画。
+    pub fn resize_graph(&mut self, y: f32) {
+        let bottom = f32::from(self.page.bounds().bottom());
+        self.options.graph_height = Some((bottom - y).max(GRAPH_MIN_HEIGHT));
     }
 
     /// 图表的列表里看得见的那些行。
@@ -890,7 +907,11 @@ fn lanes_canvas(row: GraphRow, lane: f32, width: f32, merge: bool, head: bool, b
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use std::{path::Path, sync::Arc};
+
+    use super::{super::CHANGES_MIN_HEIGHT, *};
+    use crate::ui::theme::Theme;
+    use gpui::{Entity, Point, Render, ScrollEvent, TestAppContext, VisualTestContext};
     use runode_git::CommitRef;
 
     fn commit(refs: &[&str]) -> Commit {
@@ -918,18 +939,166 @@ mod tests {
         assert_eq!(fit_commit_row(0., 20., &long), Fit { labels: 1, date: true });
     }
 
+    /// 一个 `height` 高的 Git 面板，比窗口矮：右侧那一栏里还吸附着别的东西。
+    struct Column {
+        panel: Entity<GitPanel>,
+        height: f32,
+    }
+
+    impl Render for Column {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().w(px(280.)).h(px(self.height)).child(self.panel.clone())
+        }
+    }
+
+    /// 仓库（和 `sub` 时它的一个子模块）各有 `files` 个改动的文件、图表的历史还在读时的面板。
+    fn column(files: usize, sub: bool) -> (Entity<Column>, &'static mut VisualTestContext) {
+        let repo = |prefix: &str, kind| {
+            let unstaged = (0..files).map(|ix| git::FileDiff {
+                path: format!("{ix}.txt").into(),
+                old_path: None,
+                status: git::FileStatus::Modified,
+                added: 1,
+                removed: 0,
+                hunks: Vec::new(),
+                binary: false,
+                truncated: false,
+                gitlink: false,
+            });
+            git::Snapshot {
+                root: Path::new("/r").join(prefix),
+                git_dir: Path::new("/r").join(prefix).join(".git"),
+                prefix: prefix.into(),
+                kind,
+                staged: Vec::new(),
+                unstaged: unstaged.collect(),
+                statuses: Default::default(),
+                ignored: Default::default(),
+                head_stats: Default::default(),
+                info: Default::default(),
+            }
+        };
+        let mut repos = git::Repos::new(repo("", git::RepoKind::Main));
+        repos.subs.extend(sub.then(|| repo("lib", git::RepoKind::Submodule)));
+        let cx = Box::leak(Box::new(TestAppContext::single()));
+        cx.update(|cx| {
+            cx.set_global(AppConfig(Default::default()));
+            cx.set_global(font_size::UiFontSize(font_size::BASE));
+            cx.set_global(Theme::new(Rgb(0, 0, 0), Rgb(255, 255, 255), [Rgb(0, 0, 0); 16]));
+        });
+        cx.add_window_view(|_, cx| {
+            let panel = cx.new(|cx| {
+                let mut panel = GitPanel::new(cx);
+                panel.set_git(0, Some(Arc::new(repos)), cx);
+                panel.state_mut().repo_mut(Path::new("/r")).graph.loading = true;
+                panel
+            });
+            Column { panel, height: 0. }
+        })
+    }
+
+    /// 面板改成 `height` 高、对它做 `change`，等画完。
+    fn redraw(column: &Entity<Column>, height: f32, cx: &mut VisualTestContext, change: impl FnOnce(&mut GitPanel)) {
+        column.update(cx, |column, cx| {
+            column.height = height;
+            column.panel.update(cx, |panel, cx| {
+                change(panel);
+                cx.notify();
+            });
+            cx.notify();
+        });
+        cx.run_until_parked();
+    }
+
     #[test]
-    fn keeps_room_for_the_changes_above() {
-        // 没拖过时占四成；拖得太高给上面的改动留够地方，太矮不矮于下限。
-        assert_eq!(graph_height(None, 600., f32::INFINITY), 240.);
-        assert_eq!(graph_height(Some(550.), 600., f32::INFINITY), 480.);
-        assert_eq!(graph_height(Some(10.), 600., f32::INFINITY), GRAPH_MIN_HEIGHT);
-        // 窗口矮得两头都顾不上时保住图表的下限。
-        assert_eq!(graph_height(None, 150., f32::INFINITY), GRAPH_MIN_HEIGHT);
-        // 没拖过时不比内容高；拖过的照拖的算。
-        assert_eq!(graph_height(None, 600., 130.), 130.);
-        assert_eq!(graph_height(None, 600., 40.), GRAPH_MIN_HEIGHT);
-        assert_eq!(graph_height(Some(300.), 600., 130.), 300.);
+    fn the_graph_shares_the_panel_with_the_changes() {
+        let (column, cx) = column(30, false);
+        let graph = |cx: &mut VisualTestContext| cx.debug_bounds("git-graph-pane").unwrap();
+        // 没拖过时占标题以下的四成。
+        redraw(&column, 830., cx, |_| {});
+        assert_eq!(graph(cx).size.height, px(320.));
+        // 拖着分隔线时上沿跟着鼠标，拖到底也留着下限。
+        redraw(&column, 830., cx, |panel| panel.resize_graph(600.));
+        assert_eq!(graph(cx).top(), px(600.));
+        redraw(&column, 830., cx, |panel| panel.resize_graph(825.));
+        assert_eq!(graph(cx).size.height, px(GRAPH_MIN_HEIGHT));
+        // 没拖过时不比内容高：读完了、没有提交，只有一行。
+        redraw(&column, 830., cx, |panel| {
+            panel.options.graph_height = None;
+            let state = panel.state_mut();
+            let info = state.git.as_ref().unwrap().main.info.clone();
+            let graph = &mut state.repo_mut(Path::new("/r")).graph;
+            (graph.loading, graph.read_for, graph.history) = (false, Some(info), Some(Err("no".into())));
+            state.relayout();
+        });
+        assert_eq!(graph(cx).size.height, px(GRAPH_MIN_HEIGHT));
+    }
+
+    #[test]
+    fn the_wheel_scrolls_the_list_before_the_page() {
+        let wheel = |position: Point<Pixels>, y: f32, cx: &mut VisualTestContext| {
+            let delta = gpui::ScrollDelta::Pixels(point(px(0.), px(y)));
+            cx.simulate_event(ScrollEvent { position, delta, ..Default::default() });
+        };
+        let (one, cx) = column(30, false);
+        redraw(&one, 220., cx, |_| {});
+        let (list, page) = one.read_with(cx, |column, cx| {
+            let panel = column.panel.read(cx);
+            (panel.state().scroll.0.borrow().base_handle.clone(), panel.page.clone())
+        });
+        wheel(list.bounds().center(), -40., cx);
+        assert_eq!((list.offset().y, page.offset().y), (px(-40.), px(0.)));
+        // 列表滚到头了才轮到整页。
+        wheel(list.bounds().center(), -5000., cx);
+        assert!(page.offset().y < px(0.));
+
+        let (several, cx) = column(30, true);
+        redraw(&several, 130., cx, |_| {});
+        let (list, page) = several.read_with(cx, |column, cx| {
+            let panel = column.panel.read(cx);
+            (panel.state().list.clone(), panel.page.clone())
+        });
+        assert!(page.max_offset().y > px(0.));
+        wheel(list.viewport_bounds().center(), -40., cx);
+        assert_eq!((list.scroll_px_offset_for_scrollbar().y, page.offset().y), (px(-40.), px(0.)));
+    }
+
+    #[test]
+    fn several_repos_give_way_after_the_graph() {
+        let (column, cx) = column(30, true);
+        let page = column.read_with(cx, |column, cx| column.panel.read(cx).page.clone());
+        let heights = || [0, 1].map(|ix| f32::from(page.bounds_for_item(ix).unwrap().size.height));
+        // 放得下时图表再高也给改动列表留够地方。
+        redraw(&column, 430., cx, |panel| panel.options.graph_height = Some(900.));
+        let [changes, graph] = heights();
+        assert!((changes - CHANGES_MIN_HEIGHT).abs() < 1. && (graph - 280.).abs() < 1., "{changes} {graph}");
+        // 不够时图表先缩到下限，改动列表再缩，整页不用滚。
+        redraw(&column, 220., cx, |_| {});
+        let [changes, graph] = heights();
+        assert!((changes - 100.).abs() < 1. && (graph - GRAPH_MIN_HEIGHT).abs() < 1., "{changes} {graph}");
+        assert_eq!(page.max_offset().y, px(0.));
+    }
+
+    #[test]
+    fn the_graph_never_covers_the_commit_area() {
+        for files in [0, 30] {
+            let (column, cx) = column(files, false);
+            // 没拖过的、拖得比面板还高的、拖得比下限还矮的。
+            for saved in [None, Some(900.), Some(10.)] {
+                for height in [130., 220., 400., 800.] {
+                    redraw(&column, height, cx, |panel| panel.options.graph_height = saved);
+                    let commit = cx.debug_bounds("git-commit-area").unwrap();
+                    let graph = cx.debug_bounds("git-graph-pane").unwrap();
+                    let case = format!("{files} files, {saved:?} in {height}: {commit:?} {graph:?}");
+                    assert!(graph.top() >= commit.bottom(), "{case}");
+                    assert!(graph.size.height >= px(GRAPH_MIN_HEIGHT), "{case}");
+                    // 放得下时面板里不留空、也不超出去。
+                    if height >= 400. {
+                        assert_eq!(graph.bottom(), px(height), "{case}");
+                    }
+                }
+            }
+        }
     }
 
     #[test]

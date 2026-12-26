@@ -433,12 +433,6 @@ impl WindowView {
         self.save(cx);
     }
 
-    /// 右侧面板下方有吸附着的远程桌面时面板的底边在窗口里的纵坐标；没有时为空。
-    pub(in crate::window) fn snapped_panel_bottom(&self, cx: &App) -> Option<f32> {
-        let first = self.screen_viewers.shown_snaps.iter().find(|shown| shown.side == SnapSide::Bottom)?;
-        Some(f32::from(first.bounds()?.origin.y) - snap_gap(cards(cx)))
-    }
-
     /// 拖着的鼠标在 `position` 时松开插到右侧那一栏的哪；不在这一栏上时为空。
     pub(super) fn snap_target(&self, position: Point<Pixels>) -> Option<SnapTarget> {
         let viewers = &self.screen_viewers;

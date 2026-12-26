@@ -30,7 +30,6 @@ use super::{
     model::Tab,
     pane_float::{MovePaneToWindow, TogglePaneFloat},
     pane_move::{DraggedPane, zone_at},
-    status_bar,
     titlebar::{agent_mark, pane_label},
 };
 use crate::file_tree::DraggedFile;
@@ -891,12 +890,7 @@ impl WindowView {
                         return;
                     }
                     Divider::GitGraph => {
-                        // 卡片样式下面板的卡片底下离窗口底边还有一段间距。
-                        let spacing = if cards(cx) { CARD_GAP } else { 0. };
-                        let viewport = this.snapped_panel_bottom(cx).unwrap_or_else(|| {
-                            f32::from(window.viewport_size().height) - spacing - status_bar::height(cx)
-                        });
-                        this.resize_git_graph(f32::from(event.position.y), viewport, cx);
+                        this.resize_git_graph(f32::from(event.position.y), cx);
                         cx.notify();
                         return;
                     }
