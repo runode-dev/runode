@@ -12,7 +12,7 @@ use std::{
     },
     path::{Path, PathBuf},
     sync::{
-        Arc, Mutex, MutexGuard, PoisonError,
+        Arc, Mutex, PoisonError,
         atomic::{AtomicUsize, Ordering},
     },
     thread,
@@ -39,6 +39,10 @@ const KUBERNETES: &str = "kubernetes";
 /// 界面查 docker 用的 socket。
 const GLANCE: &str = "glance";
 
+/// 刚启用、还没告诉用户的 docker 怎么连自带的引擎时，引擎的目录里有这个文件，内容是 `EngineCommand::Enable` 的
+/// `current`。没办成的留着，下次启动再来。
+const UNLINKED: &str = "unlinked.json";
+
 /// k3s 的接口在虚拟机里的端口。
 const KUBERNETES_INSIDE: u16 = 6443;
 
@@ -57,8 +61,8 @@ const KUBERNETES_WAIT: Duration = Duration::from_secs(60);
 enum Ask {
     /// 有 `seen` 时等到和它不一样，最多等 `WATCH_WAIT`。
     Status { seen: Option<EngineStatus> },
-    /// 启动，之后让用户的 docker 找得到它；`current` 照 `EngineCommand::Enable`。
-    Enable { current: Option<bool> },
+    /// 启动，有 `UNLINKED` 时让用户的 docker 找得到它。已经开着时办好了才回话，不然马上回。
+    Link,
     /// 停好了才回话。
     Stop,
     /// 设置文件改了，重读。
@@ -117,6 +121,10 @@ pub fn run() -> i32 {
     let terminated = block_terminate();
     let dirs = Dirs::from_env();
     crate::logging::init_file(dirs.engine_log_file(false));
+    // 转进虚拟机的每条连接占好几个。
+    if let Err(err) = runode_terminal::pty::raise_fd_limit() {
+        tracing::warn!("cannot raise the limit on open files: {err}");
+    }
     match serve(&dirs, terminated) {
         Ok(()) => 0,
         Err(err) => {
@@ -145,7 +153,7 @@ fn serve(dirs: &Dirs, terminated: libc::sigset_t) -> io::Result<()> {
 
     let path = crate::process_env::user_path(None).unwrap_or_default();
     let settings = client::settings(&root)?;
-    let link = Arc::new(Link { root: root.clone(), path: path.clone(), current: Mutex::new(None) });
+    let link = Arc::new(Link { root: root.clone(), path: path.clone(), making: Mutex::new(()) });
     let options = Options {
         console,
         tools: {
@@ -154,16 +162,12 @@ fn serve(dirs: &Dirs, terminated: libc::sigset_t) -> io::Result<()> {
         },
         installed: {
             let link = Arc::clone(&link);
-            Box::new(move || drop(link.make()))
+            Box::new(move || link.make())
         },
         china_first: crate::i18n::system().starts_with("zh"),
         kubeconfig: {
             let (root, path) = (root.clone(), path);
-            Box::new(move |config| {
-                if let Err(err) = tools::link_kubernetes(&root, &path, config) {
-                    tracing::warn!("cannot tell kubectl about k3s: {err}");
-                }
-            })
+            Box::new(move |config| tools::link_kubernetes(&root, &path, config))
         },
         root: root.clone(),
     };
@@ -190,27 +194,26 @@ fn private_listener(path: &Path) -> io::Result<UnixListener> {
     Ok(listener)
 }
 
-/// 刚启用时，要告诉用户的 docker 怎么连自带的引擎。
+/// 告诉用户的 docker 怎么连自带的引擎。
 struct Link {
     root: PathBuf,
     path: std::ffi::OsString,
-    /// 还没告诉时，`EngineCommand::Enable` 里的 `current`。
-    current: Mutex<Option<Option<bool>>>,
+    /// 占着它才动用户的配置。
+    making: Mutex<()>,
 }
 
 impl Link {
-    fn wanted(&self) -> MutexGuard<'_, Option<Option<bool>>> {
-        self.current.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// 还没告诉时告诉它。没办成的留着，可以再来一次。
+    /// 有 `UNLINKED` 时照着办，办成了删掉它。
     fn make(&self) -> io::Result<()> {
-        let mut wanted = self.wanted();
-        if let Some(current) = *wanted {
-            tools::link_docker(&self.root, &self.path, current)?;
-            *wanted = None;
-        }
-        Ok(())
+        let _alone = self.making.lock().unwrap_or_else(PoisonError::into_inner);
+        let unlinked = self.root.join(UNLINKED);
+        let current = match std::fs::read(&unlinked) {
+            Ok(text) => serde_json::from_slice(&text)?,
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(err) => return Err(err),
+        };
+        tools::link_docker(&self.root, &self.path, current)?;
+        std::fs::remove_file(unlinked)
     }
 }
 
@@ -323,9 +326,10 @@ impl Process {
         match serde_json::from_str(&line)? {
             Ask::Status { seen: None } => {}
             Ask::Status { seen: Some(seen) } => status = Some(self.engine.wait_change(&seen, WATCH_WAIT)),
-            Ask::Enable { current } => {
+            Ask::Link if self.engine.status().phase == EnginePhase::On => self.link(),
+            Ask::Link => {
                 let process = Arc::clone(self);
-                thread::spawn(move || process.enable(current));
+                thread::spawn(move || process.link());
             }
             Ask::Stop => self.engine.stop(),
             Ask::Reload => self.engine.set(client::settings(&self.root)?),
@@ -336,14 +340,10 @@ impl Process {
         (&*client).write_all(&answer)
     }
 
-    fn enable(&self, current: Option<bool>) {
-        *self.link.wanted() = Some(current);
-        // 开机之前已经告诉过 docker；引擎本来就开着，或者那一次没办成时，这里再来。没起来的原因在状态里。
-        if self.engine.start().is_ok()
-            && let Err(err) = self.link.make()
-        {
-            tracing::warn!("cannot tell docker about the engine: {err}");
-            self.engine.complain(err.to_string());
+    fn link(&self) {
+        // 没起来的原因在状态里。开机之前告诉过一次 docker；引擎本来就开着，或者那一次没办成时，这里再来。
+        if self.engine.start().is_ok() {
+            self.engine.docker_linked(self.link.make());
         }
     }
 }

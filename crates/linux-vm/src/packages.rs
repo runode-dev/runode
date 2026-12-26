@@ -81,13 +81,13 @@ impl Package {
         match (self, cfg!(target_arch = "aarch64")) {
             (Self::Image, true) => Source {
                 url: "https://github.com/runode-dev/runode/releases/download/vm-1/runode-vm-1-aarch64.tar.xz",
-                size: 67_267_980,
-                sha256: "47c3c30bc8754ae4560efe7155f6be06f379907f3797b40f8563eb11bb16061a",
+                size: 67_275_252,
+                sha256: "255bf0c9aa6674a3eaf26df3b676afc45af09f34d1c1fdcd1337fe102971bbfe",
             },
             (Self::Image, false) => Source {
                 url: "https://github.com/runode-dev/runode/releases/download/vm-1/runode-vm-1-x86_64.tar.xz",
-                size: 83_603_252,
-                sha256: "e3aa50b80484ff5cf88d9f0fb213bf6680841c18b30ec52ea2e29a25b85fa3aa",
+                size: 83_600_712,
+                sha256: "bda1fdd5cb8326bd2361759b88f4ecdbf2e34ceecbfce03e9bed080ef9190d50",
             },
             (Self::K3s, true) => Source {
                 url: "https://github.com/k3s-io/k3s/releases/download/v1.37.4%2Bk3s1/k3s-arm64",
@@ -259,6 +259,13 @@ fn unpack(archive: &Path, to: &Path, files: &[&str]) -> io::Result<()> {
 fn remove(path: &Path) -> io::Result<()> {
     let removed = if path.is_dir() { fs::remove_dir_all(path) } else { fs::remove_file(path) };
     removed.or_else(|err| if err.kind() == io::ErrorKind::NotFound { Ok(()) } else { Err(err) })
+}
+
+/// 测试里当成 `package` 已经下载好、装好了。
+#[cfg(test)]
+pub(crate) fn pretend_installed(root: &Path, package: Package) {
+    fs::create_dir_all(package.path(root)).unwrap();
+    fs::write(package.receipt(root), package.source().sha256).unwrap();
 }
 
 #[cfg(test)]

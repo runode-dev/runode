@@ -2121,6 +2121,7 @@ containers:
     kubernetes_failed: Kubernetes 無法啟動
     port_refused: "連接埠 %{port} 無法開啟：%{reason}"
     port_taken: "連接埠 %{port} 正被其他程式佔用，暫時無法連到容器的這個連接埠。那個程式結束後會自動開啟。"
+    unlinked: "%{tool} 命令找不到內建引擎，處理好以後重新啟動引擎：%{reason}"
   paired_title: 還無法查看配對電腦上的容器
   paired_detail: 可以改用 SSH 連那台電腦。
 divider:

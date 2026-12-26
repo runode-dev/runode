@@ -56,9 +56,18 @@ pub struct EngineStatus {
     /// 容器和服务要开、这台电脑上却开不了的端口。
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub refused: Vec<RefusedPort>,
-    /// 没启动起来、自己停了，或者 k3s 起不来的原因。
+    /// 没启动起来、自己停了，或者里面的 docker 退出了的原因。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub problem: Option<String>,
+    /// k3s 起不来的原因。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kubernetes_problem: Option<String>,
+    /// 用户的 docker 找不到它的原因。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub docker_unlinked: Option<String>,
+    /// 用户的 kubectl 找不到它的 k3s 的原因。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kubectl_unlinked: Option<String>,
 }
 
 /// 下载到哪了，字节数。

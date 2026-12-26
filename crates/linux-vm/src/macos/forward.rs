@@ -76,7 +76,20 @@ impl Drop for Forwards {
 enum Listening {
     /// 只收连到这个地址的，为空时都收。
     Tcp(TcpListener, Option<IpAddr>),
-    Udp(Arc<UdpSocket>, HashMap<SocketAddr, (UnixStream, Instant)>),
+    Udp(Arc<UdpSocket>, HashMap<SocketAddr, Source>),
+}
+
+/// 往一个 UDP 端口发过东西的一个来源，和替它连进虚拟机的那条流。
+struct Source {
+    stream: UnixStream,
+    used: Instant,
+}
+
+impl Drop for Source {
+    /// 等着转回应的线程还拿着这条流和端口的 socket，关了流它才放手。
+    fn drop(&mut self) {
+        let _ = self.stream.shutdown(Shutdown::Both);
+    }
 }
 
 impl AsRawFd for Listening {
@@ -128,13 +141,7 @@ fn serve(
                     if ready {
                         receive(connect, socket, sources, port.port, &mut buffer);
                     }
-                    sources.retain(|_, (stream, used)| {
-                        let keep = used.elapsed() < UDP_IDLE;
-                        if !keep {
-                            let _ = stream.shutdown(Shutdown::Both);
-                        }
-                        keep
-                    });
+                    sources.retain(|_, source| source.used.elapsed() < UDP_IDLE);
                 }
                 Listening::Tcp(..) => {}
             }
@@ -206,7 +213,17 @@ fn bind(port: Published, address: IpAddr, reuse: bool) -> io::Result<Socket> {
 }
 
 fn accept(connect: &Connect, listener: &TcpListener, only: Option<IpAddr>, port: u16) {
-    while let Ok((stream, _)) = listener.accept() {
+    loop {
+        let stream = match listener.accept() {
+            Ok((stream, _)) => stream,
+            Err(err) if err.kind() == io::ErrorKind::WouldBlock => return,
+            Err(err) => {
+                // 描述符用完时那条连接还排着队，马上再接也一样。
+                tracing::warn!("cannot accept a connection to port {port}: {err}");
+                thread::sleep(Duration::from_millis(100));
+                return;
+            }
+        };
         let to = stream.local_addr().map(|address| address.ip().to_canonical());
         if only.is_some_and(|only| to.ok() != Some(only)) {
             continue;
@@ -226,12 +243,12 @@ fn accept(connect: &Connect, listener: &TcpListener, only: Option<IpAddr>, port:
 fn receive(
     connect: &Connect,
     socket: &Arc<UdpSocket>,
-    sources: &mut HashMap<SocketAddr, (UnixStream, Instant)>,
+    sources: &mut HashMap<SocketAddr, Source>,
     port: u16,
     buffer: &mut [u8],
 ) {
-    while let Ok((len, source)) = socket.recv_from(buffer) {
-        let (stream, used) = match sources.entry(source) {
+    while let Ok((len, from)) = socket.recv_from(buffer) {
+        let source = match sources.entry(from) {
             Entry::Occupied(known) => known.into_mut(),
             Entry::Vacant(fresh) => {
                 let Ok(stream) = connect(Open::Udp(port)) else { continue };
@@ -240,15 +257,15 @@ fn receive(
                 thread::spawn(move || {
                     let mut buffer = vec![0; DATAGRAM_LIMIT];
                     while let Ok(Some(len)) = read_datagram(&replies, &mut buffer) {
-                        let _ = socket.send_to(&buffer[..len], source);
+                        let _ = socket.send_to(&buffer[..len], from);
                     }
                 });
-                fresh.insert((stream, Instant::now()))
+                fresh.insert(Source { stream, used: Instant::now() })
             }
         };
-        *used = Instant::now();
-        if write_datagram(&*stream, &buffer[..len]).is_err() {
-            sources.remove(&source);
+        source.used = Instant::now();
+        if write_datagram(&source.stream, &buffer[..len]).is_err() {
+            sources.remove(&from);
         }
     }
 }
@@ -349,6 +366,13 @@ mod tests {
         let (one, two) = (client(), client());
         assert_eq!(ask(&one, b"one"), b"one");
         assert_eq!(ask(&two, b"two"), b"two");
+
+        // 不要这个端口了，别的程序就能用它。
+        forwards.set(Vec::new());
+        assert!((0..200).any(|_| {
+            thread::sleep(Duration::from_millis(10));
+            UdpSocket::bind((Ipv4Addr::LOCALHOST, port)).is_ok()
+        }));
     }
 
     #[test]

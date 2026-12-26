@@ -101,6 +101,16 @@ pub fn use_cores(count: usize) -> io::Result<()> {
     check(unsafe { libc::sched_setaffinity(0, size_of::<libc::cpu_set_t>(), &cores) }).map(drop)
 }
 
+/// 一个进程最多能同时开着多少文件，和 systemd 给服务的一样。
+pub const MOST_FILES: libc::rlim_t = 524_288;
+
+/// 本进程从现在起能同时开着 `count` 个文件，它起的进程自己最多能提到 `MOST_FILES`。
+pub fn limit_files(count: libc::rlim_t) -> io::Result<()> {
+    let limit = libc::rlimit { rlim_cur: count, rlim_max: MOST_FILES };
+    // SAFETY: 只读传进去的本地结构。
+    check(unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &raw const limit) }).map(drop)
+}
+
 /// 自己和以后的子进程的定时器最多可以晚 `slack` 才响，好和别的凑在一起。
 pub fn slacken_timers(slack: Duration) -> io::Result<()> {
     let slack = libc::c_ulong::try_from(slack.as_nanos()).map_err(io::Error::other)?;
@@ -183,8 +193,9 @@ impl Listener {
         let len = size_of::<libc::sockaddr_vm>() as libc::socklen_t;
         // SAFETY: 地址活到调用之后，长度是它的长度。
         check(unsafe { libc::bind(socket.as_raw_fd(), (&raw const address).cast(), len) })?;
+        // 排队的满了，再来的就被拒掉。照内核的上限写，压测时一下子来几百条也排得下。
         // SAFETY: 描述符开着。
-        check(unsafe { libc::listen(socket.as_raw_fd(), 128) })?;
+        check(unsafe { libc::listen(socket.as_raw_fd(), 4096) })?;
         Ok(Self(socket))
     }
 

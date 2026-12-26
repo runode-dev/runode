@@ -4,6 +4,8 @@ use std::{
     fmt::Write as _,
     fs, io,
     path::{Path, PathBuf},
+    thread,
+    time::{Duration, Instant},
 };
 
 use runode_paths::Dirs;
@@ -11,6 +13,9 @@ use runode_paths::Dirs;
 use super::{launchctl, launchd_domain, plist_with, remove_if_there, xml_escape};
 
 const LABEL: &str = if cfg!(debug_assertions) { "dev.runode.engine-dev" } else { "dev.runode.engine" };
+
+/// launchd 等引擎自己退出的时间，过了就杀掉：引擎要先等容器停下。这是 launchd 肯给的最长时间。
+const EXIT_LIMIT: Duration = Duration::from_secs(60);
 
 /// launchd 替引擎占着的 socket，引擎按 `Sockets` 里的名字接过去。
 pub struct Sockets<'a> {
@@ -37,7 +42,7 @@ pub fn install(dirs: &Dirs, exe: &Path, sockets: &Sockets) -> io::Result<()> {
         return Ok(());
     }
     if loaded {
-        launchctl(&["bootout", &target])?;
+        boot_out(&target)?;
     }
     if let Some(dir) = file.parent() {
         fs::create_dir_all(dir)?;
@@ -52,9 +57,22 @@ pub fn install(dirs: &Dirs, exe: &Path, sockets: &Sockets) -> io::Result<()> {
 pub fn uninstall(dirs: &Dirs) -> io::Result<bool> {
     let target = format!("{}/{LABEL}", launchd_domain()?);
     if launchctl(&["print", &target]).is_ok() {
-        launchctl(&["bootout", &target])?;
+        boot_out(&target)?;
     }
     file(dirs).map_or(Ok(false), |file| remove_if_there(&file))
+}
+
+/// 取消登记，等到引擎的进程退出：没退出时 launchd 仍记着它，同一个名字不能再登记。
+fn boot_out(target: &str) -> io::Result<()> {
+    let told = launchctl(&["bootout", target]);
+    let deadline = Instant::now() + EXIT_LIMIT + Duration::from_secs(5);
+    while launchctl(&["print", target]).is_ok() {
+        if Instant::now() >= deadline {
+            return told.and(Err(io::Error::new(io::ErrorKind::TimedOut, "the engine does not quit")));
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+    Ok(())
 }
 
 fn content(dirs: &Dirs, exe: &Path, sockets: &Sockets) -> String {
@@ -79,9 +97,9 @@ fn content(dirs: &Dirs, exe: &Path, sockets: &Sockets) -> String {
         sockets.kubernetes.0,
         sockets.kubernetes.1,
     );
-    // 按交互的进程调度：后台的会被限速，虚拟机里跟着变慢。停下时先等容器自己退出，照 launchd 肯给的最长时间写。
+    // 按交互的进程调度：后台的会被限速，虚拟机里跟着变慢。
     more.push_str("\t<key>ProcessType</key>\n\t<string>Interactive</string>\n");
-    more.push_str("\t<key>ExitTimeOut</key>\n\t<integer>60</integer>\n");
+    let _ = writeln!(more, "\t<key>ExitTimeOut</key>\n\t<integer>{}</integer>", EXIT_LIMIT.as_secs());
     plist_with(LABEL, &[&exe.to_string_lossy(), "--engine"], &more)
 }
 

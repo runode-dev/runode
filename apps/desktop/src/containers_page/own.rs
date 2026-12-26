@@ -11,6 +11,7 @@ use super::{ContainersEvent, ContainersPage, sections, view::icon_button};
 use crate::{
     dictation::format_size,
     i18n::tr,
+    own_engine,
     ui::{
         a11y::{Press as _, StaticText as _},
         button::{Button, ButtonVariant},
@@ -241,7 +242,7 @@ impl ContainersPage {
         let title = match status.phase {
             EnginePhase::Stopping => "containers.own.stopping",
             EnginePhase::Starting => "containers.own.starting",
-            EnginePhase::On if kubernetes => match &status.problem {
+            EnginePhase::On if kubernetes => match &status.kubernetes_problem {
                 Some(problem) => {
                     let title = tr("containers.own.kubernetes_failed");
                     let notice = self.render_notice("containers-own", title, None, Some(problem.clone()), cx);
@@ -316,20 +317,23 @@ impl ContainersPage {
         Some(div().flex_none().flex().gap(px(2.)).children(stop).children(settings))
     }
 
-    /// 自带的引擎有话要说：有的端口开不了，或者上一件事没办成。
+    /// 自带的引擎有话要说：有的端口开不了，用户的 docker 或 kubectl 找不到它，或者上一件事没办成。
     pub(super) fn own_trouble(&self, cx: &App) -> Option<String> {
         let own = self.own_engine(cx).filter(|own| own.enabled && self.shows_own())?;
-        let mut text = self.own.read(cx).failure().unwrap_or_default().to_owned();
-        for refused in &own.status.refused {
-            if !text.is_empty() {
-                text.push('\n');
-            }
+        let status = &own.status;
+        let unlinked = [("docker", &status.docker_unlinked), ("kubectl", &status.kubectl_unlinked)];
+        let unlinked =
+            unlinked.into_iter().filter_map(|(tool, reason)| Some(own_engine::unlinked(tool, reason.as_ref()?)));
+        let refused = status.refused.iter().map(|refused| {
             let port = refused.port;
-            text += &match &refused.reason {
+            match &refused.reason {
                 Some(reason) => rust_i18n::t!("containers.own.port_refused", port = port, reason = reason),
                 None => rust_i18n::t!("containers.own.port_taken", port = port),
-            };
-        }
+            }
+            .into_owned()
+        });
+        let failure = self.own.read(cx).failure().map(str::to_owned);
+        let text = failure.into_iter().chain(unlinked).chain(refused).collect::<Vec<_>>().join("\n");
         (!text.is_empty() && self.dismissed.as_ref() != Some(&text)).then_some(text)
     }
 

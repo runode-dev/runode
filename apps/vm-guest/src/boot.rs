@@ -2,7 +2,7 @@
 
 use std::{
     fs::{self, File},
-    io::{self, Read, Seek, SeekFrom},
+    io::{self, Read},
     os::unix::fs::symlink,
     path::Path,
     process::{Command, Stdio},
@@ -103,6 +103,8 @@ fn wait_for(path: &Path) {
 
 /// 等外面来连之前能做的准备。
 fn prepare() -> io::Result<()> {
+    // 转进来的每条连接占好几个。
+    machine::limit_files(machine::MOST_FILES)?;
     // SAFETY: 这时进程里只有一个线程。
     unsafe {
         std::env::set_var("PATH", "/usr/sbin:/usr/bin:/sbin:/bin");
@@ -178,18 +180,21 @@ pub fn call<'a>(program: &str, args: impl IntoIterator<Item = &'a str>) -> io::R
 /// 挂上数据盘：头一次用时先建文件系统，盘被调大过就跟着撑大。
 fn mount_data() -> io::Result<()> {
     wait_for(Path::new(DATA_DISK));
-    match state_of(DATA_DISK)? {
-        None => {
+    // 退出码 1 是修好了，不算错；修不好的下面挂不上。
+    let check = |args: &[&str]| {
+        if let Err(err) = call("e2fsck", args.iter().copied().chain([DATA_DISK])) {
+            say(format_args!("checked the data disk: {err}"));
+        }
+    };
+    match state_of(File::open(DATA_DISK)?)? {
+        Disk::Blank => {
             call("mkfs.ext4", ["-q", "-m", "0", "-E", "lazy_itable_init=1,lazy_journal_init=1,discard", DATA_DISK])?
         }
         // 断电没收拾好的，挂载时内核自己照日志补完。
-        Some(CLEAN) => {}
-        Some(_) => {
-            // 退出码 1 是修好了，不算错；修不好的下面挂不上。
-            if let Err(err) = call("e2fsck", ["-p", DATA_DISK]) {
-                say(format_args!("checked the data disk: {err}"));
-            }
-        }
+        Disk::Clean => {}
+        Disk::Faulty => check(&["-p"]),
+        // 这么大的盘，mkfs 把头一份备份放在这一块。
+        Disk::Unreadable => check(&["-p", "-b", "32768", "-B", "4096"]),
     }
     // 删掉的东西随手告诉外面，磁盘文件才小得回去。
     mount(DATA_DISK, "/data", "ext4", libc::MS_NOATIME, "discard")?;
@@ -205,17 +210,29 @@ fn mount_data() -> io::Result<()> {
     Ok(())
 }
 
-/// ext4 的超级块里，没记着出过错的状态。
-const CLEAN: u16 = 1;
+/// 数据盘上的文件系统怎么样。
+#[derive(Debug, PartialEq, Eq)]
+enum Disk {
+    /// 还没有文件系统。
+    Blank,
+    Clean,
+    /// 记着出过错。
+    Faulty,
+    /// 超级块认不出来，里面多半还有东西。
+    Unreadable,
+}
 
-/// ext4 的超级块里记着的状态，不是 ext4 时为空。自己看魔数：blkid 分不出「没有文件系统」和「读不了」。
-fn state_of(disk: &str) -> io::Result<Option<u16>> {
-    let mut fields = [0; 4];
-    let mut disk = File::open(disk)?;
-    disk.seek(SeekFrom::Start(1024 + 0x38))?;
-    disk.read_exact(&mut fields)?;
-    let [magic @ .., low, high] = fields;
-    Ok((magic == [0x53, 0xef]).then(|| u16::from_le_bytes([low, high])))
+/// 看盘的开头：超级块和它后面的组描述符全是零的才是没用过的盘。
+fn state_of(mut disk: impl Read) -> io::Result<Disk> {
+    let mut start = [0; 8192];
+    disk.read_exact(&mut start)?;
+    // 超级块里的魔数和状态。
+    Ok(match start[1024 + 0x38..][..4] {
+        [0x53, 0xef, 1, 0] => Disk::Clean,
+        [0x53, 0xef, ..] => Disk::Faulty,
+        _ if start.iter().all(|byte| *byte == 0) => Disk::Blank,
+        _ => Disk::Unreadable,
+    })
 }
 
 /// 照外面说的把共享目录挂上，登记怎么跑别的架构的程序。
@@ -270,3 +287,23 @@ fn run_other_architectures(rosetta: Option<&str>) -> io::Result<()> {
 /// ELF 头里的机器号。
 const X86_64: &str = r"\x3e\x00";
 const AARCH64: &str = r"\xb7\x00";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_an_untouched_disk_gets_a_file_system() {
+        let state = |change: &dyn Fn(&mut [u8])| {
+            let mut disk = vec![0; 16384];
+            change(&mut disk);
+            state_of(&*disk).unwrap()
+        };
+        assert_eq!(state(&|_| {}), Disk::Blank);
+        assert_eq!(state(&|disk| disk[1080..1084].copy_from_slice(&[0x53, 0xef, 1, 0])), Disk::Clean);
+        assert_eq!(state(&|disk| disk[1080..1084].copy_from_slice(&[0x53, 0xef, 2, 0])), Disk::Faulty);
+        // 魔数坏了，或者超级块整个没了，后面的还在。
+        assert_eq!(state(&|disk| disk[1100] = 7), Disk::Unreadable);
+        assert_eq!(state(&|disk| disk[4096] = 7), Disk::Unreadable);
+    }
+}

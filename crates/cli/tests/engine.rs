@@ -113,6 +113,21 @@ fn a_failed_start_says_why() {
 }
 
 #[test]
+fn an_engine_that_docker_cannot_find_is_not_ready() {
+    let docker_unlinked = Some("there is already a docker context".to_owned());
+    // k3s 的原因另说。
+    let kubernetes_problem = Some("k3s quit".to_owned());
+    let on = EngineStatus { docker_unlinked, kubernetes_problem, ..status(EnginePhase::On) };
+    let fake = host("engine-unlinked", vec![engine(true, on)]);
+    let (code, out, err) = run("engine enable", &fake.env);
+    assert_ne!(code, exit::OK);
+    assert!(!out.contains("Ready") && err.contains("already a docker context"), "{out}{err}");
+    assert!(!err.contains("k3s"), "{err}");
+    // 只启动的不管这个，`engine status` 里看得到。
+    assert_eq!(run("engine start", &fake.env).0, exit::OK);
+}
+
+#[test]
 fn k3s_changes_only_that_setting_and_needs_the_engine_on() {
     let ready = EngineStatus { kubernetes: true, ..status(EnginePhase::On) };
     let fake = host("engine-k3s", vec![engine(true, ready)]);

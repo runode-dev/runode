@@ -88,8 +88,15 @@ pub(crate) fn status(env: &Env, json: bool, out: &mut dyn Write) -> Result<()> {
         let reason = refused.reason.as_deref().unwrap_or("another program is using it");
         writeln!(out, "Port {}/{protocol} is not open here: {reason}", refused.port)?;
     }
-    if let Some(problem) = &status.problem {
-        writeln!(out, "Problem: {problem}")?;
+    for (what, problem) in [
+        ("Problem", &status.problem),
+        ("Kubernetes problem", &status.kubernetes_problem),
+        ("docker cannot find the engine", &status.docker_unlinked),
+        ("kubectl cannot find k3s", &status.kubectl_unlinked),
+    ] {
+        if let Some(problem) = problem {
+            writeln!(out, "{what}: {problem}")?;
+        }
     }
     Ok(())
 }
@@ -104,7 +111,9 @@ fn download_note(engine: &OwnEngine) -> String {
 pub(crate) fn enable(env: &Env, current: bool, out: &mut dyn Write) -> Result<()> {
     let connection = Connection::open(env)?;
     command(&connection, EngineCommand::Enable { current: current.then_some(true) })?;
-    wait(&connection, false, out)?;
+    if let Some(reason) = wait(&connection, false, out)?.docker_unlinked {
+        bail!("the engine is on, but docker cannot find it: {reason}");
+    }
     // 没有别的引擎可连时，不要求也会设成默认的。
     let current = match ask(&connection, ContainerRequest::Engines, ASK_TIMEOUT)? {
         ContainerReply::Engines(engines) => {
@@ -125,7 +134,7 @@ pub(crate) fn start(env: &Env, out: &mut dyn Write) -> Result<()> {
     let connection = Connection::open(env)?;
     enabled(&connection)?;
     command(&connection, EngineCommand::Start)?;
-    wait(&connection, false, out)
+    wait(&connection, false, out).map(drop)
 }
 
 pub(crate) fn stop(env: &Env) -> Result<()> {
@@ -149,7 +158,9 @@ pub(crate) fn kubernetes(env: &Env, on: bool, out: &mut dyn Write) -> Result<()>
     command(&connection, EngineCommand::Set { settings: EngineSettings { kubernetes: on, ..engine.settings } })?;
     if on {
         command(&connection, EngineCommand::Start)?;
-        wait(&connection, true, out)?;
+        if let Some(reason) = wait(&connection, true, out)?.kubectl_unlinked {
+            bail!("k3s is on, but kubectl cannot find it: {reason}");
+        }
         writeln!(out, "Ready. Use it with `kubectl --context {CONTEXT}`.")?;
     }
     Ok(())
@@ -163,8 +174,8 @@ fn enabled(connection: &Connection) -> Result<OwnEngine> {
     Ok(engine)
 }
 
-/// 等引擎启动好，`kubernetes` 时等到 k3s 也能连；下载时每多一成说一次。
-fn wait(connection: &Connection, kubernetes: bool, out: &mut dyn Write) -> Result<()> {
+/// 等引擎启动好，`kubernetes` 时等到 k3s 也能连，返回那时的情况；下载时每多一成说一次。
+fn wait(connection: &Connection, kubernetes: bool, out: &mut dyn Write) -> Result<EngineStatus> {
     let mut told = None;
     let mut started = false;
     let mut status = load(connection, None)?.status;
@@ -178,11 +189,12 @@ fn wait(connection: &Connection, kubernetes: bool, out: &mut dyn Write) -> Resul
             }
         }
         started |= status.phase != EnginePhase::Off;
-        match (status.phase, &status.problem) {
-            (EnginePhase::On, _) if !kubernetes || status.kubernetes => return Ok(()),
-            (EnginePhase::On | EnginePhase::Off, Some(problem)) => bail!("{problem}"),
-            // 刚吩咐完，还没来得及开始。
-            (EnginePhase::Off, None) if started => bail!("it was stopped"),
+        match status.phase {
+            EnginePhase::On if !kubernetes || status.kubernetes => return Ok(status),
+            EnginePhase::On if let Some(problem) = &status.kubernetes_problem => bail!("{problem}"),
+            EnginePhase::Off if let Some(problem) = &status.problem => bail!("{problem}"),
+            // 没看到它启动过，是刚吩咐完、还没来得及开始。
+            EnginePhase::Off if started => bail!("it was stopped"),
             _ => {}
         }
         status = load(connection, Some(status))?.status;

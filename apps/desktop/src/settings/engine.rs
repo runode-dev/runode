@@ -138,7 +138,9 @@ impl SettingsView {
                 let switch = self.unless_busy(switch, cx, move |this, _, cx| {
                     this.set_engine(move |settings| settings.kubernetes = !on, cx);
                 });
-                row(title, hint, switch, None, None, theme)
+                let status = &engine.status;
+                let unlinked = status.kubectl_unlinked.as_ref().map(|it| own_engine::unlinked("kubectl", it));
+                row(title, hint, switch, None, status.kubernetes_problem.clone().or(unlinked), theme)
             }
             EngineRow::Cpus | EngineRow::Memory | EngineRow::Disk | EngineRow::Idle => {
                 let hint = match line {
@@ -207,7 +209,8 @@ impl SettingsView {
                 this.command_engine(EngineCommand::Enable { current: None }, cx);
             }
         });
-        row(title, Some(hint.into()), switch, None, failure.or_else(|| status.problem.clone()), theme)
+        let unlinked = status.docker_unlinked.as_ref().map(|it| own_engine::unlinked("docker", it));
+        row(title, Some(hint.into()), switch, None, failure.or_else(|| status.problem.clone()).or(unlinked), theme)
     }
 
     /// 减、现在的值、加。

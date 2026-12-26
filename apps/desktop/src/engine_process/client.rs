@@ -18,13 +18,16 @@ use runode_types::{
     engine::{EngineCommand, EngineSettings, EngineStatus, KUBERNETES_PORT, OwnEngine},
 };
 
-use super::{Answer, Ask, DOCKER, GLANCE, KUBERNETES, WATCH_WAIT, tools};
+use super::{Answer, Ask, DOCKER, GLANCE, KUBERNETES, UNLINKED, WATCH_WAIT, tools};
 
 /// 等引擎的进程起来最多这么久：刚退出过时 launchd 要隔十秒才肯再拉起。
 const LAUNCH_WAIT: Duration = Duration::from_secs(15);
 
 /// 引擎的进程没在跑时，隔这么久看一次它起来没有。
 const POLL: Duration = Duration::from_millis(300);
+
+/// 没启用时隔这么久看一次。
+const DISABLED_POLL: Duration = Duration::from_secs(1);
 
 const SETTINGS: &str = "settings.json";
 
@@ -76,7 +79,7 @@ fn status(dirs: &Dirs, seen: Option<EngineStatus>) -> EngineStatus {
         if seen.as_ref() != Some(&off) || Instant::now() >= deadline {
             return off;
         }
-        thread::sleep(POLL);
+        thread::sleep(if agent::is_installed(dirs) { POLL } else { DISABLED_POLL });
     }
 }
 
@@ -117,12 +120,11 @@ pub(crate) fn command(command: &EngineCommand) -> io::Result<()> {
             }
             dirs.create_runtime_dir()?;
             save(&root, settings(&root)?)?;
+            fs::write(root.join(UNLINKED), serde_json::to_vec(current)?)?;
             register(&dirs)?;
-            // launchd 登记完，过一会儿 socket 才出现。
-            retry(|| wake(&dirs))?;
-            retry(|| ask(&dirs, &Ask::Enable { current: *current })).map(drop)
+            start(&dirs, &root)
         }
-        EngineCommand::Start => wake(&dirs),
+        EngineCommand::Start => start(&dirs, &root),
         EngineCommand::Stop => stop(&dirs),
         EngineCommand::Set { settings } => {
             save(&root, *settings)?;
@@ -136,6 +138,15 @@ pub(crate) fn command(command: &EngineCommand) -> io::Result<()> {
             if root.exists() { fs::remove_dir_all(&root) } else { Ok(()) }
         }
     }
+}
+
+fn start(dirs: &Dirs, root: &Path) -> io::Result<()> {
+    // launchd 登记完，过一会儿 socket 才出现。
+    retry(|| wake(dirs))?;
+    if root.join(UNLINKED).exists() {
+        retry(|| ask(dirs, &Ask::Link))?;
+    }
+    Ok(())
 }
 
 /// 照 `POLL` 试到办成，最多试 `LAUNCH_WAIT`。
@@ -209,6 +220,7 @@ fn disable(dirs: &Dirs, root: &Path) -> io::Result<()> {
         }
     }
     tools::unlink(root, &path());
+    let _ = fs::remove_file(root.join(UNLINKED));
     Ok(())
 }
 

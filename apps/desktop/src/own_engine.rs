@@ -146,6 +146,11 @@ impl EngineWatch {
     }
 }
 
+/// 用户的 `tool`（docker 或 kubectl）找不到引擎，写给用户看。
+pub fn unlinked(tool: &str, reason: &str) -> String {
+    rust_i18n::t!("containers.own.unlinked", tool = tool, reason = reason).into_owned()
+}
+
 /// 建一份看着主机 `host` 的。
 pub fn watch<V: 'static>(host: HostId, ask: Ask, cx: &mut Context<V>) -> gpui::Entity<EngineWatch> {
     cx.new(|cx| EngineWatch::new(host, ask, cx))

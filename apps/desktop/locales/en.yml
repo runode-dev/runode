@@ -2044,6 +2044,7 @@ containers:
     kubernetes_failed: Kubernetes could not start
     port_refused: "Port %{port} could not be opened: %{reason}"
     port_taken: "Port %{port} is in use by another program, so the container cannot be reached on it. It opens by itself once that program quits."
+    unlinked: "The %{tool} command cannot find this engine. Fix this, then restart the engine: %{reason}"
   paired_title: Containers on paired computers cannot be shown yet
   paired_detail: Connect to that computer over SSH instead.
 divider:

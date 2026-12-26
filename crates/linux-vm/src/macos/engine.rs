@@ -45,6 +45,9 @@ const ROSETTA_TAG: &str = "rosetta";
 /// 照一份设置还要下载什么。
 type Wanted = Box<dyn Fn(&EngineSettings) -> Vec<Package> + Send + Sync>;
 
+/// 收到 k3s 的 kubeconfig。
+type Told = Box<dyn Fn(&str) -> io::Result<()> + Send + Sync>;
+
 /// 引擎的东西都放在哪里，要什么。
 pub struct Options {
     /// 放着下载的文件、数据盘和 `daemon.json` 的目录。
@@ -53,12 +56,12 @@ pub struct Options {
     pub console: PathBuf,
     /// 除了虚拟机自己要的，照这份设置还要一起下载的。
     pub tools: Wanted,
-    /// 要用的都下载好了，正要开机。
-    pub installed: Box<dyn Fn() + Send + Sync>,
+    /// 要用的都下载好了，正要开机：让用户的 docker 找得到它。没办成也照样开机。
+    pub installed: Box<dyn Fn() -> io::Result<()> + Send + Sync>,
     /// 先试国内的下载源。
     pub china_first: bool,
-    /// k3s 能连了时，收到它的 kubeconfig。
-    pub kubeconfig: Box<dyn Fn(&str) + Send + Sync>,
+    /// k3s 能连了：照它的 kubeconfig 让用户的 kubectl 找得到它。
+    pub kubeconfig: Told,
 }
 
 pub struct Engine {
@@ -67,6 +70,8 @@ pub struct Engine {
     changed: Condvar,
     /// 不要再下载了。
     cancel: AtomicBool,
+    /// 占着它才下载：开机的和加 k3s 的下到同一个文件里。
+    installing: Mutex<()>,
 }
 
 struct State {
@@ -75,6 +80,12 @@ struct State {
     machine: Option<Arc<Machine>>,
     /// 管着整台机器的那条连接，往上写 `Order`。
     control: Option<UnixStream>,
+    /// 吩咐过它跑 k3s。
+    kubernetes: bool,
+    /// 有一个线程在 `Engine::add_kubernetes` 里。
+    adding_kubernetes: bool,
+    /// 它跑着的 k3s 的 kubeconfig。
+    kubeconfig: Option<String>,
     forwards: Option<Forwards>,
     /// 有几条外来的连接开着。
     uses: usize,
@@ -125,12 +136,21 @@ impl Engine {
             status: EngineStatus::default(),
             machine: None,
             control: None,
+            kubernetes: false,
+            adding_kubernetes: false,
+            kubeconfig: None,
             forwards: None,
             uses: 0,
             idle_since: None,
             stopping_since: None,
         };
-        Arc::new(Self { options, state: Mutex::new(state), changed: Condvar::new(), cancel: AtomicBool::new(false) })
+        Arc::new(Self {
+            options,
+            state: Mutex::new(state),
+            changed: Condvar::new(),
+            cancel: AtomicBool::new(false),
+            installing: Mutex::new(()),
+        })
     }
 
     pub fn status(&self) -> EngineStatus {
@@ -147,19 +167,46 @@ impl Engine {
     /// 换设置。
     pub fn set(self: &Arc<Self>, settings: EngineSettings) {
         let mut state = self.lock();
-        let switched = state.settings.kubernetes != settings.kubernetes;
         state.settings = settings;
-        if switched && state.status.phase == EnginePhase::On {
-            if settings.kubernetes {
-                let engine = Arc::clone(self);
-                thread::spawn(move || engine.add_kubernetes());
-            } else {
-                state.status.kubernetes = false;
-                state.order(&Order::Kubernetes(false));
-            }
+        self.fit_kubernetes(&mut state);
+        let unlinked = state.status.kubectl_unlinked.is_some();
+        let config = state.kubeconfig.clone().filter(|_| unlinked);
+        drop(state);
+        self.changed.notify_all();
+        // 上次没办成的，用户可能已经把挡着的挪开了。
+        if let Some(config) = config {
+            self.link_kubernetes(&config);
+        }
+    }
+
+    /// 让用户的 kubectl 找得到 k3s，之后才说它能连了。
+    fn link_kubernetes(&self, config: &str) {
+        let linked = (self.options.kubeconfig)(config);
+        let mut state = self.lock();
+        if state.kubernetes {
+            state.status.kubernetes = true;
+            state.status.kubernetes_problem = None;
+            state.status.kubectl_unlinked = linked.err().map(|err| err.to_string());
         }
         drop(state);
         self.changed.notify_all();
+    }
+
+    /// 开着机时，让里面照设置跑或者不跑 k3s。
+    fn fit_kubernetes(self: &Arc<Self>, state: &mut State) {
+        let wanted = state.settings.kubernetes;
+        if state.status.phase != EnginePhase::On || state.kubernetes == wanted {
+            return;
+        }
+        state.status.kubernetes_problem = None;
+        if !wanted {
+            (state.kubernetes, state.kubeconfig) = (false, None);
+            (state.status.kubernetes, state.status.kubectl_unlinked) = (false, None);
+            state.order(&Order::Kubernetes(false));
+        } else if !std::mem::replace(&mut state.adding_kubernetes, true) {
+            let engine = Arc::clone(self);
+            thread::spawn(move || engine.add_kubernetes());
+        }
     }
 
     /// 开着机时打开 k3s，没下载过的先下载。
@@ -167,11 +214,20 @@ impl Engine {
         let settings = self.lock().settings;
         let installed = self.install(&settings);
         let mut state = self.lock();
-        state.status.download = None;
-        match installed {
-            Ok(()) if state.settings.kubernetes => state.order(&Order::Kubernetes(true)),
-            Ok(()) => {}
-            Err(err) => state.status.problem = Some(err.to_string()),
+        state.adding_kubernetes = false;
+        // 在开机时，下载到哪了由开机的写。
+        if state.status.phase != EnginePhase::Starting {
+            state.status.download = None;
+        }
+        // 下载的时候可能关了机，关了又开，或者又不要它了。
+        if state.status.phase == EnginePhase::On && state.settings.kubernetes && !state.kubernetes {
+            match installed {
+                Ok(()) => {
+                    state.kubernetes = true;
+                    state.order(&Order::Kubernetes(true));
+                }
+                Err(err) => state.status.kubernetes_problem = Some(err.to_string()),
+            }
         }
         drop(state);
         self.changed.notify_all();
@@ -179,14 +235,19 @@ impl Engine {
 
     /// 下载照 `settings` 要用、还没有的。
     fn install(&self, settings: &EngineSettings) -> io::Result<()> {
+        let _alone = self.installing.lock().unwrap_or_else(PoisonError::into_inner);
         let mut wanted = vec![Package::Image];
         if settings.kubernetes {
             wanted.push(Package::K3s);
         }
         wanted.extend((self.options.tools)(settings));
         packages::install(&wanted, &self.options.root, self.options.china_first, &self.cancel, &|download| {
-            self.lock().status.download = Some(download);
-            self.changed.notify_all();
+            let mut state = self.lock();
+            // 虚拟机自己停了以后，还没下完的不算在启动。
+            if matches!(state.status.phase, EnginePhase::Starting | EnginePhase::On) {
+                state.status.download = Some(download);
+                self.changed.notify_all();
+            }
         })
     }
 
@@ -198,7 +259,7 @@ impl Engine {
         loop {
             match state.status.phase {
                 EnginePhase::On => return Ok(()),
-                // 是这次开的，却又关着了：没开起来。
+                // 看着它开的，却又关着了：没开起来，或者被停下了。
                 EnginePhase::Off if asked => {
                     let problem = state.status.problem.clone().unwrap_or_else(|| "it was stopped".into());
                     return Err(io::Error::other(problem));
@@ -213,7 +274,7 @@ impl Engine {
                     continue;
                 }
                 EnginePhase::Starting => asked = true,
-                EnginePhase::Stopping => asked = false,
+                EnginePhase::Stopping => {}
             }
             if state.status.download.is_some() {
                 deadline = Instant::now() + START_LIMIT;
@@ -251,9 +312,9 @@ impl Engine {
         Use(Arc::clone(self))
     }
 
-    /// 记下 `problem`，给来问情况的看。
-    pub fn complain(&self, problem: String) {
-        self.lock().status.problem = Some(problem);
+    /// 用户的 docker 找不找得到它，找不到时是原因。
+    pub fn docker_linked(&self, linked: io::Result<()>) {
+        self.lock().status.docker_unlinked = linked.err().map(|err| err.to_string());
         self.changed.notify_all();
     }
 
@@ -282,6 +343,7 @@ impl Engine {
         let problem = state.status.problem.take().or_else(|| result.err().map(|err| err.to_string()));
         state.status = EngineStatus { problem, ..EngineStatus::default() };
         (state.machine, state.control, state.forwards) = (None, None, None);
+        (state.kubernetes, state.kubeconfig) = (false, None);
         (state.idle_since, state.stopping_since) = (None, None);
         drop(state);
         self.changed.notify_all();
@@ -291,7 +353,8 @@ impl Engine {
         let settings = self.lock().settings;
         let root = &self.options.root;
         self.install(&settings)?;
-        (self.options.installed)();
+        let linked = (self.options.installed)();
+        self.docker_linked(linked);
         {
             let mut state = self.lock();
             state.status.download = None;
@@ -386,6 +449,8 @@ impl Engine {
         {
             let mut state = self.lock();
             state.control = Some(control.try_clone()?);
+            state.kubernetes = start.kubernetes;
+            state.forwards = Some(self.forwards()?);
             state.order(&Order::Start(start));
             // 还没连上时就让它停的，那时没处吩咐。
             if state.status.phase == EnginePhase::Stopping {
@@ -407,23 +472,20 @@ impl Engine {
             }
             Report::Hello { .. } => return Ok(()),
             Report::Docker => {
+                state.status.problem = None;
                 if state.status.phase == EnginePhase::Starting {
                     state.status.phase = EnginePhase::On;
-                }
-                state.status.problem = None;
-                if state.forwards.is_none() {
-                    state.forwards = Some(self.forwards()?);
+                    // 启动的时候可能改过设置。
+                    self.fit_kubernetes(&mut state);
                 }
             }
+            // 吩咐它停之前报的。
+            Report::Kubernetes { .. } if !state.kubernetes => {}
             Report::Kubernetes { config } => {
-                if state.settings.kubernetes {
-                    state.status.kubernetes = true;
-                    state.status.problem = None;
-                    drop(state);
-                    (self.options.kubeconfig)(&config);
-                    self.changed.notify_all();
-                    return Ok(());
-                }
+                state.kubeconfig = Some(config.clone());
+                drop(state);
+                self.link_kubernetes(&config);
+                return Ok(());
             }
             Report::Running(running) => {
                 state.status.containers = running.containers;
@@ -433,10 +495,14 @@ impl Engine {
             }
             Report::Failed { what, log } => {
                 tracing::warn!("{what:?} quit inside the virtual machine: {log}");
-                state.status.problem = Some(log);
-                // 开着开着退出的，里面会再起；开机时就起不来的，多半是配置写错了，再起也一样。
-                if what != Service::Kubernetes && state.status.phase == EnginePhase::Starting {
-                    self.begin_stop(&mut state);
+                if what == Service::Kubernetes {
+                    state.status.kubernetes_problem = state.kubernetes.then_some(log);
+                } else {
+                    state.status.problem = Some(log);
+                    // 开着开着退出的，里面会再起；开机时就起不来的，多半是配置写错了，再起也一样。
+                    if state.status.phase == EnginePhase::Starting {
+                        self.begin_stop(&mut state);
+                    }
                 }
             }
         }
@@ -572,4 +638,134 @@ fn prepare_disk(path: &Path, size: u64) -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::AtomicUsize;
+
+    use super::*;
+
+    /// 不下载、不开机的引擎，东西放在 `root`。
+    fn engine(root: &Path, installed: impl Fn() -> io::Result<()> + Send + Sync + 'static) -> Arc<Engine> {
+        for package in [Package::Image, Package::K3s] {
+            packages::pretend_installed(root, package);
+        }
+        let options = Options {
+            console: root.join("console.log"),
+            root: root.to_owned(),
+            tools: Box::new(|_| Vec::new()),
+            installed: Box::new(installed),
+            china_first: false,
+            kubeconfig: Box::new(|config| if config == "taken" { Err(io::Error::other(config)) } else { Ok(()) }),
+        };
+        Engine::new(options, EngineSettings { kubernetes: false, ..EngineSettings::for_computer(4, 8) })
+    }
+
+    fn temp(name: &str) -> PathBuf {
+        std::env::temp_dir().join(format!("runode-engine-{name}-{}", std::process::id()))
+    }
+
+    #[test]
+    fn stopping_it_while_it_starts_does_not_start_it_again() {
+        let root = temp("stop");
+        let starts = Arc::new(AtomicUsize::new(0));
+        let (reached, starting) = mpsc::channel();
+        let (go, wait) = mpsc::channel::<()>();
+        let (counted, wait) = (Arc::clone(&starts), Mutex::new(wait));
+        let engine = engine(&root, move || {
+            counted.fetch_add(1, Ordering::Relaxed);
+            let _ = reached.send(());
+            let _ = wait.lock().unwrap().recv();
+            Ok(())
+        });
+        let start = {
+            let engine = Arc::clone(&engine);
+            thread::spawn(move || engine.start())
+        };
+        starting.recv().unwrap();
+        let stop = {
+            let engine = Arc::clone(&engine);
+            thread::spawn(move || engine.stop())
+        };
+        while engine.status().phase != EnginePhase::Stopping {
+            thread::sleep(Duration::from_millis(1));
+        }
+        drop(go);
+        stop.join().unwrap();
+        assert!(start.join().unwrap().is_err());
+        assert_eq!(starts.load(Ordering::Relaxed), 1);
+        assert_eq!(engine.status(), EngineStatus::default());
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// 等到 `engine` 的情况满足 `reached`。
+    fn wait_for(engine: &Engine, reached: impl Fn(&EngineStatus) -> bool) {
+        for _ in 0..500 {
+            if reached(&engine.status()) {
+                return;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        panic!("{:?}", engine.status());
+    }
+
+    #[test]
+    fn k3s_is_told_once_however_often_the_settings_change() {
+        let root = temp("k3s");
+        let engine = engine(&root, || Ok(()));
+        let (control, inside) = UnixStream::pair().unwrap();
+        inside.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let mut orders = BufReader::new(inside);
+        {
+            let mut state = engine.lock();
+            state.control = Some(control);
+            state.status.phase = EnginePhase::On;
+        }
+        let off = engine.lock().settings;
+        let on = |cpus| EngineSettings { kubernetes: true, cpus, ..off };
+        // 还在下载时又改了几次。
+        let downloading = engine.installing.lock().unwrap();
+        for settings in [on(1), on(2), off, on(3)] {
+            engine.set(settings);
+        }
+        drop(downloading);
+        wait_for(&engine, |_| engine.lock().kubernetes);
+        engine.set(on(4));
+        engine.set(off);
+        let told: Vec<Order> = (0..2).map(|_| read_line(&mut orders).unwrap().unwrap()).collect();
+        assert!(matches!(told[..], [Order::Kubernetes(true), Order::Kubernetes(false)]), "{told:?}");
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn each_reason_goes_away_with_what_caused_it() {
+        let root = temp("reasons");
+        let engine = engine(&root, || Ok(()));
+        engine.lock().status.phase = EnginePhase::On;
+        engine.docker_linked(Err(io::Error::other("taken")));
+        let settings = EngineSettings { kubernetes: true, ..engine.lock().settings };
+        engine.set(settings);
+        wait_for(&engine, |_| engine.lock().kubernetes);
+        let failed = || Report::Failed { what: Service::Kubernetes, log: "quit".into() };
+        engine.follow(failed()).unwrap();
+        let reasons = |engine: &Engine| {
+            let status = engine.status();
+            [status.problem, status.kubernetes_problem, status.docker_unlinked, status.kubectl_unlinked]
+                .map(|reason| reason.unwrap_or_default())
+        };
+        assert_eq!(reasons(&engine), ["", "quit", "taken", ""]);
+        engine.follow(Report::Kubernetes { config: "taken".into() }).unwrap();
+        assert_eq!(reasons(&engine), ["", "", "taken", "taken"]);
+        // dockerd 又起来了一次，用户的 docker 还是找不到它。
+        engine.follow(Report::Docker).unwrap();
+        assert_eq!(reasons(&engine), ["", "", "taken", "taken"]);
+        engine.docker_linked(Ok(()));
+        engine.follow(failed()).unwrap();
+        engine.set(EngineSettings { kubernetes: false, ..settings });
+        // 关掉以后才到的不算。
+        engine.follow(failed()).unwrap();
+        assert_eq!(reasons(&engine), ["", "", "", ""]);
+        fs::remove_dir_all(&root).unwrap();
+    }
 }

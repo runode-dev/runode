@@ -1,6 +1,7 @@
 //! 守着一个服务：退出了就再起，要它停就好好停下。
 
 use std::{
+    os::unix::process::CommandExt as _,
     path::PathBuf,
     process::{Command, Stdio},
     sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError},
@@ -14,8 +15,12 @@ use crate::{
     boot::LOGS,
     connection::Guest,
     log::{copy_to, say},
-    machine::{kill, terminate},
+    machine::{kill, limit_files, terminate},
 };
+
+/// 服务刚起来时能同时开着多少文件，容器跟着它。Linux 一般给这么多：有的程序按这个数逐个关文件、分内存，多了很慢。
+/// 要更多的自己会提。
+const FILES: libc::rlim_t = 1024;
 
 /// 起来以后跑满这么久才算起成了，再退出时重新从最短的间隔等起。
 const SETTLED: Duration = Duration::from_secs(60);
@@ -108,6 +113,8 @@ impl Service {
             if !state.wanted {
                 return String::new();
             }
+            // SAFETY: fork 之后只调了 `setrlimit`，它是异步信号安全的。
+            unsafe { command.pre_exec(|| limit_files(FILES)) };
             // 两个输出接到同一根管道上，日志里的先后才对。
             let spawned = std::io::pipe().and_then(|(read, write)| {
                 command.stdin(Stdio::null()).stdout(write.try_clone()?).stderr(write);

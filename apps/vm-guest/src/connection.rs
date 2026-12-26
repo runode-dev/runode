@@ -85,7 +85,15 @@ pub fn serve_all() -> io::Result<()> {
     });
     let listener = machine::Listener::bind(wire::PORT)?;
     loop {
-        let stream = listener.accept()?;
+        let stream = match listener.accept() {
+            Ok(stream) => stream,
+            Err(err) => {
+                // 一时开不了更多文件时等别的连接结束。
+                say(format_args!("cannot accept a connection: {err}"));
+                thread::sleep(Duration::from_millis(100));
+                continue;
+            }
+        };
         let guest = Arc::clone(&guest);
         thread::spawn(move || {
             // 对面关得早是常事，不记。

@@ -317,8 +317,6 @@ fn windows_opened(first: bool, open_paths: UnboundedReceiver<Vec<PathBuf>>, cx: 
     let scripts_dir = dirs.schedule_scripts_dir();
     cx.background_executor()
         .spawn(async move {
-            #[cfg(target_os = "macos")]
-            engine_process::refresh();
             match runode_agent_skill::refresh(&skill_env) {
                 Ok(true) => tracing::info!("updated the agent skill to this version"),
                 Ok(false) => {}
@@ -329,6 +327,9 @@ fn windows_opened(first: bool, open_paths: UnboundedReceiver<Vec<PathBuf>>, cx: 
             {
                 tracing::warn!("failed to write the schedule scripts: {err}");
             }
+            // 放最后：要重新登记时等引擎先停下。
+            #[cfg(target_os = "macos")]
+            engine_process::refresh();
         })
         .detach();
     if first {
