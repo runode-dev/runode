@@ -41,7 +41,8 @@ name: Release
 
 on:
   push:
-    tags: ["v*"]
+    # 虚拟机镜像的标签是 vm-<版本>，不算。
+    tags: ["v[0-9]*"]
   workflow_dispatch:
     inputs:
       version:

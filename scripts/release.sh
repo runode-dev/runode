@@ -98,7 +98,7 @@ busy=$(gh run list --workflow release.yml --limit 20 --json status --jq '[.[] | 
 # 上个标签以来某一类提交的标题，去掉前缀，一行一条。
 commits() {
   local range=HEAD last
-  last=$(git describe --tags --abbrev=0 2>/dev/null) && range="$last..HEAD"
+  last=$(git describe --tags --match 'v[0-9]*' --abbrev=0 2>/dev/null) && range="$last..HEAD"
   git log --no-merges --format=%s "$range" | sed -n "s/^$1\(([^)]*)\)\{0,1\}!\{0,1\}: */- /p"
 }
 
@@ -179,7 +179,7 @@ rm Cargo.toml.bak
 cargo update --workspace || rollback "更新 Cargo.lock 失败"
 git add Cargo.toml Cargo.lock "$notes" || rollback "暂存发版的改动失败"
 # 手机端要不要跟着传 TestFlight：看上个标签以来手机端和它用到的 crate 动过没有，要在打标签前取。
-prev=$(git describe --tags --abbrev=0 2>/dev/null || true)
+prev=$(git describe --tags --match 'v[0-9]*' --abbrev=0 2>/dev/null || true)
 phone_changed=
 [[ -n "$prev" && -n "$(git diff --name-only "$prev" HEAD -- apps/ios crates/protocol crates/types crates/remote)" ]] && phone_changed=1
 git commit -m "chore: 发布 $tag${beta:+ beta}" || rollback "提交失败"
