@@ -351,7 +351,7 @@ pub enum ContainerStep {
     Start,
     Stop,
     Restart,
-    Pause,
+    /// 接着跑暂停了的。
     Unpause,
     /// 在跑的先结束。
     Remove,

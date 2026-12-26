@@ -451,6 +451,7 @@ fn handle(event: RemoteEvent, seen: &mut Seen, cx: &mut App) {
                 window::serve(host.clone(), hosts::link_of(&host), cx);
             }
             window::find_simulator_tools(host.clone(), cx);
+            window::find_container_tools(host.clone(), cx);
             terminal_view::announce_reconnected(host, alive, cx);
         }
         RemoteEvent::Status(host) => {

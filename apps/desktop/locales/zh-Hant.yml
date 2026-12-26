@@ -57,6 +57,7 @@ menu:
   new_todo: 新增任務
   toggle_remote_desktop: 遠端桌面
   toggle_simulators: 模擬器
+  toggle_containers: 容器
   toggle_full_screen: 切換全螢幕
   window: 視窗
   minimize: 縮到最小
@@ -1883,6 +1884,165 @@ simulators:
     widefold: 闊摺疊
     triplefold: 三摺疊
     tablet: 平板
+containers:
+  title: 容器
+  title_on: "%{name} 上的容器"
+  engine: 引擎
+  search: 篩選
+  close: 關閉
+  cancel: 取消
+  ok: 好
+  dismiss: 知道了
+  back: 返回列表
+  close_detail: 收起詳細資訊
+  running: "%{count} 個執行中"
+  total: "共 %{count} 個"
+  looking: 正在尋找 Docker 和 Kubernetes…
+  loading: 正在讀取…
+  others: 其他
+  untagged: 沒有標籤的映像檔
+  unused_images: 沒有標籤的映像檔
+  used: 使用中
+  unused: 沒在用
+  no_match: "沒有符合「%{query}」的項目"
+  section:
+    containers: 容器
+    images: 映像檔
+    volumes: 磁碟區
+    networks: 網路
+    pods: Pod
+    workloads: 工作負載
+    services: 服務
+  empty:
+    containers: 還沒有容器。在終端機裡用 docker run 或 docker compose up 開一個，會馬上出現在這裡。
+    images: 還沒有映像檔。docker pull 拉下來的和 docker build 建好的會出現在這裡。
+    volumes: 還沒有磁碟區。
+    networks: 還沒有網路。
+    pods: 還沒有 Pod。用 kubectl apply 部署以後會出現在這裡。
+    workloads: 還沒有工作負載。用 kubectl apply 部署以後會出現在這裡。
+    services: 還沒有服務。
+  column:
+    name: 名稱
+    image: 映像檔
+    ports: 連接埠
+    state: 狀態
+    size: 大小
+    created: 建立時間
+    used: 使用情況
+    project: 專案
+    driver: 驅動程式
+    ready: 就緒
+    restarts: 重啟次數
+    kind: 種類
+    type: 類型
+    cluster_ip: 叢集 IP
+  act:
+    logs: 日誌
+    shell: 終端機
+    start: 啟動
+    restart: 重新啟動
+    stop: 停止
+    remove: 刪除
+  doing:
+    start: 正在啟動
+    restart: 正在重新啟動
+    stop: 正在停止
+    remove: 正在刪除
+  state:
+    running: 執行中
+    unhealthy: 不健康
+    starting: 正在啟動
+    paused: 已暫停
+    restarting: 正在重新啟動
+    removing: 正在刪除
+    created: 沒啟動過
+    dead: 損毀，無法刪除乾淨
+    stopped: 已停止
+    failed: "發生錯誤結束（%{code}）"
+    stopping: 正在停止
+    completed: 已完成
+    scaled_down: 已縮到 0
+    ready: 就緒
+    not_ready: 還沒就緒
+  fact:
+    name: 容器名稱
+    pod: 所屬 Pod
+    image: 映像檔
+    command: 指令
+    working_dir: 工作目錄
+    networks: 網路
+    restart: 自動重新啟動
+    created: 建立時間
+    id: ID
+    size: 大小
+    project: 專案
+    driver: 驅動程式
+    message: 出錯原因
+    namespace: 命名空間
+    containers: 容器
+    ready: 就緒
+    restarts: 重啟次數
+    node: 節點
+    kind: 種類
+    type: 類型
+    cluster_ip: 叢集 IP
+    cpu: CPU
+    memory: 記憶體
+    ports: 連接埠
+    mounts: 掛載
+    env: 環境變數
+    replicas: 副本數
+  restart:
+    never: 不重新啟動
+    always: 總是重新啟動
+    unless_stopped: 除非手動停止，否則總是重新啟動
+    on_failure: 出錯時重新啟動
+  read_only: 唯讀
+  show_values: 顯示環境變數的值
+  hide_values: 遮住環境變數的值
+  fewer: 減少一個副本
+  more: 增加一個副本
+  open_port: "在瀏覽器裡開啟連接埠 %{port}"
+  port_failed: "無法開啟連接埠 %{port}：%{reason}"
+  why:
+    image_used: 有容器在用這個映像檔，先刪掉那些容器才能刪它。
+    builtin: 這是 Docker 內建的網路，不能刪除。
+  warn:
+    container: 容器裡沒放進磁碟區的資料會一起刪掉，無法復原。
+    container_up: 容器還在執行，會先強制結束。裡面沒放進磁碟區的資料會一起刪掉，無法復原。
+    project: "這個專案的 %{count} 個容器會全部刪掉，執行中的先強制結束。磁碟區裡的資料留著，其他的無法復原。"
+    image: 以後再用到時要重新下載或建置。
+    volume: 磁碟區裡的資料會全部刪掉，無法復原。
+    network: 以後再用到時要重新建立。
+    pod: 由工作負載管理的 Pod 刪掉後會自動補一個新的，單獨建立的不會。
+    workload: 它的 Pod 會全部停掉刪除，要重新部署才能恢復。
+    rollout: 它的 Pod 會逐個換成新的。
+  confirm_title: "%{act} %{name}？"
+  on_engine: "引擎：%{engine}"
+  act_failed: "無法%{act} %{name}：%{reason}"
+  scale_failed: "無法更改 %{name} 的副本數：%{reason}"
+  scale_zero: 縮到 0
+  scale_zero_title: "把 %{name} 縮到 0 個副本？"
+  scale_zero_detail: 它的 Pod 會全部停掉，加回副本後才恢復。
+  prune: 清理沒有標籤的映像檔
+  prune_title: 清理沒有標籤的映像檔？
+  prune_detail: 會刪掉沒有標籤、也沒有容器在用的映像檔。有標籤的不動。
+  retry: 重試
+  unreachable: "無法連線到 %{engine}"
+  hint:
+    local_network: macOS 可能沒讓 Runode 存取區域網路。打開「系統設定 → 隱私權與安全性 → 區域網路」，允許 Runode，再重試。
+    docker_group: 目前的使用者沒有權限使用 Docker。執行 sudo usermod -aG docker $USER，重新登入後再試。
+    not_running: 引擎沒在執行，啟動它以後再試。
+    credentials: 登入憑證失效了，重新登入這個叢集後再試。
+  none: 還沒有 Docker 或 Kubernetes
+  none_detail: 裝好 Docker，或者用 kubectl 連上一個叢集以後，就能在這裡查看和管理容器。
+  none_detail_linux: 裝好其中一個就能在這裡管理容器。下面的按鈕會打開終端機並填好官方的安裝指令，確認後按 Return 執行。
+  install_docker: 安裝 Docker
+  install_k3s: 安裝 k3s
+  recheck: 重新檢查
+  engines_failed: 查不到這台電腦上的容器
+  paired_title: 還無法查看配對電腦上的容器
+  paired_detail: 可以改用 SSH 連那台電腦。
 divider:
   sidebar: 調整側欄的寬度
   panel: 調整右側面板的寬度

@@ -322,7 +322,6 @@ pub(crate) fn act(context: &str, action: &ContainerAction) -> io::Result<()> {
                 ContainerStep::Start => &["start"],
                 ContainerStep::Stop => &["stop"],
                 ContainerStep::Restart => &["restart"],
-                ContainerStep::Pause => &["pause"],
                 ContainerStep::Unpause => &["unpause"],
                 ContainerStep::Remove => &["rm", "--force"],
             };

@@ -57,6 +57,7 @@ menu:
   new_todo: 新建任务
   toggle_remote_desktop: 远程桌面
   toggle_simulators: 模拟器
+  toggle_containers: 容器
   toggle_full_screen: 切换全屏
   window: 窗口
   minimize: 最小化
@@ -1883,6 +1884,165 @@ simulators:
     widefold: 阔折叠
     triplefold: 三折叠
     tablet: 平板
+containers:
+  title: 容器
+  title_on: "%{name} 上的容器"
+  engine: 引擎
+  search: 筛选
+  close: 关闭
+  cancel: 取消
+  ok: 好
+  dismiss: 知道了
+  back: 返回列表
+  close_detail: 收起详情
+  running: "%{count} 个在运行"
+  total: "共 %{count} 个"
+  looking: 正在查找 Docker 和 Kubernetes…
+  loading: 正在读取…
+  others: 其他
+  untagged: 没有标签的镜像
+  unused_images: 没有标签的镜像
+  used: 使用中
+  unused: 没在用
+  no_match: "没有匹配“%{query}”的"
+  section:
+    containers: 容器
+    images: 镜像
+    volumes: 卷
+    networks: 网络
+    pods: Pod
+    workloads: 工作负载
+    services: 服务
+  empty:
+    containers: 还没有容器。在终端里用 docker run 或 docker compose up 开一个，会马上出现在这里。
+    images: 还没有镜像。docker pull 拉下来的和 docker build 建好的会出现在这里。
+    volumes: 还没有卷。
+    networks: 还没有网络。
+    pods: 还没有 Pod。用 kubectl apply 部署以后会出现在这里。
+    workloads: 还没有工作负载。用 kubectl apply 部署以后会出现在这里。
+    services: 还没有服务。
+  column:
+    name: 名字
+    image: 镜像
+    ports: 端口
+    state: 状态
+    size: 大小
+    created: 创建时间
+    used: 使用情况
+    project: 项目
+    driver: 驱动
+    ready: 就绪
+    restarts: 重启次数
+    kind: 种类
+    type: 类型
+    cluster_ip: 集群 IP
+  act:
+    logs: 日志
+    shell: 终端
+    start: 启动
+    restart: 重启
+    stop: 停止
+    remove: 删除
+  doing:
+    start: 正在启动
+    restart: 正在重启
+    stop: 正在停止
+    remove: 正在删除
+  state:
+    running: 运行中
+    unhealthy: 不健康
+    starting: 正在启动
+    paused: 已暂停
+    restarting: 正在重启
+    removing: 正在删除
+    created: 没启动过
+    dead: 坏了，删不干净
+    stopped: 已停止
+    failed: "出错退出（%{code}）"
+    stopping: 正在停止
+    completed: 已完成
+    scaled_down: 已缩到 0
+    ready: 就绪
+    not_ready: 还没就绪
+  fact:
+    name: 容器名
+    pod: 所属 Pod
+    image: 镜像
+    command: 命令
+    working_dir: 工作目录
+    networks: 网络
+    restart: 自动重启
+    created: 创建时间
+    id: ID
+    size: 大小
+    project: 项目
+    driver: 驱动
+    message: 出错原因
+    namespace: 命名空间
+    containers: 容器
+    ready: 就绪
+    restarts: 重启次数
+    node: 节点
+    kind: 种类
+    type: 类型
+    cluster_ip: 集群 IP
+    cpu: CPU
+    memory: 内存
+    ports: 端口
+    mounts: 挂载
+    env: 环境变量
+    replicas: 副本数
+  restart:
+    never: 不重启
+    always: 总是重启
+    unless_stopped: 除非手动停止，否则总是重启
+    on_failure: 出错时重启
+  read_only: 只读
+  show_values: 显示环境变量的值
+  hide_values: 遮住环境变量的值
+  fewer: 减少一个副本
+  more: 增加一个副本
+  open_port: "在浏览器里打开端口 %{port}"
+  port_failed: "打不开端口 %{port}：%{reason}"
+  why:
+    image_used: 有容器在用这个镜像，先删掉那些容器才能删它。
+    builtin: 这是 Docker 自带的网络，不能删。
+  warn:
+    container: 容器里没放进卷的数据会一起删掉，恢复不了。
+    container_up: 容器还在运行，会先强行结束。里面没放进卷的数据会一起删掉，恢复不了。
+    project: "这个项目的 %{count} 个容器会全部删掉，在运行的先强行结束。卷里的数据留着，别的恢复不了。"
+    image: 以后再用到时要重新下载或构建。
+    volume: 卷里的数据会全部删掉，恢复不了。
+    network: 以后再用到时要重新创建。
+    pod: 由工作负载管着的 Pod 删掉后会自动补一个新的，单独创建的不会。
+    workload: 它的 Pod 会全部停掉删除，要重新部署才能恢复。
+    rollout: 它的 Pod 会逐个换成新的。
+  confirm_title: "%{act} %{name}？"
+  on_engine: "引擎：%{engine}"
+  act_failed: "没能%{act} %{name}：%{reason}"
+  scale_failed: "没能改 %{name} 的副本数：%{reason}"
+  scale_zero: 缩到 0
+  scale_zero_title: "把 %{name} 缩到 0 个副本？"
+  scale_zero_detail: 它的 Pod 会全部停掉，加回副本后才恢复。
+  prune: 清理没有标签的镜像
+  prune_title: 清理没有标签的镜像？
+  prune_detail: 会删掉没有标签、也没有容器在用的镜像。有标签的不动。
+  retry: 重试
+  unreachable: "连不上 %{engine}"
+  hint:
+    local_network: macOS 可能没让 Runode 访问局域网。打开“系统设置 → 隐私与安全性 → 本地网络”，允许 Runode，再重试。
+    docker_group: 当前用户没有权限用 Docker。运行 sudo usermod -aG docker $USER，重新登录后再试。
+    not_running: 引擎没在运行，启动它以后再试。
+    credentials: 登录凭据失效了，重新登录这个集群后再试。
+  none: 还没有 Docker 或 Kubernetes
+  none_detail: 装好 Docker，或者用 kubectl 连上一个集群以后，就能在这里查看和管理容器。
+  none_detail_linux: 装好其中一个就能在这里管理容器。下面的按钮会打开终端并填好官方的安装命令，确认后按回车运行。
+  install_docker: 安装 Docker
+  install_k3s: 安装 k3s
+  recheck: 重新检查
+  engines_failed: 查不到这台电脑上的容器
+  paired_title: 还看不了配对电脑上的容器
+  paired_detail: 可以改用 SSH 连那台电脑。
 divider:
   sidebar: 调整侧栏的宽度
   panel: 调整右侧面板的宽度

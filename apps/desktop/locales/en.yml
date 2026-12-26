@@ -57,6 +57,7 @@ menu:
   new_todo: New Task
   toggle_remote_desktop: Remote Desktop
   toggle_simulators: Simulators
+  toggle_containers: Containers
   toggle_full_screen: Toggle Full Screen
   window: Window
   minimize: Minimize
@@ -1806,6 +1807,165 @@ simulators:
     widefold: Wide foldable
     triplefold: Tri-fold
     tablet: Tablet
+containers:
+  title: Containers
+  title_on: "Containers on %{name}"
+  engine: Engine
+  search: Filter
+  close: Close
+  cancel: Cancel
+  ok: OK
+  dismiss: Dismiss
+  back: Back to List
+  close_detail: Close Details
+  running: "%{count} running"
+  total: "%{count} total"
+  looking: Looking for Docker and Kubernetes…
+  loading: Loading…
+  others: Others
+  untagged: Untagged image
+  unused_images: untagged images
+  used: In use
+  unused: Unused
+  no_match: "Nothing matches “%{query}”"
+  section:
+    containers: Containers
+    images: Images
+    volumes: Volumes
+    networks: Networks
+    pods: Pods
+    workloads: Workloads
+    services: Services
+  empty:
+    containers: No containers yet. Start one with docker run or docker compose up in a terminal and it shows up here right away.
+    images: No images yet. Images you pull with docker pull or build with docker build show up here.
+    volumes: No volumes yet.
+    networks: No networks yet.
+    pods: No pods yet. They show up here once you deploy something with kubectl apply.
+    workloads: No workloads yet. They show up here once you deploy something with kubectl apply.
+    services: No services yet.
+  column:
+    name: Name
+    image: Image
+    ports: Ports
+    state: Status
+    size: Size
+    created: Created
+    used: Usage
+    project: Project
+    driver: Driver
+    ready: Ready
+    restarts: Restarts
+    kind: Kind
+    type: Type
+    cluster_ip: Cluster IP
+  act:
+    logs: Logs
+    shell: Terminal
+    start: Start
+    restart: Restart
+    stop: Stop
+    remove: Delete
+  doing:
+    start: Starting
+    restart: Restarting
+    stop: Stopping
+    remove: Deleting
+  state:
+    running: Running
+    unhealthy: Unhealthy
+    starting: Starting
+    paused: Paused
+    restarting: Restarting
+    removing: Deleting
+    created: Never started
+    dead: Dead, not fully removed
+    stopped: Stopped
+    failed: "Failed (%{code})"
+    stopping: Stopping
+    completed: Completed
+    scaled_down: Scaled to 0
+    ready: Ready
+    not_ready: Not ready
+  fact:
+    name: Full name
+    pod: Pod
+    image: Image
+    command: Command
+    working_dir: Directory
+    networks: Networks
+    restart: Restart policy
+    created: Created
+    id: ID
+    size: Size
+    project: Project
+    driver: Driver
+    message: Problem
+    namespace: Namespace
+    containers: Containers
+    ready: Ready
+    restarts: Restarts
+    node: Node
+    kind: Kind
+    type: Type
+    cluster_ip: Cluster IP
+    cpu: CPU
+    memory: Memory
+    ports: Ports
+    mounts: Mounts
+    env: Environment
+    replicas: Replicas
+  restart:
+    never: Never
+    always: Always
+    unless_stopped: Always, unless stopped by hand
+    on_failure: On failure
+  read_only: read-only
+  show_values: Show Environment Values
+  hide_values: Hide Environment Values
+  fewer: Remove One Replica
+  more: Add One Replica
+  open_port: "Open port %{port} in the browser"
+  port_failed: "Could not open port %{port}: %{reason}"
+  why:
+    image_used: A container uses this image. Delete that container first.
+    builtin: This network comes with Docker and cannot be deleted.
+  warn:
+    container: Data in the container that is not in a volume is deleted with it and cannot be recovered.
+    container_up: The container is running and will be killed first. Data in it that is not in a volume is deleted with it and cannot be recovered.
+    project: "All %{count} containers of this project are deleted, and running ones are killed first. Data in volumes is kept, everything else cannot be recovered."
+    image: You will have to pull or build it again to use it.
+    volume: All data in the volume is deleted and cannot be recovered.
+    network: You will have to create it again to use it.
+    pod: A pod managed by a workload is replaced by a new one. A pod created on its own is not.
+    workload: All of its pods are stopped and deleted. You will have to deploy it again to bring it back.
+    rollout: Its pods are replaced with new ones, one after another.
+  confirm_title: "%{act} %{name}?"
+  on_engine: "Engine: %{engine}"
+  act_failed: "%{act} failed for %{name}: %{reason}"
+  scale_failed: "Could not change the replicas of %{name}: %{reason}"
+  scale_zero: Scale to 0
+  scale_zero_title: "Scale %{name} to 0 replicas?"
+  scale_zero_detail: All of its pods are stopped until you add replicas again.
+  prune: Clean Up Untagged Images
+  prune_title: Clean up untagged images?
+  prune_detail: Images without a tag that no container uses are deleted. Tagged images stay.
+  retry: Try Again
+  unreachable: "Cannot reach %{engine}"
+  hint:
+    local_network: macOS may be keeping Runode off your local network. Allow Runode in System Settings → Privacy & Security → Local Network, then try again.
+    docker_group: This user is not allowed to use Docker. Run sudo usermod -aG docker $USER, log in again and retry.
+    not_running: The engine is not running. Start it and try again.
+    credentials: The credentials have expired. Log in to this cluster again and retry.
+  none: No Docker or Kubernetes yet
+  none_detail: Install Docker, or connect kubectl to a cluster, to see and manage containers here.
+  none_detail_linux: Install either one to manage containers here. The buttons below open a terminal with the official install command filled in. Check it and press Return to run it.
+  install_docker: Install Docker
+  install_k3s: Install k3s
+  recheck: Check Again
+  engines_failed: Could not look for containers on this computer
+  paired_title: Containers on paired computers cannot be shown yet
+  paired_detail: Connect to that computer over SSH instead.
 divider:
   sidebar: Resize Sidebar
   panel: Resize Side Panel

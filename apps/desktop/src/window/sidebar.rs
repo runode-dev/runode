@@ -619,7 +619,8 @@ impl WindowView {
         let workspace = &self.workspaces[ix];
         let id = workspace.id;
         let icon = solo.then(|| self.project_icon(&workspace.host, workspace.project_dir(), cx)).flatten();
-        // 开着配对设备页、看板时高亮的是导航里的那一行；开着引导页时哪个 workspace 都不高亮。
+        // 开着配对设备页、看板时高亮的是导航里的那一行；开着引导页时哪个 workspace 都不高亮。容器页看的是当前 workspace
+        // 所在的主机，照旧高亮它。
         let active = ix == self.active
             && !matches!(self.page, Some(super::Page::Mobile(_) | super::Page::Kanban(_) | super::Page::Onboarding(_)));
         let theme = cx.theme();

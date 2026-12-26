@@ -18,6 +18,7 @@ mod alerts;
 mod assets;
 mod config;
 mod container_process;
+mod containers_page;
 #[cfg(target_os = "linux")]
 mod desktop_entry;
 #[cfg(windows)]
@@ -289,6 +290,7 @@ fn main() {
         // 排在窗口后面：办宿主转来的请求时要找得到窗口。
         window::serve_requests(cx);
         window::find_simulator_tools(host_client::hosts::HostId::Local, cx);
+        window::find_container_tools(host_client::hosts::HostId::Local, cx);
         cx.spawn(async move |cx| {
             for window in opening {
                 window.await;

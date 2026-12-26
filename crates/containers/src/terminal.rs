@@ -1,7 +1,7 @@
 //! 看日志、进容器要在终端里跑的命令。
 
 use runode_types::{
-    container::{Container, EngineId, EngineKind, Pod},
+    container::{Container, EngineId, EngineKind, Engines, Pod},
     shell::Quoting,
 };
 
@@ -10,40 +10,64 @@ const TAIL: &str = "--tail=1000";
 /// 容器里有 bash 用 bash，没有用 sh。
 const SHELL: &str = "command -v bash >/dev/null && exec bash || exec sh";
 
-/// 跟着看容器 `container` 的日志。
-pub fn container_logs(engine: &EngineId, container: &Container, quoting: Quoting) -> String {
-    join(engine, &["logs", "--follow", TAIL, &container.name], quoting)
+/// 对引擎 `engine` 跑的命令，写给引号照 `quoting` 写的 shell。
+pub struct Commands<'a> {
+    program: &'static str,
+    engine: &'a EngineId,
+    quoting: Quoting,
 }
 
-/// 跟着看 compose 项目 `project` 里各个容器的日志。
-pub fn project_logs(engine: &EngineId, project: &str, quoting: Quoting) -> String {
-    join(engine, &["compose", "--project-name", project, "logs", "--follow", TAIL], quoting)
-}
+impl<'a> Commands<'a> {
+    /// `engines` 是引擎所在的那台电脑报的，看它装的是 kubectl 还是只有 k3s。
+    pub fn new(engines: &Engines, engine: &'a EngineId, quoting: Quoting) -> Self {
+        let k3s = engines.kubectl.as_ref().is_some_and(|path| path.file_stem().is_some_and(|name| name == "k3s"));
+        let program = match engine.kind {
+            EngineKind::Docker => "docker",
+            EngineKind::Kubernetes if k3s => "k3s kubectl",
+            EngineKind::Kubernetes => "kubectl",
+        };
+        Self { program, engine, quoting }
+    }
 
-/// 在容器 `container` 里开一个 shell。
-pub fn container_shell(engine: &EngineId, container: &Container, quoting: Quoting) -> String {
-    join(engine, &["exec", "--interactive", "--tty", &container.name, "sh", "-c", SHELL], quoting)
-}
+    /// 跟着看容器 `container` 的日志。
+    pub fn container_logs(&self, container: &Container) -> String {
+        self.join(&["logs", "--follow", TAIL, &container.name])
+    }
 
-/// 跟着看 `pod` 里各个容器的日志。
-pub fn pod_logs(engine: &EngineId, pod: &Pod, quoting: Quoting) -> String {
-    let name = &pod.name;
-    let args = ["logs", "--follow", TAIL, "--all-containers", "--prefix", "--namespace", &name.namespace, &name.name];
-    join(engine, &args, quoting)
-}
+    /// 跟着看 compose 项目 `project` 里各个容器的日志。
+    pub fn project_logs(&self, project: &str) -> String {
+        self.join(&["compose", "--project-name", project, "logs", "--follow", TAIL])
+    }
 
-/// 在 `pod` 的第一个容器里开一个 shell。
-pub fn pod_shell(engine: &EngineId, pod: &Pod, quoting: Quoting) -> String {
-    let name = &pod.name;
-    let args = ["exec", "--stdin", "--tty", "--namespace", &name.namespace, &name.name, "--", "sh", "-c", SHELL];
-    join(engine, &args, quoting)
-}
+    /// 在容器 `container` 里开一个 shell。
+    pub fn container_shell(&self, container: &Container) -> String {
+        self.join(&["exec", "--interactive", "--tty", &container.name, "sh", "-c", SHELL])
+    }
 
-fn join(engine: &EngineId, args: &[&str], quoting: Quoting) -> String {
-    let program = match engine.kind {
-        EngineKind::Docker => "docker",
-        EngineKind::Kubernetes => "kubectl",
-    };
-    let quoted = ["--context", &engine.context].iter().chain(args).map(|arg| quoting.quote(arg)).collect::<Vec<_>>();
-    format!("{program} {}", quoted.join(" "))
+    /// 跟着看 `pod` 里各个容器的日志。
+    pub fn pod_logs(&self, pod: &Pod) -> String {
+        let name = &pod.name;
+        self.join(&[
+            "logs",
+            "--follow",
+            TAIL,
+            "--all-containers",
+            "--prefix",
+            "--namespace",
+            &name.namespace,
+            &name.name,
+        ])
+    }
+
+    /// 在 `pod` 的第一个容器里开一个 shell。
+    pub fn pod_shell(&self, pod: &Pod) -> String {
+        let name = &pod.name;
+        self.join(&["exec", "--stdin", "--tty", "--namespace", &name.namespace, &name.name, "--", "sh", "-c", SHELL])
+    }
+
+    fn join(&self, args: &[&str]) -> String {
+        let args = ["--context", &self.engine.context].into_iter().chain(args.iter().copied());
+        let quoted: Vec<_> = args.map(|arg| self.quoting.quote(arg)).collect();
+        format!("{} {}", self.program, quoted.join(" "))
+    }
 }

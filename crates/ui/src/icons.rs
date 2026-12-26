@@ -114,6 +114,15 @@ crate::icons! {
     pub ROTATE_ICON = "rotate",
     pub LOCK_ICON = "lock",
     pub POWER_ICON = "power",
+    /// 停下在跑的容器。
+    pub STOP_ICON = "stop",
+    /// 容器页，和它左边列的各类东西：容器、镜像、卷、网络、Pod、工作负载。
+    pub CONTAINER_ICON = "container",
+    pub LAYERS_ICON = "layers",
+    pub DISK_ICON = "disk",
+    pub NETWORK_ICON = "network",
+    pub POD_ICON = "pod",
+    pub WORKLOAD_ICON = "workload",
     /// 代码编辑器的查找栏用的：区分大小写、整词、替换和上一个匹配。文件名是 gpui-component 定的。
     pub CASE_SENSITIVE_ICON = "case-sensitive",
     pub WHOLE_WORD_ICON = "whole-word",

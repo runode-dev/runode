@@ -3,7 +3,7 @@
 use runode_containers::{docker, kube, terminal};
 use runode_types::{
     container::{
-        ComposeService, Container, ContainerState, EngineId, EngineKind, PodHealth, PodName, PublishedPort,
+        ComposeService, Container, ContainerState, EngineId, EngineKind, Engines, PodHealth, PodName, PublishedPort,
         ResourceKind, Resources, ServicePort, WorkloadKind,
     },
     shell::Quoting,
@@ -182,10 +182,25 @@ fn workloads_and_services() {
 fn terminal_commands_quote_odd_names() {
     let web = containers().into_iter().find(|container| container.name == "shop-web-1").unwrap();
     let docker = EngineId { kind: EngineKind::Docker, context: "my engine".into() };
-    assert_eq!(
-        terminal::container_logs(&docker, &web, Quoting::Posix),
-        "docker --context 'my engine' logs --follow --tail=1000 shop-web-1"
-    );
-    let shell = terminal::container_shell(&docker, &web, Quoting::Posix);
+    let commands = terminal::Commands::new(&Engines::default(), &docker, Quoting::Posix);
+    assert_eq!(commands.container_logs(&web), "docker --context 'my engine' logs --follow --tail=1000 shop-web-1");
+    let shell = commands.container_shell(&web);
     assert!(shell.ends_with("shop-web-1 sh -c 'command -v bash >/dev/null && exec bash || exec sh'"), "{shell}");
+}
+
+#[test]
+fn a_computer_with_only_k3s_uses_its_kubectl() {
+    let Resources::Pods(pods) = kube::parse(ResourceKind::Pods, include_str!("fixtures/pods.json")).unwrap() else {
+        panic!("not pods")
+    };
+    let hello = pods.iter().find(|pod| pod.name.name.starts_with("hello-")).unwrap();
+    let default = EngineId { kind: EngineKind::Kubernetes, context: "default".into() };
+    let command = |kubectl: &str| {
+        let engines = Engines { kubectl: Some(kubectl.into()), ..Default::default() };
+        terminal::Commands::new(&engines, &default, Quoting::Posix).pod_logs(hello)
+    };
+    assert!(command("/usr/local/bin/k3s").starts_with("k3s kubectl --context default logs --follow"));
+    let kubectl = command("/usr/bin/kubectl");
+    assert!(kubectl.starts_with("kubectl --context default logs"), "{kubectl}");
+    assert!(kubectl.ends_with(&format!("--namespace demo {}", hello.name.name)), "{kubectl}");
 }

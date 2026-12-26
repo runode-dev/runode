@@ -403,7 +403,7 @@ impl WindowView {
         }
     }
 
-    /// 收起盖在内容区上的页面（设置、手机、看板），占满的远程桌面才看得见；看板里有对话框开着时不收，返回假。
+    /// 收起盖在内容区上的页面（设置、手机、看板、容器），占满的远程桌面才看得见；看板里有对话框开着时不收，返回假。
     fn reveal_content(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if !self.leave_todo_page(window, cx) {
             return false;
@@ -411,6 +411,7 @@ impl WindowView {
         self.drop_settings(cx);
         self.leave_mobile(cx);
         self.drop_kanban();
+        self.drop_containers();
         true
     }
 

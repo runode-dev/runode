@@ -244,7 +244,7 @@ pub struct TerminalView {
     /// 第一个提示符仍按旧尺寸画：zsh 的 PROMPT_SP 按旧列数补空格，终端比那窄时折行，
     /// 反白的 `%` 就留在了提示符上面一行。
     start_pending: bool,
-    /// 等 shell 出了提示符再打进去的命令。
+    /// 等 shell 出了提示符再打进去的命令，要回车的末尾带着回车。
     pending_command: Option<String>,
     /// `pending_command` 已经等过了 `PROMPT_TIMEOUT`，会话一开好就打，不再等提示符。
     command_overdue: bool,

@@ -651,15 +651,16 @@ impl WindowView {
 
     /// 右侧面板都收着时标题栏右边给右上角那组按钮让出的宽度，窗口按钮另算。
     pub(super) fn panel_toggles_inset(&self, cx: &App) -> f32 {
-        let optional = [self.remote_desktop_button_shown(cx), self.simulators_button_shown(cx)];
+        let optional =
+            [self.remote_desktop_button_shown(cx), self.simulators_button_shown(cx), self.containers_button_shown(cx)];
         let count = TOGGLE_COUNT + optional.into_iter().filter(|shown| *shown).count() as f32;
         // 命令按钮带着上次跑的命令时比别的按钮宽，单独算。
         TOGGLE_WIDTH * (count - 1.) + self.tasks_button_width(cx) + TOGGLE_GAP * (count - 1.) + TOGGLE_MARGIN + 6.
     }
 
     /// 标题栏右上角的按钮：没有菜单栏的系统上先是「更多」按钮，workspace 所在的 SSH 主机看得了远程桌面时接着是远程桌面
-    /// 按钮，那台主机装了模拟器的工具时再接着模拟器按钮，然后是命令按钮和开关右侧面板的按钮，展开时底色亮一些，打开的
-    /// 是上次显示的那一页。位置由调用方接着写。
+    /// 按钮，那台主机装了模拟器的工具时再接着模拟器按钮，装了 docker 或 kubectl 时再接着容器按钮，然后是命令按钮和开关右侧
+    /// 面板的按钮，展开时底色亮一些，打开的是上次显示的那一页。位置由调用方接着写。
     pub(super) fn render_panel_toggles(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let shown = self.workspace().panel.is_some();
         let text = if shown { rust_i18n::t!("tooltip.hide_panel") } else { rust_i18n::t!("tooltip.show_panel") };
@@ -682,6 +683,7 @@ impl WindowView {
             .when(super::more_menu::SHOWN, |toggles| toggles.child(self.render_more_button(window, cx)))
             .when(self.remote_desktop_button_shown(cx), |toggles| toggles.child(self.render_remote_desktop_button(cx)))
             .when(self.simulators_button_shown(cx), |toggles| toggles.child(self.render_simulators_button(window, cx)))
+            .when(self.containers_button_shown(cx), |toggles| toggles.child(self.render_containers_button(cx)))
             .child(self.render_tasks_button(window, cx))
             .child(toggle)
     }

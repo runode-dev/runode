@@ -15,6 +15,7 @@ mod arrange;
 mod askpass;
 mod background;
 mod clipboard;
+mod containers;
 mod drag_out;
 mod files;
 mod float_frame;
@@ -68,6 +69,7 @@ use runode_types::{
 pub(crate) use agents::{alert::test as test_notification, reveal_notified};
 pub use arrange::ArrangePanes;
 pub use background::refresh as watch_background;
+pub(crate) use containers::find_container_tools;
 #[cfg(target_os = "macos")]
 pub(crate) use drag_out::ns_window;
 pub(crate) use mobile_page::show_pairing;
@@ -180,6 +182,8 @@ actions!(
         ToggleRemoteDesktop,
         /// 打开或关掉标题栏上的模拟器菜单。
         ToggleSimulators,
+        /// 打开或收起当前 workspace 所在主机的容器页。
+        ToggleContainers,
         /// 开一个终端，用 `npx skills` 把教 agent 用 runode 的 skill 装到全局。
         InstallSkill
     ]
@@ -705,6 +709,7 @@ impl WindowView {
         let page = match &self.page {
             Some(Page::Kanban(board)) => Some(board.view.entity_id()),
             Some(Page::Mobile(page)) => Some(page.view.entity_id()),
+            Some(Page::Containers(page)) => Some(page.view.entity_id()),
             Some(Page::Review(page)) => Some(page.view.entity_id()),
             Some(Page::Onboarding(page)) => Some(page.view.entity_id()),
             Some(Page::Settings(_)) | None => None,
@@ -848,6 +853,8 @@ enum Page {
     Mobile(mobile_page::OpenMobile),
     /// 看板，盖住标签和分屏；新建、编辑任务和定时的对话框也在它身上。
     Kanban(kanban::OpenKanban),
+    /// 容器页，盖住标签和分屏。
+    Containers(containers::OpenContainers),
     /// 看改动并提交的页，只盖住终端区，标题栏和右侧面板照旧。
     Review(review::OpenReview),
     /// 首次启动的引导页，盖住标签和分屏。
@@ -890,7 +897,7 @@ impl WindowView {
         }
     }
 
-    /// 收起盖着终端区的看板、配对设备页、Review 页、引导页和占满内容区的远程桌面，露出标签和分屏（设置页不动）：
+    /// 收起盖着终端区的看板、容器页、配对设备页、Review 页、引导页和占满内容区的远程桌面，露出标签和分屏（设置页不动）：
     /// 看板写到一半的新建任务先收起来留着，配对设备页改了的电脑名先写回；看板开着别的对话框、不让走时什么都不收，
     /// 返回假。引导页收起并记成走完，后台转来的事（`onboarding::in_background`）里不收：标签里的程序退出、
     /// `runode open --focus` 这些也走到这里，不能替用户关掉引导页。
@@ -903,6 +910,7 @@ impl WindowView {
             self.leave_onboarding(cx);
         }
         self.drop_kanban();
+        self.drop_containers();
         self.drop_review();
         self.leave_screen_page(window, cx);
         true
@@ -915,13 +923,14 @@ impl WindowView {
 }
 
 impl Focusable for WindowView {
-    /// 开着设置页、配对设备页、看板、Review 页、引导页时是它，文件在最前（盖着终端区，或停靠着、是当前的那边）时是预览；否则是有焦点的终端，当前
+    /// 开着设置页、配对设备页、看板、容器页、Review 页、引导页时是它，文件在最前（盖着终端区，或停靠着、是当前的那边）时是预览；否则是有焦点的终端，当前
     /// workspace 里没有终端时是窗口自己的。
     fn focus_handle(&self, cx: &App) -> FocusHandle {
         match &self.page {
             Some(Page::Settings(page)) => return page.view.focus_handle(cx),
             Some(Page::Mobile(page)) => return page.view.focus_handle(cx),
             Some(Page::Kanban(board)) => return board.view.focus_handle(cx),
+            Some(Page::Containers(page)) => return page.view.focus_handle(cx),
             Some(Page::Review(page)) => return page.view.focus_handle(cx),
             Some(Page::Onboarding(page)) => return page.view.focus_handle(cx),
             None => {}
@@ -969,6 +978,8 @@ impl Render for WindowView {
             (framed, self.render_onboarding_body(window, cx))
         } else if self.kanban_page().is_some() {
             (framed, self.render_todo_body(window, cx))
+        } else if self.containers_page().is_some() {
+            (framed, self.render_containers_body(window, cx))
         } else if self.screen_docked() {
             (if cards(cx) { theme.frame } else { theme.background }, self.render_screen_body(window, cx))
         } else if cards(cx) {
@@ -1047,7 +1058,7 @@ impl Render for WindowView {
             .on_action(Self::act(cx, Self::select_last_tab))
             .on_action(Self::act(cx, Self::new_split_right))
             .on_action(Self::act(cx, Self::new_split_down))
-            // 设置页、看板、配对设备页、Review 页、引导页开着时关分屏的动作（菜单里的「关闭」）只收起它，不关它盖着的分屏；
+            // 设置页、看板、容器页、配对设备页、Review 页、引导页开着时关分屏的动作（菜单里的「关闭」）只收起它，不关它盖着的分屏；
             // 看板的对话框开着时不理；`modal_dialog_open` 时也不理，免得关掉对话框底下的页或分屏。
             .on_action(cx.listener(|this, action, window, cx| match &this.page {
                 _ if this.modal_dialog_open() => {}
@@ -1058,6 +1069,7 @@ impl Render for WindowView {
                     }
                 }
                 Some(Page::Mobile(_)) => this.close_mobile(window, cx),
+                Some(Page::Containers(_)) => this.close_containers(window, cx),
                 Some(Page::Review(_)) => this.close_review(window, cx),
                 Some(Page::Onboarding(_)) => this.close_onboarding(window, cx),
                 None => {
@@ -1115,6 +1127,7 @@ impl Render for WindowView {
             .on_action(Self::act(cx, Self::shut_down_simulator))
             .on_action(Self::act(cx, Self::delete_simulator))
             .on_action(Self::act(cx, Self::new_simulator))
+            .on_action(Self::act(cx, Self::toggle_containers))
             .on_action(cx.listener(Self::toggle_schedules))
             .on_action(Self::act(cx, Self::new_todo))
             .on_action(Self::act(cx, Self::arrange_panes))

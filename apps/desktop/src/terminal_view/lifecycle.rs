@@ -584,9 +584,14 @@ impl TerminalView {
         self.flush_pending_command(false);
     }
 
-    /// 等 shell 出了提示符（有 shell 集成时 `SessionMeta::prompt_cwd` 有了）把 `command` 打进去回车，已经出了
-    /// 的马上打；等了 `PROMPT_TIMEOUT` 还没等到时照样打。
+    /// 等 shell 出了提示符把 `command` 打进去回车（`type_command`）。
     pub fn run_command(&mut self, command: String, cx: &mut Context<Self>) {
+        self.type_command(format!("{command}\r"), cx);
+    }
+
+    /// 等 shell 出了提示符（有 shell 集成时 `SessionMeta::prompt_cwd` 有了）把 `command` 打进去，不回车，由用户看过
+    /// 再跑；已经出了的马上打，等了 `PROMPT_TIMEOUT` 还没等到时照样打。
+    pub fn type_command(&mut self, command: String, cx: &mut Context<Self>) {
         self.pending_command = Some(command);
         self.command_overdue = false;
         self.flush_pending_command(false);
@@ -612,7 +617,7 @@ impl TerminalView {
         };
         if let Some(command) = self.pending_command.take() {
             self.command_overdue = false;
-            self.host_link.input(id, format!("{command}\r").as_bytes());
+            self.host_link.input(id, command.as_bytes());
         }
     }
 
