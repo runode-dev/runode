@@ -13,6 +13,10 @@ use runode_protocol::{
 use runode_types::{
     agent::{Agent, AgentKind, AgentState, Conversation},
     clipboard::{ClipboardAccess, ClipboardRead, ClipboardWrite},
+    container::{
+        ContainerAction, ContainerReply, ContainerRequest, ContainerStep, Engine, EngineId, EngineKind, Engines,
+        ResourceKind, Resources, Volume, WorkloadId, WorkloadKind,
+    },
     grid::GridSize,
     session::{DriveAction, Driver, SessionMeta},
     settings::TermSettings,
@@ -1230,6 +1234,44 @@ fn task_messages() {
     assert_eq!(sources[0].kind, TaskSourceKind::Unknown);
     assert_eq!(sources[0].tasks[0].description, None);
     assert!(!sources[0].truncated);
+}
+
+/// 容器的消息的 JSON 样子：问什么按 `ask` 分，做什么按 `action` 分，都平铺在 `request` 里。
+#[test]
+fn container_messages() {
+    fn round_trip<T: Serialize + serde::de::DeserializeOwned + PartialEq + std::fmt::Debug>(message: &T, json: &str) {
+        assert_eq!(serde_json::to_string(message).unwrap(), json);
+        assert_eq!(&serde_json::from_str::<T>(json).unwrap(), message);
+    }
+    let docker = EngineId { kind: EngineKind::Docker, context: "default".into() };
+    let ask = |request| ClientMsg::Containers { req: 1, request };
+    round_trip(&ask(ContainerRequest::Engines), r#"{"type":"containers","req":1,"request":{"ask":"engines"}}"#);
+    round_trip(
+        &ask(ContainerRequest::Watch { engine: docker.clone(), resource: ResourceKind::Images, seen: Some(7) }),
+        r#"{"type":"containers","req":1,"request":{"ask":"watch","engine":{"kind":"docker","context":"default"},"resource":"images","seen":7}}"#,
+    );
+    let stop = ContainerAction::Containers { ids: vec!["a1".into()], step: ContainerStep::Stop };
+    round_trip(
+        &ask(ContainerRequest::Act { engine: docker.clone(), action: stop }),
+        r#"{"type":"containers","req":1,"request":{"ask":"act","engine":{"kind":"docker","context":"default"},"action":"containers","ids":["a1"],"step":"stop"}}"#,
+    );
+    let workload = WorkloadId { kind: WorkloadKind::Deployment, namespace: "demo".into(), name: "web".into() };
+    round_trip(
+        &ContainerAction::ScaleWorkload { workload, replicas: 3 },
+        r#"{"action":"scale_workload","type":"deployment","namespace":"demo","name":"web","replicas":3}"#,
+    );
+    let reply = |reply| HostMsg::Containers { req: 1, reply };
+    let engine = Engine { id: docker, endpoint: "unix:///var/run/docker.sock".into(), current: true };
+    let engines = Engines { docker: Some("/usr/bin/docker".into()), kubectl: None, engines: vec![engine] };
+    round_trip(
+        &reply(ContainerReply::Engines(engines)),
+        r#"{"type":"containers","req":1,"reply":{"answer":"engines","docker":"/usr/bin/docker","engines":[{"kind":"docker","context":"default","endpoint":"unix:///var/run/docker.sock","current":true}]}}"#,
+    );
+    let volume = Volume { name: "html".into(), driver: "local".into(), project: None };
+    round_trip(
+        &reply(ContainerReply::Resources { resources: Resources::Volumes(vec![volume]) }),
+        r#"{"type":"containers","req":1,"reply":{"answer":"resources","resources":{"kind":"volumes","items":[{"name":"html","driver":"local"}]}}}"#,
+    );
 }
 
 /// 模拟器的消息的 JSON 样子：哪一台平铺在 `Simulator` 里，要做的事按 `action` 分。

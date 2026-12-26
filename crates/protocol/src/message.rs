@@ -38,6 +38,7 @@ pub use runode_types::{
 };
 use runode_types::{
     clipboard::ClipboardAccess,
+    container::{ContainerReply, ContainerRequest},
     grid::GridSize,
     session::SessionMeta,
     settings::TermSettings,
@@ -323,6 +324,9 @@ pub enum ClientMsg {
     /// 在 app 里打开宿主这台机器上的一台模拟器的画面，没开着的先开机，标题写 `name`。宿主转给 app 的界面，回
     /// `Done`；没有界面连着时回 `Error`。
     ShowSimulator { req: u32, simulator: SimulatorId, name: String },
+    /// 向宿主这台机器上的容器和 Kubernetes 问一件事或者做一件事，办完回 `HostMsg::Containers`；`Watch` 要等到有变化。
+    /// 宿主自己办，不转给界面。
+    Containers { req: u32, request: ContainerRequest },
     /// 在宿主这台机器上按 PATH 找 `programs` 这几个命令，回 `HostMsg::Commands`；`path` 是 shell 报告的
     /// PATH，为空时用登录 shell 配好的，问不到时用新起的 shell 会拿到的。`programs` 多于 `MAX_FIND_COMMANDS`
     /// 个时回 `Error`。宿主自己办，不转给界面。
@@ -773,6 +777,11 @@ pub enum HostMsg {
     SimulatorDownload {
         req: u32,
         download: SimulatorDownload,
+    },
+    /// 回 `ClientMsg::Containers`。
+    Containers {
+        req: u32,
+        reply: ContainerReply,
     },
     /// 回 `ClientMsg::FindCommands`：和请求里的 `programs` 一一对应，找到的是命令的文件名（Windows 上带着
     /// 扩展名，比如 `claude.cmd`），找不到的为 `None`。

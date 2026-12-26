@@ -19,6 +19,7 @@ const HOST_NAME: &str = if cfg!(debug_assertions) { "host-dev" } else { "host" }
 const SCREEN_NAME: &str = if cfg!(debug_assertions) { "screen-dev" } else { "screen" };
 /// 管手机模拟器的进程的 socket、锁和日志的名字，开发版和装好的版本分开。
 const SIMULATOR_NAME: &str = if cfg!(debug_assertions) { "simulator-dev" } else { "simulator" };
+const CONTAINERS_NAME: &str = if cfg!(debug_assertions) { "containers-dev" } else { "containers" };
 
 /// runode 的数据目录在家目录下的名字。
 const DATA_DIR: &str = ".runode";
@@ -207,6 +208,23 @@ impl Dirs {
     /// 由 runode 开机的 Android 模拟器自己的日志放在这个目录里，一台一个文件。
     pub fn emulator_logs_dir(&self) -> Option<PathBuf> {
         self.cache_file("emulators")
+    }
+
+    /// 管容器的进程（`runode --containers`）的 Unix socket，在 `runtime_dir` 里。路径太长、放不进 `sun_path` 时为
+    /// `None`。
+    pub fn containers_socket_file(&self) -> Option<PathBuf> {
+        let path = self.runtime_dir()?.join(format!("{CONTAINERS_NAME}.sock"));
+        fits_sun_path(&path).then_some(path)
+    }
+
+    /// 保证只有一个管容器的进程的锁文件，和 socket 放在一起。
+    pub fn containers_lock_file(&self) -> Option<PathBuf> {
+        Some(self.runtime_dir()?.join(format!("{CONTAINERS_NAME}.lock")))
+    }
+
+    /// 管容器的进程的日志。
+    pub fn containers_log_file(&self) -> Option<PathBuf> {
+        self.cache_file(&format!("{CONTAINERS_NAME}.log"))
     }
 
     /// 放宿主进程的 socket 和锁的目录，即 `data` 下的 `run`；有 `machine` 时是 `run` 下以它为名的子目录。
@@ -829,6 +847,7 @@ mod tests {
         assert_eq!(dirs.screen_socket_file(), Some(format!("/home/me/.runode/run/{SCREEN_NAME}.sock").into()));
         assert_eq!(dirs.screen_exe_file(), Some(format!("/home/me/.runode/{SCREEN_NAME}/runode").into()));
         assert_eq!(dirs.simulator_socket_file(), Some(format!("/home/me/.runode/run/{SIMULATOR_NAME}.sock").into()));
+        assert_eq!(dirs.containers_socket_file(), Some(format!("/home/me/.runode/run/{CONTAINERS_NAME}.sock").into()));
         assert_eq!(Dirs::default().host_socket_file(), None);
     }
 

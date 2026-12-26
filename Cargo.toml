@@ -38,6 +38,7 @@ runode-autostart = { path = "crates/autostart" }
 runode-ui = { path = "crates/ui" }
 runode-screen = { path = "crates/screen" }
 runode-simulator = { path = "crates/simulator" }
+runode-containers = { path = "crates/containers" }
 runode-speech = { path = "crates/speech", default-features = false }
 # libghostty-vt 的 Rust 绑定（MIT 或 Apache-2.0），取自子模块 vendor/libghostty-rs，即 runode-dev 对
 # libghostty-rs 的 fork 的 main 分支。它自成一个 workspace，不是本 workspace 的成员。
@@ -187,6 +188,10 @@ gpui_platform_macos = { path = "vendor/gpui_platform_macos" }
 
 [profile.dev.package."*"]
 opt-level = 2
+
+# 不优化时桌面 app 的 `__eh_frame` 超过 16 MB，macOS 的链接器装不下它的偏移，每次链接都警告。
+[profile.dev.package.runode]
+opt-level = 1
 
 # 发布构建。下面的数字在 M5 Max 上量，启动和内存用性能测量脚本（每个二进制 5 轮取中位数），
 # 体积是 runode 二进制的字节数，构建时间是从空的 target 目录开始的整次构建（受机器当时的负载

@@ -13,7 +13,10 @@ use runode_protocol::{
     },
     write_frame,
 };
-use runode_types::simulator::{SimulatorDownloadStep, SimulatorPlatform};
+use runode_types::{
+    container::ContainerRequest,
+    simulator::{SimulatorDownloadStep, SimulatorPlatform},
+};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
@@ -152,6 +155,9 @@ fn mobile_devices_cannot_answer_for_the_window_but_desktops_can() {
     let simulators = ClientMsg::ListSimulators { req: 1, platforms_only: false };
     assert!(simulators.remote_refusal(DeviceKind::Mobile).is_some());
     assert!(simulators.remote_refusal(DeviceKind::Desktop).is_some());
+    let containers = ClientMsg::Containers { req: 1, request: ContainerRequest::Engines };
+    assert!(containers.remote_refusal(DeviceKind::Mobile).is_some());
+    assert!(containers.remote_refusal(DeviceKind::Desktop).is_some());
     let step = SimulatorDownloadStep::Start { agreed: String::new() };
     let download =
         ClientMsg::DownloadSimulatorSystem { req: 1, platform: SimulatorPlatform::Ios, system: "27.3".into(), step };

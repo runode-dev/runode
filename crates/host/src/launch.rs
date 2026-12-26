@@ -87,6 +87,11 @@ pub fn launch_simulator(exe: &Path) -> io::Result<u32> {
     launch_with(exe, c"--simulator")
 }
 
+/// 用 `exe --containers` 拉起管容器的进程，返回它的 pid，不等它连上 socket。
+pub fn launch_containers(exe: &Path) -> io::Result<u32> {
+    launch_with(exe, c"--containers")
+}
+
 /// 拉起进程后最多等它这么久开好监听：刚换上的程序第一次跑时系统要先校验签名、扫描一遍。
 const START_TIMEOUT: Duration = Duration::from_secs(15);
 /// 等进程开好监听时隔多久试连一次。

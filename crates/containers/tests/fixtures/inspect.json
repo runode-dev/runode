@@ -1,0 +1,284 @@
+[
+    {
+        "Id": "a66b0af5d7dd7b5a6594abb8fb1f57fd4139311da1047b57e8da7e487be8936e",
+        "Created": "2026-12-26T07:22:44.692937957Z",
+        "Path": "/docker-entrypoint.sh",
+        "Args": [
+            "nginx",
+            "-g",
+            "daemon off;"
+        ],
+        "State": {
+            "Status": "running",
+            "Running": true,
+            "Paused": false,
+            "Restarting": false,
+            "OOMKilled": false,
+            "Dead": false,
+            "Pid": 1216,
+            "ExitCode": 0,
+            "Error": "",
+            "StartedAt": "2026-12-26T07:22:44.984321082Z",
+            "FinishedAt": "0001-01-01T00:00:00Z"
+        },
+        "Image": "sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8",
+        "ResolvConfPath": "/var/lib/docker/containers/a66b0af5d7dd7b5a6594abb8fb1f57fd4139311da1047b57e8da7e487be8936e/resolv.conf",
+        "HostnamePath": "/var/lib/docker/containers/a66b0af5d7dd7b5a6594abb8fb1f57fd4139311da1047b57e8da7e487be8936e/hostname",
+        "HostsPath": "/var/lib/docker/containers/a66b0af5d7dd7b5a6594abb8fb1f57fd4139311da1047b57e8da7e487be8936e/hosts",
+        "LogPath": "/var/lib/docker/containers/a66b0af5d7dd7b5a6594abb8fb1f57fd4139311da1047b57e8da7e487be8936e/a66b0af5d7dd7b5a6594abb8fb1f57fd4139311da1047b57e8da7e487be8936e-json.log",
+        "Name": "/shop-web-1",
+        "RestartCount": 0,
+        "Driver": "overlayfs",
+        "Platform": "linux",
+        "MountLabel": "",
+        "ProcessLabel": "",
+        "AppArmorProfile": "",
+        "ExecIDs": null,
+        "HostConfig": {
+            "Binds": [
+                "shop_html:/usr/share/nginx/html:rw"
+            ],
+            "ContainerIDFile": "",
+            "LogConfig": {
+                "Type": "json-file",
+                "Config": {}
+            },
+            "NetworkMode": "shop_default",
+            "PortBindings": {
+                "443/tcp": [
+                    {
+                        "HostIp": "127.0.0.1",
+                        "HostPort": "8443"
+                    }
+                ],
+                "80/tcp": [
+                    {
+                        "HostIp": "",
+                        "HostPort": "8081"
+                    }
+                ]
+            },
+            "RestartPolicy": {
+                "Name": "no",
+                "MaximumRetryCount": 0
+            },
+            "AutoRemove": false,
+            "VolumeDriver": "",
+            "VolumesFrom": null,
+            "ConsoleSize": [
+                0,
+                0
+            ],
+            "CapAdd": null,
+            "CapDrop": null,
+            "CgroupnsMode": "private",
+            "Dns": null,
+            "DnsOptions": null,
+            "DnsSearch": null,
+            "ExtraHosts": [],
+            "GroupAdd": null,
+            "IpcMode": "private",
+            "Cgroup": "",
+            "Links": null,
+            "OomScoreAdj": 0,
+            "PidMode": "",
+            "Privileged": false,
+            "PublishAllPorts": false,
+            "ReadonlyRootfs": false,
+            "SecurityOpt": null,
+            "UTSMode": "",
+            "UsernsMode": "",
+            "ShmSize": 67108864,
+            "Runtime": "runc",
+            "Isolation": "",
+            "CpuShares": 0,
+            "Memory": 0,
+            "NanoCpus": 0,
+            "CgroupParent": "",
+            "BlkioWeight": 0,
+            "BlkioWeightDevice": null,
+            "BlkioDeviceReadBps": null,
+            "BlkioDeviceWriteBps": null,
+            "BlkioDeviceReadIOps": null,
+            "BlkioDeviceWriteIOps": null,
+            "CpuPeriod": 0,
+            "CpuQuota": 0,
+            "CpuRealtimePeriod": 0,
+            "CpuRealtimeRuntime": 0,
+            "CpusetCpus": "",
+            "CpusetMems": "",
+            "Devices": null,
+            "DeviceCgroupRules": null,
+            "DeviceRequests": null,
+            "MemoryReservation": 0,
+            "MemorySwap": 0,
+            "MemorySwappiness": null,
+            "OomKillDisable": null,
+            "PidsLimit": null,
+            "Ulimits": null,
+            "CpuCount": 0,
+            "CpuPercent": 0,
+            "IOMaximumIOps": 0,
+            "IOMaximumBandwidth": 0,
+            "MaskedPaths": [
+                "/proc/acpi",
+                "/proc/asound",
+                "/proc/interrupts",
+                "/proc/kcore",
+                "/proc/keys",
+                "/proc/latency_stats",
+                "/proc/sched_debug",
+                "/proc/scsi",
+                "/proc/timer_list",
+                "/proc/timer_stats",
+                "/sys/devices/virtual/powercap",
+                "/sys/firmware"
+            ],
+            "ReadonlyPaths": [
+                "/proc/bus",
+                "/proc/fs",
+                "/proc/irq",
+                "/proc/sys",
+                "/proc/sysrq-trigger"
+            ]
+        },
+        "Storage": {
+            "RootFS": {
+                "Snapshot": {
+                    "Name": "overlayfs"
+                }
+            }
+        },
+        "Mounts": [
+            {
+                "Type": "volume",
+                "Name": "shop_html",
+                "Source": "/var/lib/docker/volumes/shop_html/_data",
+                "Destination": "/usr/share/nginx/html",
+                "Driver": "local",
+                "Mode": "rw",
+                "RW": true,
+                "Propagation": ""
+            }
+        ],
+        "Config": {
+            "Hostname": "a66b0af5d7dd",
+            "Domainname": "",
+            "User": "",
+            "AttachStdin": false,
+            "AttachStdout": true,
+            "AttachStderr": true,
+            "ExposedPorts": {
+                "443/tcp": {},
+                "80/tcp": {}
+            },
+            "Tty": false,
+            "OpenStdin": false,
+            "StdinOnce": false,
+            "Env": [
+                "API_KEY=not-a-secret",
+                "APP_ENV=dev",
+                "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+                "NGINX_VERSION=1.31.11",
+                "PKG_RELEASE=1",
+                "DYNPKG_RELEASE=1",
+                "NJS_VERSION=1.0.2",
+                "NJS_RELEASE=1",
+                "ACME_VERSION=0.4.2"
+            ],
+            "Cmd": [
+                "nginx",
+                "-g",
+                "daemon off;"
+            ],
+            "Image": "nginx:alpine",
+            "Volumes": null,
+            "WorkingDir": "/",
+            "Entrypoint": [
+                "/docker-entrypoint.sh"
+            ],
+            "Labels": {
+                "com.docker.compose.config-hash": "e465d6010b97165d003a5843d9fd66eb2e8416006b8df1b3e6d1c48eadd449a7",
+                "com.docker.compose.container-number": "1",
+                "com.docker.compose.depends_on": "cache:service_started:false",
+                "com.docker.compose.image": "sha256:a8fb18930226142341addf4d27fec1a9960d21391d1240e3ece1a2b694624ec8",
+                "com.docker.compose.oneoff": "False",
+                "com.docker.compose.project": "shop",
+                "com.docker.compose.project.config_files": "/tmp/runode-vm-spike/proj/compose.yaml",
+                "com.docker.compose.project.working_dir": "/tmp/runode-vm-spike/proj",
+                "com.docker.compose.service": "web",
+                "com.docker.compose.version": "5.8.1",
+                "maintainer": "NGINX Docker Maintainers <docker-maint@nginx.com>"
+            },
+            "StopSignal": "SIGQUIT"
+        },
+        "NetworkSettings": {
+            "SandboxID": "d43edb550f868e3ce6a962a9588a3625ac33b31a63643ade13a8f845b8a1d47f",
+            "SandboxKey": "/var/run/docker/netns/d43edb550f86",
+            "Ports": {
+                "443/tcp": [
+                    {
+                        "HostIp": "127.0.0.1",
+                        "HostPort": "8443"
+                    }
+                ],
+                "80/tcp": [
+                    {
+                        "HostIp": "0.0.0.0",
+                        "HostPort": "8081"
+                    },
+                    {
+                        "HostIp": "::",
+                        "HostPort": "8081"
+                    }
+                ]
+            },
+            "Networks": {
+                "shop_default": {
+                    "IPAMConfig": null,
+                    "Links": null,
+                    "Aliases": [
+                        "shop-web-1",
+                        "web"
+                    ],
+                    "DriverOpts": null,
+                    "GwPriority": 0,
+                    "NetworkID": "f1de4f8cdf5e9426621789d66ffbfc8337b65860f10bf7b3392d36773fa0622a",
+                    "EndpointID": "3a5cde9f065fb6b6b1a6b6b1f3d6ce3822bbad279cd2950c277b15fa7d0cceb3",
+                    "Gateway": "172.18.0.1",
+                    "IPAddress": "172.18.0.2",
+                    "MacAddress": "fe:db:1f:78:85:b8",
+                    "IPPrefixLen": 16,
+                    "IPv6Gateway": "",
+                    "GlobalIPv6Address": "",
+                    "GlobalIPv6PrefixLen": 0,
+                    "DNSNames": [
+                        "shop-web-1",
+                        "web",
+                        "a66b0af5d7dd"
+                    ]
+                }
+            }
+        },
+        "ImageManifestDescriptor": {
+            "mediaType": "application/vnd.oci.image.manifest.v1+json",
+            "digest": "sha256:a8fb18930226142341addf4d27fec1a9960d21391d1240e3ece1a2b694624ec8",
+            "size": 2499,
+            "annotations": {
+                "com.docker.official-images.bashbrew.arch": "arm64v8",
+                "org.opencontainers.image.base.digest": "sha256:5b4629e2c32dfdd9adb46331d0e33917c1645fd8ddac0ff9c970901dcbd6bf1d",
+                "org.opencontainers.image.base.name": "nginx:1.31.11-alpine-slim",
+                "org.opencontainers.image.created": "2026-12-09T21:29:22Z",
+                "org.opencontainers.image.revision": "0f97ccfcfb9b2c1947583e741d33ee2535953ffa",
+                "org.opencontainers.image.source": "https://github.com/nginx/docker-nginx.git#0f97ccfcfb9b2c1947583e741d33ee2535953ffa:mainline/alpine",
+                "org.opencontainers.image.url": "https://hub.docker.com/_/nginx",
+                "org.opencontainers.image.version": "1.31.11-alpine"
+            },
+            "platform": {
+                "architecture": "arm64",
+                "os": "linux",
+                "variant": "v8"
+            }
+        }
+    }
+]

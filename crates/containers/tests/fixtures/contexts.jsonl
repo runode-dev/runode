@@ -1,0 +1,2 @@
+{"Current":false,"Description":"Docker on the build server","DockerEndpoint":"ssh://root@build.example","Error":"","Name":"build"}
+{"Current":true,"Description":"Current DOCKER_HOST based configuration","DockerEndpoint":"unix:///var/run/docker.sock","Error":"","Name":"default"}

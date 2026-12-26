@@ -133,8 +133,8 @@ pub fn bonjour_txt(fingerprint: &[u8; FINGERPRINT_LEN]) -> [(&'static str, Strin
 pub const PAIRING_URI_PREFIX: &str = "runode://pair?";
 
 impl crate::ClientMsg {
-    /// 经远程访问连来的 `kind` 设备不能发的请求：管宿主本身的谁都不能发，叫窗口打开这台电脑上的路径的（`OpenPaths`）
-    /// 和用这台电脑上的模拟器的也是，只有桌面才该做的（替窗口回话、改宿主的选项和终端主题）手机不能发。返回
+    /// 经远程访问连来的 `kind` 设备不能发的请求：管宿主本身的、用这台电脑上的模拟器和容器的、叫窗口打开这台电脑上的
+    /// 路径的（`OpenPaths`）谁都不能发，只有桌面才该做的（替窗口回话、改宿主的选项和终端主题）手机不能发。返回
     /// 「不能做什么」那半句，宿主回的 `HostMsg::Error` 写成 `a remote device cannot <这半句>`；能发的为 `None`。
     /// 回的 `Error` 不带 `req` 和会话。每种消息都列出来、不用通配：新加的消息在这里定下远程设备能不能发。
     pub fn remote_refusal(&self, kind: DeviceKind) -> Option<&'static str> {
@@ -151,6 +151,8 @@ impl crate::ClientMsg {
             | CreateSimulator { .. }
             | DownloadSimulatorSystem { .. }
             | ShowSimulator { .. } => Some("use this computer's simulators"),
+            // 能用 docker 就等于有这台电脑的 root 权限。
+            Containers { .. } => Some("use this computer's containers"),
             UiReply { .. } if mobile => Some("answer for the runode window"),
             SetOptions { .. } if mobile => Some("change the host's options"),
             SetTheme { .. } if mobile => Some("change the terminal theme"),

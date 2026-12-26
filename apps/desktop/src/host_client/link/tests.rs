@@ -5,7 +5,10 @@ use std::time::{Duration, Instant};
 use runode_host::Host;
 #[cfg(unix)]
 use runode_terminal::session::Session;
-use runode_types::simulator::{SimulatorDownload, SimulatorDownloadStep, SimulatorId, SimulatorPlatform};
+use runode_types::{
+    container::{ContainerReply, ContainerRequest},
+    simulator::{SimulatorDownload, SimulatorDownloadStep, SimulatorId, SimulatorPlatform},
+};
 
 use super::{
     reader::{dispatch, output, snapshot},
@@ -782,6 +785,20 @@ fn answers_about_simulators_reach_who_asked() {
     let step = SimulatorDownloadStep::Check;
     let state = link.request(|req| ClientMsg::DownloadSimulatorSystem { req, platform, system: text(), step }, WAIT);
     assert!(matches!(state, Ok(HostMsg::SimulatorDownload { .. })), "{state:?}");
+}
+
+/// 关于容器的回话交得到问的一方。
+#[test]
+fn answers_about_containers_reach_who_asked() {
+    let link = fake_host(move |mut stream| {
+        while let Ok(Some(frame)) = read_frame(&mut stream) {
+            if let Ok(ClientMsg::Containers { req, .. }) = frame.message::<ClientMsg>() {
+                answer(&mut stream, &HostMsg::Containers { req, reply: ContainerReply::Done });
+            }
+        }
+    });
+    let done = link.request(|req| ClientMsg::Containers { req, request: ContainerRequest::Engines }, WAIT);
+    assert!(matches!(done, Ok(HostMsg::Containers { .. })), "{done:?}");
 }
 
 /// 列命令和看板的请求超时只撤掉这一条：宿主另起线程办它们，卡住的只是那个线程，连接照用，会话不收到

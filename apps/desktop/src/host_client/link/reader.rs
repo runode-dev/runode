@@ -108,6 +108,7 @@ pub(super) fn dispatch(inner: &Inner, generation: u64, mut message: HostMsg) {
         message @ (HostMsg::Tasks { req, .. }
         | HostMsg::Shells { req, .. }
         | HostMsg::Simulators { req, .. }
+        | HostMsg::Containers { req, .. }
         | HostMsg::SimulatorSystems { req, .. }
         | HostMsg::SimulatorCreated { req, .. }
         | HostMsg::SimulatorDownload { req, .. }

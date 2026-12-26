@@ -29,11 +29,11 @@ mod browse;
 mod git;
 #[cfg(unix)]
 mod handoff;
+mod helpers;
 mod idle;
 mod launch;
 mod server;
 mod session;
-mod simulators;
 mod todos;
 mod workspaces;
 
@@ -58,7 +58,9 @@ pub use handoff::{
 pub use idle::Stopped;
 #[cfg(unix)]
 pub use launch::{STATUS_FD, Successor, launch_successor};
-pub use launch::{connect_or_launch, disclaim_responsibility, launch, launch_screen, launch_simulator};
+pub use launch::{
+    connect_or_launch, disclaim_responsibility, launch, launch_containers, launch_screen, launch_simulator,
+};
 pub use runode_protocol::{BuildId, ClientMsg, HandoffRefusal, HostMsg, Placement, SessionId};
 use runode_types::{clipboard::ClipboardAccess, grid::GridSize, settings::TermSettings, shell::IntegrationMode};
 #[cfg(windows)]

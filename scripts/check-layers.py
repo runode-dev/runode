@@ -19,6 +19,7 @@ ONLY = {
     "runode-protocol": {"runode-types"},
     "runode-agent": {"runode-types", "runode-subprocess"},
     "runode-simulator": {"runode-types", "runode-subprocess"},
+    "runode-containers": {"runode-types", "runode-subprocess"},
     "runode-agent-skill": {"runode-paths"},
     "runode-android-tunnel": set(),
 }
