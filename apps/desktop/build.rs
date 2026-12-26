@@ -105,6 +105,8 @@ fn prepare_conpty() {
     let build = out.ancestors().find(|dir| dir.ends_with("build")).expect("cargo build directory");
     let destination = build.parent().expect("cargo profile directory");
     let status = Command::new("powershell.exe")
+        // 从 PowerShell 7 里编译时这里指着它的模块，Windows 自带的这一版载不了，连 Get-FileHash 都找不到。
+        .env_remove("PSModulePath")
         .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
         .arg(script)
         .arg("-Destination")
