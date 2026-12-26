@@ -137,13 +137,16 @@ cmd_engine() {
     # 打好的 .app 签过名，已经有这个权限。
     codesign -d --entitlements - "$BIN" 2>/dev/null | grep -qF com.apple.security.virtualization ||
         codesign -f -s - --entitlements "$ROOT/apps/desktop/runode.entitlements" "$BIN" 2>/dev/null
-    local arch image dir="$SANDBOX/.runode/engine$DEV"
+    local arch image sha256 dir="$SANDBOX/.runode/engine$DEV"
     arch="$(uname -m)"
-    image="${CARGO_TARGET_DIR:-$ROOT/target}/vm-image/runode-vm-$(cat "$ROOT/crates/linux-vm/image/VERSION")-${arch/arm64/aarch64}.tar.xz"
+    image="${CARGO_TARGET_DIR:-$ROOT/target}/vm-image/runode-vm-local-${arch/arm64/aarch64}.tar.xz"
     [ -e "$image" ] || { echo "没有 ${image}，启用时从 ghcr.io 或 docker.io 下载"; return; }
+    sha256="$(shasum -a 256 "$image" | cut -d' ' -f1)"
+    grep -qF "$sha256" "$ROOT/crates/linux-vm/image/PUBLISHED" ||
+        { echo "PUBLISHED 里没写 ${image}，启用时从 ghcr.io 或 docker.io 下载"; return; }
     mkdir -p "$dir"
-    # 下载时认这个名字：校验值的前 12 位。大小和校验值对不上的会当成坏的重新下载。
-    cp "$image" "$dir/$(shasum -a 256 "$image" | cut -c1-12).part"
+    # 下载时认这个名字：校验值的前 12 位。
+    cp "$image" "$dir/${sha256:0:12}.part"
     echo "可以起 host 或 app 了，镜像用 $image"
 }
 

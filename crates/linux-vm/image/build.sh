@@ -2,7 +2,7 @@
 # 做 runode 自带引擎的虚拟机镜像：先把里面的头一个进程（runode-vm-guest）编成静态的 Linux 程序，再在一个用完就删的
 # Alpine 容器里装好软件包，打成 target/vm-image/runode-vm-<版本>-<架构>.tar.xz，里面是内核、initramfs、只读的
 # 根文件系统，以及装了哪些软件包的清单。Windows 上用的是 WSL 的发行版，内核由 WSL 带，只打一份根文件系统：
-# target/vm-image/runode-wsl-<版本>-<架构>.tar.xz。版本在旁边的 VERSION 里，内容一变就加一。
+# target/vm-image/runode-wsl-<版本>-<架构>.tar.xz。版本从 VM_VERSION 取，不给时是 local；CI 发布时给的是标签里的。
 #
 # 用法：crates/linux-vm/image/build.sh [aarch64|x86_64|wsl-x86_64 ...]
 # 默认做这台电脑的架构的虚拟机镜像。要能用的 docker，哪台主机、什么架构的都行：软件包是按目标架构装的，不在里面跑。
@@ -10,7 +10,7 @@ set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo="$(cd "$here/../../.." && pwd)"
-version="$(cat "$here/VERSION")"
+version="${VM_VERSION:-local}"
 if (($# == 0)); then
   case "$(uname -m)" in
     arm64 | aarch64) set -- aarch64 ;;
@@ -45,5 +45,6 @@ for target in "$@"; do
   COPYFILE_DISABLE=1 tar -C "$stage" -cf - assemble.sh packages packages-vm wsl.conf guest |
     docker run --rm -i alpine:3.25 sh -c 'mkdir /in && tar -C /in -xf - && exec sh /in/assemble.sh "$@"' sh "$arch" "$kind" >"$archive.part"
   mv "$archive.part" "$archive"
-  echo "已生成 ${archive}（$(du -h "$archive" | cut -f1)），SHA-256 $(shasum -a 256 "$archive" | cut -d' ' -f1)"
+  echo "已生成 ${archive}，把 PUBLISHED 里这种架构的换成下面一行，编出来的 app 就用它："
+  "$here/list.sh" "$archive"
 done

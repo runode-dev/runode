@@ -1,11 +1,11 @@
 # 做自带的 Docker 引擎用的虚拟机镜像和 WSL 的根文件系统，发布给 app 下载。两种跑法：
 #
-#   - 推 `vm-<版本>` 标签（版本是 crates/linux-vm/image/VERSION 里的）：做好以后推到 ghcr.io 和 docker.io，再建同名的
-#     Release，说明里写装了哪些软件包、源码在哪，仓库里的镜像指着它；
+#   - 给 main 上的提交推 `vm-<版本>` 标签，版本是没用过的下一个数：做好以后推到 ghcr.io 和 docker.io，再建同名的
+#     Release，说明里写装了哪些软件包、源码在哪，仓库里的镜像指着它；最后把 app 换到新的镜像；
 #   - 在 Actions 页面手动运行：只做镜像，不发布，产物下载下来看。
 #
-# app 按大小和 SHA-256 认镜像，发布以后把运行页面上列出的写进 runode-linux-vm 的 `Package::source`，app 才换到新的。
-# 所以先发布镜像，再把换镜像的提交推到 main。
+# app 按大小和 SHA-256 认镜像，它们写在 crates/linux-vm/image/PUBLISHED 里，编进 app；发布成功以后由这里提交到 main。改了
+# `wire::VERSION` 的提交推到 main 后，测试要到这时才通过，那之前发不了版。
 #
 # 推 ghcr.io 用 GITHUB_TOKEN，包的设置里要让这个仓库能写。推 docker.io 要在仓库的 Secrets 里配：
 #   DOCKERHUB_TOKEN  Docker Hub 上 runode 账号的访问令牌，权限选 Read & Write
@@ -13,7 +13,7 @@ name: VM image
 
 on:
   push:
-    tags: ["vm-[0-9]*"]
+    tags: ["vm-[0-9]+"]
   workflow_dispatch:
 
 concurrency:
@@ -26,33 +26,37 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    outputs:
+      published: ${{ steps.list.outputs.published }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       # 软件包随时在更新，重做出来的 SHA-256 不一样，盖掉发布过的版本会让装好的 app 下载不到。
-      - name: 核对版本
+      # 做好的要给 main 上的 app 用，不能带着 main 上没有的改动。
+      - name: 核对标签
         if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          version=$(cat crates/linux-vm/image/VERSION)
-          [ "$GITHUB_REF_NAME" = "vm-$version" ] || { echo "::error::标签是 $GITHUB_REF_NAME，VERSION 里是 $version"; exit 1; }
           if gh release view "$GITHUB_REF_NAME" --json url --jq .url; then
-            echo "::error::这个版本已经发布过，把 VERSION 加一再发"
+            echo "::error::这个版本已经发布过，换下一个数再发"
             exit 1
           fi
+          ahead=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_REF_NAME" --jq .ahead_by)
+          [ "$ahead" = 0 ] || { echo "::error::标签指着的提交不在 main 上"; exit 1; }
+          echo "VM_VERSION=${GITHUB_REF_NAME#vm-}" >> "$GITHUB_ENV"
       # cargo 读依赖树要 libghostty-vt 的清单；镜像里用不到它。
       - name: 拉 libghostty-rs 子模块
         run: git submodule update --init --depth 1 vendor/libghostty-rs
       - name: 做镜像
         run: make vm-image VM_ARCH="aarch64 x86_64 wsl-x86_64"
       - name: 列出大小和 SHA-256
+        id: list
         run: |
-          cd target/vm-image
-          for image in *.tar.xz; do
-            echo "$image $(stat -c %s "$image") $(sha256sum < "$image" | cut -d' ' -f1)" | tee -a "$GITHUB_STEP_SUMMARY"
-          done
+          published=$(crates/linux-vm/image/list.sh target/vm-image/*.tar.xz)
+          echo "$published" | tee -a "$GITHUB_STEP_SUMMARY"
+          printf 'published<<END\n%s\nEND\n' "$published" >> "$GITHUB_OUTPUT"
       - name: 写 Release 的说明
         run: crates/linux-vm/image/notes.sh target/vm-image/*.tar.xz > target/vm-image/notes.md
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -91,7 +95,7 @@ jobs:
           printf '%s' "$GH_TOKEN" | oras login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           printf '%s' "$DOCKERHUB_TOKEN" | oras login docker.io -u runode --password-stdin
       - name: 推到 ghcr.io 和 docker.io
-        run: crates/linux-vm/image/push.sh
+        run: VM_VERSION="${GITHUB_REF_NAME#vm-}" crates/linux-vm/image/push.sh
 
   release:
     needs: push
@@ -110,3 +114,38 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --latest=false \
             --title "Engine image ${GITHUB_REF_NAME#vm-}" --notes-file notes.md
+
+  # 提交时 main 上刚好又推了别的，推不上去：在运行页面点 Re-run failed jobs。
+  pin:
+    needs: [build, release]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+      - name: 把 app 换到新的镜像
+        env:
+          PUBLISHED: ${{ needs.build.outputs.published }}
+        run: |
+          version=${GITHUB_REF_NAME#vm-}
+          current=$(sed -n '1s/^runode-vm-\([0-9]*\)-.*/\1/p' crates/linux-vm/image/PUBLISHED)
+          if ((version <= current)); then
+            echo "::notice::main 上已经是版本 $current"
+            exit
+          fi
+          echo "$PUBLISHED" > crates/linux-vm/image/PUBLISHED
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -a -m "chore: 引擎换上版本 $version 的系统镜像" \
+            -m "- 发布镜像的 CI 提交的，装了哪些软件包写在 $GITHUB_REF_NAME 的 Release 里。" \
+            -m "Verified: 两个仓库里的都不登录取得到"
+          git push origin main
+      # 用 GITHUB_TOKEN 推的提交不会自己触发 CI。
+      - name: 给这个提交跑 CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run ci.yml --ref main

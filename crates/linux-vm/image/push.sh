@@ -2,13 +2,13 @@
 # 把 build.sh 做好的两种架构的虚拟机镜像和 WSL 的根文件系统推到 app 下载它们的仓库。存进去的就是那个 tar.xz，不是能
 # docker run 的镜像：app 按它的 SHA-256 取。推完核对不登录也取得到。
 #
-# 用法：crates/linux-vm/image/push.sh [仓库 ...]
+# 用法：VM_VERSION=<版本> crates/linux-vm/image/push.sh [仓库 ...]
 # 默认推到 ghcr.io 和 docker.io。要有 oras，两边都先用 `oras login` 或 `docker login` 登录过。ghcr.io 上头一次推的是私有的，
 # 要到网页上改成公开。
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-version="$(cat "$here/VERSION")"
+version="${VM_VERSION:?要推的版本}"
 (($#)) || set -- ghcr.io/runode-dev/engine docker.io/runode/engine
 
 # 要在镜像所在的目录里推：写了路径的，仓库里记的文件名也带着路径。

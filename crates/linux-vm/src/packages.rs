@@ -1,6 +1,7 @@
 //! 引擎要下载的文件。每样按大小和 SHA-256 核对，核对过、解开了才放到正式的位置。
 
 use std::{
+    env::consts::ARCH,
     fs,
     io::{self, Read},
     path::{Path, PathBuf},
@@ -21,6 +22,9 @@ const REGISTRIES: [(&str, &str); 2] = [
         "https://registry-1.docker.io/v2/runode/engine",
     ),
 ];
+
+/// 发布了的镜像，一行一份：文件名、字节数、SHA-256、它的 `wire::VERSION`。由发布它们的 CI 改写。
+const IMAGES: &str = include_str!("../image/PUBLISHED");
 
 const UNPACK_LIMIT: Duration = Duration::from_secs(120);
 
@@ -53,6 +57,13 @@ impl Source {
                 .collect(),
         }
     }
+}
+
+/// `IMAGES` 里文件名以 `kind` 开头、给 `arch` 架构的那份。
+fn image(kind: &str, arch: &str) -> Option<Source> {
+    let line = IMAGES.lines().find(|line| line.starts_with(kind) && line.contains(arch))?;
+    let mut words = line.split(' ').skip(1);
+    Some(Source { url: None, size: words.next()?.parse().ok()?, sha256: words.next()? })
 }
 
 impl Package {
@@ -91,11 +102,7 @@ impl Package {
     #[cfg(windows)]
     fn source(self) -> Source {
         match self {
-            Self::Image => Source {
-                url: None,
-                size: 40_333_140,
-                sha256: "a601df914fe98d5e292cff68373372ebb3f678ab2e003ff9312fcc5c5cfeea05",
-            },
+            Self::Image => image("runode-wsl", ARCH).expect("a listed image"),
             Self::K3s => Source {
                 url: Some("https://github.com/k3s-io/k3s/releases/download/v1.37.4%2Bk3s1/k3s"),
                 size: 81_477_794,
@@ -132,16 +139,7 @@ impl Package {
     #[cfg(not(windows))]
     fn source(self) -> Source {
         match (self, cfg!(target_arch = "aarch64")) {
-            (Self::Image, true) => Source {
-                url: None,
-                size: 67_316_140,
-                sha256: "96b29ccb792d07cc70eb46178705cdeafc75b272a4a4a6f6bd258d43705d5e53",
-            },
-            (Self::Image, false) => Source {
-                url: None,
-                size: 83_649_456,
-                sha256: "6c6f0dfc1a260a76dd719cc64cd012702c49cc01c2870e3a4092b432aeb0844a",
-            },
+            (Self::Image, _) => image("runode-vm", ARCH).expect("a listed image"),
             (Self::K3s, true) => Source {
                 url: Some("https://github.com/k3s-io/k3s/releases/download/v1.37.4%2Bk3s1/k3s-arm64"),
                 size: 73_728_162,
@@ -352,6 +350,18 @@ pub(crate) fn pretend_installed(root: &Path, package: Package) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_image_is_listed() {
+        for (kind, arch) in [("runode-vm", "aarch64"), ("runode-vm", "x86_64"), ("runode-wsl", "x86_64")] {
+            let source = image(kind, arch).unwrap();
+            assert!(source.size > 0 && source.sha256.len() == 64, "{kind} {arch}");
+        }
+        for line in IMAGES.lines() {
+            let wire = line.rsplit(' ').next().unwrap();
+            assert_eq!(wire, crate::wire::VERSION.to_string(), "{line}: publish images that speak this version");
+        }
+    }
 
     #[test]
     fn a_damaged_download_is_thrown_away() {
