@@ -517,7 +517,7 @@ cmd_lint_changed() {
 cmd_perf() {
     need_serial
     local apk="$STATE/perf.apk" tools ms mb i best="" memory="" judge=1 bad=0
-    tools="$(find "$SDK/build-tools" -mindepth 1 -maxdepth 1 | sort -V | tail -n 1)"
+    tools="$(find "$SDK/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
     # shellcheck disable=SC2064 # 现在就展开：退出时局部变量已经没了
     trap "rm -f '$apk'" EXIT
     [ -f "$HOME/.android/debug.keystore" ] || die "没有调试密钥，先 android.sh install 一次"
