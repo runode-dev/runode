@@ -1,5 +1,7 @@
 package dev.runode.mobile.features.ui
 
+import android.os.ParcelFileDescriptor
+import android.util.Log
 import android.view.View
 import android.view.WindowInsets
 import androidx.compose.ui.platform.LocalView
@@ -60,6 +62,8 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TestWatcher
+import org.junit.runner.Description
 import org.junit.runner.RunWith
 
 /** 视图模型只在主线程上用。 */
@@ -82,10 +86,28 @@ private val shell = SessionInfo(sessionB, smallGrid, SessionMeta(fallbackTitle =
 private const val question = " Bash command\n\n   rm -rf build\n   Remove the build directory\n\n Do you want to proceed?\n" +
     " ❯ 1. Yes\n   2. Yes, and don't ask again for rm commands\n   3. No, and tell Claude what to do differently (esc)\n"
 
+/**
+ * 测试没过时，把系统那边的输入法、窗口和最前面那个页面的状态逐行记进 logcat：软键盘由系统和输入法两个进程一起弹，
+ * 卡在哪一步在 app 里看不到。
+ */
+class SystemStateOnFailure : TestWatcher() {
+    override fun failed(e: Throwable, description: Description) {
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        for (service in listOf("input_method", "window", "activity top")) {
+            Log.i("SystemState", "dumpsys $service")
+            ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand("dumpsys $service"))
+                .bufferedReader().forEachLine { Log.i("SystemState", it) }
+        }
+    }
+}
+
 /** 首页、会话列表、终端页和配对页接上假连接、假配对后的样子和操作。 */
 @RunWith(AndroidJUnit4::class)
 class AppScreensTests {
     @get:Rule val compose = createComposeRule()
+
+    /** 要在页面关掉之前记，所以排在 [compose] 里层。 */
+    @get:Rule(order = 1) val systemState = SystemStateOnFailure()
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val machine = machineRecord(name = "Studio")
