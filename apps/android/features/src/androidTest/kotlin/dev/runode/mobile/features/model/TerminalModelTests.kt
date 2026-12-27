@@ -228,6 +228,19 @@ class TerminalModelTests {
         assertTrue(link.sent.isEmpty())
     }
 
+    /** 带着尺寸连上、还没 Attached 时视图又变了大小（按键栏排进来）：Attached 以后按新的尺寸补发。 */
+    @Test fun fitChangedWhileAttachingIsSentOnceAttached() = onMain {
+        val model = TerminalModel(sessionA, UiText.Raw("zsh"), link = link, ownerHint = SizeOwnerHint.None) {}
+        model.updateFitSize(fit)
+        model.handle(HostEvent.Ready(1u))
+        val shorter = fit.copy(rows = 27u)
+        model.updateFitSize(shorter)
+        assertEquals(listOf<ClientMsg>(attach(fit)), link.sent)
+        link.clearSent()
+        model.handle(attached(5u, size = fit))
+        assertEquals(claim(shorter), link.sent)
+    }
+
     @Test fun sessionsShownOnTheMachineFollowIt() = onMain {
         val model = followingModel()
         assertEquals(listOf<ClientMsg>(attach()), link.sent)
@@ -413,6 +426,45 @@ class TerminalModelTests {
         model.handle(message(HostMsg.Resync(sessionA, "slow")))
         model.handle(attached(9u))
         assertEquals(listOf<ClientMsg>(attach()), link.sent)
+    }
+
+    /** 适配着的时候 Resync，等 Attached 时视图变了大小：Attached 以后按新的尺寸要。 */
+    @Test fun fitChangedDuringResyncIsClaimed() = onMain {
+        val model = followingModel()
+        model.sizePreference = SizePreference.FitPhone
+        model.handle(message(HostMsg.Resync(sessionA, "slow")))
+        model.updateFitSize(rotated)
+        link.clearSent()
+        model.handle(attached(9u))
+        assertEquals(claim(rotated), link.sent)
+    }
+
+    /** 断线重连后只让宿主记着尺寸的时候 Resync，等 Attached 时视图变了大小：补发 Resize，不发 Focus。 */
+    @Test fun fitChangedDuringResyncAfterReconnectingIsNotClaimed() = onMain {
+        val model = followingModel()
+        model.sizePreference = SizePreference.FitPhone
+        model.handle(lost())
+        model.handle(HostEvent.Ready(2u))
+        model.handle(attached(7u))
+        model.handle(message(HostMsg.Resync(sessionA, "slow")))
+        model.updateFitSize(rotated)
+        link.clearSent()
+        model.handle(attached(9u))
+        assertEquals(listOf<ClientMsg>(ClientMsg.Resize(sessionA, rotated)), link.sent)
+    }
+
+    /** 断线重连上了视图才第一次报尺寸：只让宿主记下，不发 Focus 抢尺寸。 */
+    @Test fun firstFitAfterReconnectingIsNotClaimed() = onMain {
+        val model = TerminalModel(sessionA, UiText.Raw("zsh"), link = link, ownerHint = SizeOwnerHint.None) {}
+        model.sizePreference = SizePreference.FitPhone
+        model.handle(HostEvent.Ready(1u))
+        model.handle(attached(5u))
+        model.handle(lost())
+        model.handle(HostEvent.Ready(2u))
+        model.handle(attached(7u))
+        link.clearSent()
+        model.updateFitSize(fit)
+        assertEquals(listOf<ClientMsg>(ClientMsg.Resize(sessionA, fit)), link.sent)
     }
 
     /**

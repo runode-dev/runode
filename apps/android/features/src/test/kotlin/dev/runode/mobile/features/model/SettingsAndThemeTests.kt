@@ -404,10 +404,12 @@ private class ClaudeReference {
 
 class ClaudeWheelPacerTests {
     /**
-     * 拖动（每 8 毫秒报一次）：慢慢往上、快速往上、来回抖、再往下甩。Claude Code 最后滚的总行数和手指要的一样，中途也
-     * 从不进 wheelMode。
+     * 拖动（每 8 毫秒报一次）：慢慢往上、快速往上、来回抖、再往下甩。每批事件在路上耽搁的时间不一样长，Claude Code 滚的
+     * 行数也始终跟着手指，最后的总行数和手指要的一样，中途从不进 wheelMode。
      */
     @Test fun claudeScrollsWhatTheFingerAskedFor() {
+        val delays = listOf(0, 19, 0, 12, 3, 18)
+        var batches = 0
         val clock = TestTimeSource()
         val start = clock.markNow()
         val pacer = ClaudeWheelPacer()
@@ -432,8 +434,10 @@ class ClaudeWheelPacerTests {
             if (!due) continue
             val (events, retry) = pacer.take(start + ms.milliseconds)
             repeat(abs(events)) {
-                scrolled += events.sign * claude.wheel(events.sign, ms.toDouble())
+                scrolled += events.sign * claude.wheel(events.sign, (ms + delays[batches % delays.size]).toDouble())
             }
+            if (events != 0) batches += 1
+            assertTrue(abs(asked - scrolled) <= 30, "$ms 毫秒时手指要 $asked 行，滚了 $scrolled 行")
             retryAt = retry?.let { ms + ceil(it / 1.milliseconds).toInt() }
         }
         assertNull(retryAt)

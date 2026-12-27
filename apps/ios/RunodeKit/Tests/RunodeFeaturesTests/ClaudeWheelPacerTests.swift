@@ -45,9 +45,11 @@ private struct ClaudeReference {
 }
 
 @Suite struct ClaudeWheelPacerTests {
-    /// 拖动（每 8 毫秒报一次）：慢慢往上、快速往上、来回抖、再往下甩。Claude Code 最后滚的总行数和手指要的
-    /// 一样，中途也从不进 wheelMode。
+    /// 拖动（每 8 毫秒报一次）：慢慢往上、快速往上、来回抖、再往下甩。每批事件在路上耽搁的时间不一样长，
+    /// Claude Code 滚的行数也始终跟着手指，最后的总行数和手指要的一样，中途从不进 wheelMode。
     @Test func claudeScrollsWhatTheFingerAskedFor() {
+        let delays = [0, 19, 0, 12, 3, 18]
+        var batches = 0
         let start = ContinuousClock.now
         var pacer = ClaudeWheelPacer()
         var claude = ClaudeReference()
@@ -72,8 +74,10 @@ private struct ClaudeReference {
             guard due else { continue }
             let (events, retry) = pacer.take(at: start + .milliseconds(ms))
             for _ in 0..<abs(events) {
-                scrolled += events.signum() * claude.wheel(events.signum(), at: Double(ms))
+                scrolled += events.signum() * claude.wheel(events.signum(), at: Double(ms + delays[batches % delays.count]))
             }
+            if events != 0 { batches += 1 }
+            #expect(abs(asked - scrolled) <= 30)
             retryAt = retry.map { ms + Int(($0 / .milliseconds(1)).rounded(.up)) }
         }
         #expect(retryAt == nil)

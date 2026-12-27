@@ -115,7 +115,7 @@ public final class TerminalModel {
     @ObservationIgnored private let onOpen: @MainActor (SessionId) -> Void
     @ObservationIgnored private let onClose: @MainActor (SessionId) -> Void
     @ObservationIgnored private let onAnswerScreenChange: @MainActor (SessionId) -> Void
-    /// Claude Code 全屏界面的滚轮：按它的加速规则攒着发。
+    /// Claude Code 全屏界面的滚轮：按它的加速规则一批批发。
     @ObservationIgnored private var claudeWheel = ClaudeWheelPacer()
     @ObservationIgnored private var claudeWheelAnchor = (column: 0, row: 0)
     @ObservationIgnored private var claudeWheelRetry: Task<Void, Never>?
@@ -257,7 +257,7 @@ public final class TerminalModel {
         link.sendInput(Data(bytes), channel: channel, generation: generation)
     }
 
-    /// 发出 `claudeWheel` 现在该发的滚轮事件；剩下的不够下一个事件滚的，过一会儿再来。
+    /// 发出 `claudeWheel` 现在该发的滚轮事件；还有剩下的过一会儿再来。
     private func sendClaudeWheel() {
         claudeWheelRetry?.cancel()
         claudeWheelRetry = nil
@@ -466,10 +466,10 @@ public final class TerminalModel {
             agent = attached.meta.agent
             if case .exited = phase {} else { phase = .replaying }
             display?.terminalDidReset(terminal, settings: settings)
-            // 适配手机，但 `Attach` 时还不知道视图多大（或者重新连上时没带）：现在补上。
-            if fitsPhone, requestedFit == nil {
+            // 适配手机，但 `Attach` 时没带尺寸，或者等 `Attached` 时视图又变了大小：现在补上。
+            if fitsPhone {
                 if rejoin == .reconnect { passiveFit = true }
-                requestFit(focus: rejoin != .reconnect)
+                requestFit(focus: !passiveFit)
             }
         case .snapshotEnd:
             guard !awaitingAttach, channel != nil else { return }
@@ -542,64 +542,44 @@ public final class TerminalModel {
     }
 }
 
-/// Claude Code 全屏界面滚轮加速的镜像：把「想滚几行」换成「该发几个滚轮事件」，让它滚的行数跟着手指走。
+/// 把「想滚几行」换成「该发几个滚轮事件」，让 Claude Code 的全屏界面滚的行数跟着手指走。
 ///
-/// 它（2.1 版）对 runode 这种不算 wheelFlood 的 macOS 终端的规则：事件间隔短时倍率累加、一次滚好几行，
-/// 间隔长时只滚 1 行；换方向的头一个事件被吞掉，吞掉后很快又折回原方向会换成猛得多的另一套加速。
-/// 手机按一行发一个事件会被放大好几倍，所以这里按同样的规则算每个事件会滚几行，攒够了才发，折回时
-/// 等过那段时间。
+/// 它（2.1 版）对 runode 这种不算 wheelFlood 的 macOS 终端的规则：离上一个事件超过 40 毫秒的事件滚 1 行；更密
+/// 的倍率从 1 起每个加 0.3，最多到 6，滚倍率取整那么多行；换方向的头一个事件被吞掉，下一个滚 1 行。它按收到的
+/// 时刻算间隔，网络和它自己的重画都会让间隔变，所以事件一批批发，两批隔开 `interval`，每批头一个事件都让倍率从
+/// 1 算起。
 ///
 /// shortcut: 照抄 Claude Code 的常量，假定用户没改滚动速度、没关加速，它改了算法时这里要跟着改
 struct ClaudeWheelPacer {
+    /// 比 40 毫秒多留的是两批在路上耽搁的时间之差。
+    private static let interval = Duration.milliseconds(60)
+
     /// 还没发出去的行数，负数往上。
     private var pending = 0
-    /// 它记着的上一个方向（吞掉的换向事件不改它）、上一个事件的时刻和倍率。
+    /// 上一批的方向和时刻。
     private var direction = 0
     private var last: ContinuousClock.Instant?
-    private var multiplier = 1.0
-    /// 换方向的头一个事件刚被吞掉。
-    private var flipPending = false
 
     mutating func add(_ lines: Int) {
         pending += lines
     }
 
-    /// 现在该发的滚轮事件数（负数往上）；剩下的行数不够下一个事件滚的，或者要等过折回的 200 毫秒时，
-    /// 带上过多久再来取。
+    /// 现在该发的一批滚轮事件数（负数往上）；还有没发的行数时，带上过多久再来取。
     mutating func take(at now: ContinuousClock.Instant) -> (events: Int, retryAfter: Duration?) {
-        var events = 0
+        guard pending != 0 else { return (0, nil) }
+        if let last, now - last < Self.interval { return (0, Self.interval - (now - last)) }
+        let step = pending.signum()
+        var events = step == -direction ? step : 0
+        var multiplier = 1.0
         while pending != 0 {
-            let step = pending.signum()
-            let gap = last.map { now - $0 } ?? .seconds(1)
-            let rows: Int
-            if flipPending {
-                if step == direction, gap <= .milliseconds(200) {
-                    return (events, .milliseconds(210) - gap)
-                }
-                rows = 1
-            } else if direction != 0, step != direction {
-                rows = 0
-            } else {
-                rows = gap > .milliseconds(40) ? 1 : Int(min(multiplier + 0.3, 6))
-            }
-            // 不到 40 毫秒才会一次滚两行以上；等过了 40 毫秒，下一个事件就只滚 1 行。
-            if rows > abs(pending) {
-                return (events, .milliseconds(50) - gap)
-            }
-            if flipPending {
-                flipPending = false
-                direction = step
-                multiplier = 1
-            } else if rows == 0 {
-                flipPending = true
-            } else {
-                multiplier = gap > .milliseconds(40) ? 1 : min(multiplier + 0.3, 6)
-                direction = step
-            }
-            last = now
+            let rows = Int(multiplier)
+            if rows > abs(pending) { break }
             events += step
             pending -= step * rows
+            multiplier = min(multiplier + 0.3, 6)
         }
-        return (events, nil)
+        direction = step
+        last = now
+        return (events, pending == 0 ? nil : Self.interval)
     }
 }

@@ -177,6 +177,19 @@ import Testing
         #expect(link.sent.isEmpty)
     }
 
+    /// 带着尺寸连上、还没 `Attached` 时视图又变了大小（按键栏排进来）：`Attached` 以后按新的尺寸补发。
+    @Test func fitChangedWhileAttachingIsSentOnceAttached() {
+        let model = TerminalModel(sessionId: sessionA, title: "zsh", link: link, ownerHint: .none, onClose: { _ in })
+        model.updateFitSize(fit)
+        model.handle(.ready(generation: 1))
+        let shorter = GridSize(cols: fit.cols, rows: 27, cellWidthPx: fit.cellWidthPx, cellHeightPx: fit.cellHeightPx)
+        model.updateFitSize(shorter)
+        #expect(link.sent == [.attach(id: sessionA, size: fit, mode: .vtReplay)])
+        link.clearSent()
+        model.handle(attached(channel: 5))
+        #expect(link.sent == [.resize(id: sessionA, size: shorter), .focus(id: sessionA, focused: true)])
+    }
+
     @Test func sessionsShownOnTheMachineFollowIt() {
         let model = followingModel()
         #expect(link.sent == [.attach(id: sessionA, size: nil, mode: .vtReplay)])
@@ -386,6 +399,47 @@ import Testing
         model.handle(.message(.resync(id: sessionA, reason: "slow")))
         model.handle(attached(channel: 9))
         #expect(link.sent == [.attach(id: sessionA, size: nil, mode: .vtReplay)])
+    }
+
+    /// 适配着的时候 `Resync`，等 `Attached` 时视图变了大小：`Attached` 以后按新的尺寸要。
+    @Test func fitChangedDuringResyncIsClaimed() {
+        let model = followingModel()
+        model.setSizePreference(.fitPhone)
+        model.handle(.message(.resync(id: sessionA, reason: "slow")))
+        let rotated = GridSize(cols: 90, rows: 15, cellWidthPx: 24, cellHeightPx: 48)
+        model.updateFitSize(rotated)
+        link.clearSent()
+        model.handle(attached(channel: 9))
+        #expect(link.sent == [.resize(id: sessionA, size: rotated), .focus(id: sessionA, focused: true)])
+    }
+
+    /// 断线重连后只让宿主记着尺寸的时候 `Resync`，等 `Attached` 时视图变了大小：补发 `Resize`，不发 `Focus`。
+    @Test func fitChangedDuringResyncAfterReconnectingIsNotClaimed() {
+        let model = followingModel()
+        model.setSizePreference(.fitPhone)
+        model.handle(.state(.waiting(reason: "断了", retryAt: .now)))
+        model.handle(.ready(generation: 2))
+        model.handle(attached(channel: 7))
+        model.handle(.message(.resync(id: sessionA, reason: "slow")))
+        let rotated = GridSize(cols: 90, rows: 15, cellWidthPx: 24, cellHeightPx: 48)
+        model.updateFitSize(rotated)
+        link.clearSent()
+        model.handle(attached(channel: 9))
+        #expect(link.sent == [.resize(id: sessionA, size: rotated)])
+    }
+
+    /// 断线重连上了视图才第一次报尺寸：只让宿主记下，不发 `Focus` 抢尺寸。
+    @Test func firstFitAfterReconnectingIsNotClaimed() {
+        let model = TerminalModel(sessionId: sessionA, title: "zsh", link: link, ownerHint: .none, onClose: { _ in })
+        model.setSizePreference(.fitPhone)
+        model.handle(.ready(generation: 1))
+        model.handle(attached(channel: 5))
+        model.handle(.state(.waiting(reason: "断了", retryAt: .now)))
+        model.handle(.ready(generation: 2))
+        model.handle(attached(channel: 7))
+        link.clearSent()
+        model.updateFitSize(fit)
+        #expect(link.sent == [.resize(id: sessionA, size: fit)])
     }
 
     /// 跟随电脑时手机不带尺寸：打字、视图大小变了、`Resync` 后重新连上，都不发 `Resize`、`Focus`，也不带
