@@ -11,25 +11,33 @@ serde.workspace = true
 serde_json.workspace = true
 
 [target.'cfg(any(target_os = "macos", windows))'.dependencies]
+runode-paths.workspace = true
 runode-subprocess.workspace = true
 runode-types.workspace = true
 tracing.workspace = true
 sha2.workspace = true
+# 系统自带的 python3 这类老一点的客户端只会 TLS 1.2。
+rustls = { workspace = true, features = ["tls12"] }
+rcgen.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = [
     "Win32_Foundation",
     "Win32_Security",
     "Win32_Security_Authorization",
+    "Win32_Security_Cryptography",
     "Win32_Storage_FileSystem",
+    "Win32_System_Com",
     "Win32_System_IO",
     "Win32_System_Pipes",
+    "Win32_System_Registry",
     "Win32_System_SystemInformation",
     "Win32_System_Threading",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
 ] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-runode-paths.workspace = true
 libc.workspace = true
 socket2.workspace = true
 objc2.workspace = true

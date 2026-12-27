@@ -9,12 +9,12 @@ use gpui::{TestAppContext, VisualTestContext};
 use runode_types::{
     color::Rgb,
     container::{ComposeService, Container, ContainerState, ContainerStep, Volume},
-    engine::{CONTEXT, EngineCommand, EnginePhase, EngineSettings, EngineStatus, OwnEngine},
+    engine::{CONTEXT, EngineCommand, EnginePhase, EngineSettings, EngineStatus, OwnEngine, Site},
 };
 
 use super::*;
 
-/// 假的引擎，一个测试一份，按主机的名字找。
+/// 假的引擎，一个测试一份，按主机的名字找，这台电脑的名字为空。
 struct Fake {
     engines: Vec<Engine>,
     own: Option<OwnEngine>,
@@ -28,7 +28,11 @@ struct Fake {
 static FAKES: Mutex<BTreeMap<String, Fake>> = Mutex::new(BTreeMap::new());
 
 fn with_fake<T>(host: &HostId, run: impl FnOnce(&mut Fake) -> T) -> T {
-    let HostId::Ssh(name) = host else { panic!("{host:?}") };
+    let name = match host {
+        HostId::Local => "",
+        HostId::Ssh(name) => name,
+        HostId::Paired(_) => panic!("{host:?}"),
+    };
     let mut fakes = FAKES.lock().unwrap_or_else(PoisonError::into_inner);
     run(fakes.get_mut(name).expect("a fake engine"))
 }
@@ -69,9 +73,13 @@ fn ask(host: HostId, request: ContainerRequest) -> BoxFuture<'static, Result<Con
                 own => ContainerReply::OwnEngine { engine: own.clone() },
             },
             ContainerRequest::Engine { command } => {
-                if let (Some(own), EngineCommand::Enable { .. }) = (&mut fake.own, command) {
-                    own.enabled = true;
-                    own.status.phase = EnginePhase::Starting;
+                match (&mut fake.own, command) {
+                    (Some(own), EngineCommand::Enable { .. }) => {
+                        own.enabled = true;
+                        own.status.phase = EnginePhase::Starting;
+                    }
+                    (Some(own), EngineCommand::SetUpDomains) => own.domains_set_up = true,
+                    _ => {}
                 }
                 ContainerReply::Done
             }
@@ -308,6 +316,62 @@ fn says_why_a_list_fails_and_recovers() {
     assert_eq!(page.read_with(cx, |page, _| page.section), ResourceKind::Volumes);
 }
 
+fn own(enabled: bool, status: EngineStatus) -> OwnEngine {
+    OwnEngine {
+        enabled,
+        settings: EngineSettings { cpus: 4, memory: 8, disk: 128, idle_minutes: 5, kubernetes: false },
+        status,
+        to_download: 74_000_000,
+        disk_used: 0,
+        unshrunk: None,
+        domains_set_up: false,
+        cpus: 8,
+        memory: 16,
+    }
+}
+
+/// 本地域名只在引擎所在的那台电脑上解析得到。
+#[test]
+fn domains_open_on_the_computer_of_the_engine_only() {
+    let site = |name: &str, container: &str| Site { domain: name.into(), container: container.into() };
+    let sites = vec![site("old.test", "id-old"), site("web.shop.test", "id-web-in-full"), site("web.test", "id-web")];
+    let status = EngineStatus { phase: EnginePhase::On, containers: 2, sites, ..EngineStatus::default() };
+    let own_docker = Engine { id: EngineId { kind: EngineKind::Docker, context: CONTEXT.into() }, ..engine() };
+    let remote = host("domains");
+    // 名字为空的就是这台电脑的那份。
+    host("");
+    for at in [&remote, &HostId::Local] {
+        with_fake(at, |fake| {
+            fake.engines = vec![own_docker.clone()];
+            fake.own = Some(own(true, status.clone()));
+        });
+    }
+    let domains = |page: &Entity<ContainersPage>, cx: &mut VisualTestContext| {
+        page.update(cx, |page, cx| page.select(Some("id-web".into()), cx));
+        cx.run_until_parked();
+        page.read_with(cx, |page, cx| page.domains("id-web", cx))
+    };
+
+    let cx = &mut TestAppContext::single();
+    let (page, cx) = open(&remote, cx);
+    assert_eq!(domains(&page, cx), []);
+
+    let cx = &mut TestAppContext::single();
+    let (page, cx) = open(&HostId::Local, cx);
+    let opens = |scheme: &str| {
+        let url = |domain: &str| (domain.to_owned(), Some(format!("{scheme}://{domain}")));
+        vec![url("web.shop.test"), url("web.test")]
+    };
+    let unresolved = || opens("http").into_iter().map(|(domain, _)| (domain, None)).collect();
+    assert_eq!(domains(&page, cx), if cfg!(windows) { unresolved() } else { opens("http") });
+    page.update(cx, |page, cx| assert!(page.render_set_up_domains(cx).is_some()));
+
+    page.update(cx, |page, cx| page.own.update(cx, |own, cx| own.command(EngineCommand::SetUpDomains, cx)));
+    cx.run_until_parked();
+    assert_eq!(domains(&page, cx), opens("https"));
+    page.update(cx, |page, cx| assert!(page.render_set_up_domains(cx).is_none()));
+}
+
 /// 没有别的引擎时介绍自带的那个；启用后马上换过去看它启动，这时还没有它的 context。
 #[test]
 fn enabling_the_own_engine_shows_it_starting() {
@@ -315,16 +379,7 @@ fn enabling_the_own_engine_shows_it_starting() {
     let host = host("own");
     with_fake(&host, |fake| {
         fake.engines.clear();
-        fake.own = Some(OwnEngine {
-            enabled: false,
-            settings: EngineSettings { cpus: 4, memory: 8, disk: 128, idle_minutes: 5, kubernetes: false },
-            status: EngineStatus::default(),
-            to_download: 74_000_000,
-            disk_used: 0,
-            unshrunk: None,
-            cpus: 8,
-            memory: 16,
-        });
+        fake.own = Some(own(false, EngineStatus::default()));
     });
     let (page, cx) = open(&host, cx);
     assert!(page.read_with(cx, |page, _| page.engine().is_none()));

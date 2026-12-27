@@ -840,6 +840,7 @@ impl ContainersPage {
         {
             body.push(self.render_replicas(&id, it.wanted, cx));
         }
+        body.extend(self.render_domains(item, cx));
         body.extend(self.render_ports(item, cx));
         body.extend(item.facts(details).into_iter().map(|(key, value)| fact(key, value, &theme)));
         if let Some(details) = details {
@@ -894,6 +895,38 @@ impl ContainersPage {
             .into_any_element()
     }
 
+    /// 详情里容器的本地域名，能在浏览器里打开的是链接；用户还没同意过的，下面带着请他同意的按钮。
+    fn render_domains(&self, item: Item, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let Item::Container(container) = item else { return None };
+        let domains = self.domains(&container.id, cx);
+        if domains.is_empty() {
+            return None;
+        }
+        let theme = cx.theme().clone();
+        let domains: Vec<_> = (domains.into_iter())
+            .map(|(domain, url)| match url {
+                Some(url) => {
+                    let name = rust_i18n::t!("containers.domains.open", address = url).into_owned();
+                    link(named("container-domain", &domain), name, domain)
+                        .on_press(cx, move |_, _, cx| cx.open_url(&url))
+                        .into_any_element()
+                }
+                None => div()
+                    .id(named("container-domain", &domain))
+                    .aria_static_text(domain.clone())
+                    .max_w_full()
+                    .truncate()
+                    .tooltip(tooltip(domain.clone(), None))
+                    .child(domain)
+                    .into_any_element(),
+            })
+            .collect();
+        let set_up = self.render_set_up_domains(cx);
+        let domains = div().flex_1().min_w_0().flex().flex_col().items_start().gap(px(4.)).children(domains);
+        let domains = domains.children(set_up.map(|button| button.mt(px(2.))));
+        Some(fact_row("containers.fact.domains", &theme).child(domains).into_any_element())
+    }
+
     /// 详情里的端口，能在浏览器里打开的是链接。
     fn render_ports(&self, item: Item, cx: &mut Context<Self>) -> Option<AnyElement> {
         let endpoint = self.engine()?.endpoint.clone();
@@ -906,16 +939,7 @@ impl ContainersPage {
             .map(|(text, address)| match address {
                 Some(address) => {
                     let name = rust_i18n::t!("containers.open_port", port = address.port).into_owned();
-                    Button::new(named("container-port", &text), name.clone())
-                        .variant(ButtonVariant::Link)
-                        .with_size(ButtonSize::Sm)
-                        .icon(GLOBE_ICON)
-                        .icon_size(12.)
-                        .gap(px(5.))
-                        .justify_start()
-                        .cursor_pointer()
-                        .tooltip(tooltip(name, None))
-                        .child(text)
+                    link(named("container-port", &text), name, text)
                         .on_press(cx, move |this, _, cx| this.open_port(address.clone(), cx))
                         .into_any_element()
                 }
@@ -1028,6 +1052,21 @@ impl ContainersPage {
         }
         cx.stop_propagation();
     }
+}
+
+/// 详情里在浏览器里打开的链接，放不下时截断；`name` 报给辅助工具，也是悬停时的提示。
+fn link(id: ElementId, name: String, text: String) -> Button {
+    Button::new(id, name.clone())
+        .variant(ButtonVariant::Link)
+        .with_size(ButtonSize::Sm)
+        .icon(GLOBE_ICON)
+        .icon_size(12.)
+        .max_w_full()
+        .gap(px(5.))
+        .justify_start()
+        .cursor_pointer()
+        .tooltip(tooltip(name, None))
+        .child(div().min_w_0().truncate().child(text))
 }
 
 /// 详情里一条的名目。

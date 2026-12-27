@@ -58,6 +58,7 @@ pub(crate) fn subcommands(command: &str) -> &'static [(&'static str, &'static st
             ("start", "Start the engine now"),
             ("stop", "Stop the engine and its containers"),
             ("k3s", "Turn Kubernetes on or off"),
+            ("domains", "Trust the certificate of the local domains"),
             ("delete", "Turn the engine off and delete its data"),
         ],
         "simulator" => &[

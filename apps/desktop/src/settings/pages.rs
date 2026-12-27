@@ -233,6 +233,7 @@ impl Page {
             Self::Containers => &[
                 Engine(EngineRow::State),
                 Engine(EngineRow::Kubernetes),
+                Engine(EngineRow::Domains),
                 Section("engine_limits"),
                 Engine(EngineRow::Cpus),
                 Engine(EngineRow::Memory),

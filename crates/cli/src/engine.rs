@@ -9,7 +9,7 @@ use anyhow::{Result, bail};
 use runode_protocol::{ClientMsg, HostMsg};
 use runode_types::{
     container::{ContainerReply, ContainerRequest, EngineId, EngineKind, WATCH_WAIT_SECS},
-    engine::{CONTEXT, EngineCommand, EnginePhase, EngineSettings, EngineStatus, OwnEngine},
+    engine::{CONTEXT, DOMAIN, EngineCommand, EnginePhase, EngineSettings, EngineStatus, OwnEngine},
 };
 
 use crate::{
@@ -21,6 +21,8 @@ use crate::{
 const ASK_TIMEOUT: Duration = Duration::from_secs(30 + WATCH_WAIT_SECS);
 /// 办一件事最多等这么久：停下时先等每个容器自己退出。
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(120);
+/// 系统会弹窗请用户同意的事最多等这么久。
+const CONSENT_TIMEOUT: Duration = Duration::from_secs(600);
 
 fn ask(connection: &Connection, request: ContainerRequest, timeout: Duration) -> Result<ContainerReply> {
     let req = connection.req();
@@ -43,7 +45,11 @@ fn load(connection: &Connection, seen: Option<EngineStatus>) -> Result<OwnEngine
 }
 
 fn command(connection: &Connection, command: EngineCommand) -> Result<()> {
-    ask(connection, ContainerRequest::Engine { command }, COMMAND_TIMEOUT).map(drop)
+    let timeout = match command {
+        EngineCommand::SetUpDomains | EngineCommand::Delete => CONSENT_TIMEOUT,
+        _ => COMMAND_TIMEOUT,
+    };
+    ask(connection, ContainerRequest::Engine { command }, timeout).map(drop)
 }
 
 pub(crate) fn status(env: &Env, json: bool, out: &mut dyn Write) -> Result<()> {
@@ -76,6 +82,16 @@ pub(crate) fn status(env: &Env, json: bool, out: &mut dyn Write) -> Result<()> {
     };
     writeln!(out, "Kubernetes (k3s): {kubernetes}")?;
     writeln!(out, "Docker context: {CONTEXT}")?;
+    let domains = match (engine.domains_set_up, cfg!(windows)) {
+        (true, _) => "on, HTTPS certificate trusted",
+        (false, false) => "on, HTTPS certificate not trusted; `runode engine domains` changes that",
+        (false, true) => "off; `runode engine domains` turns them on",
+    };
+    writeln!(out, "Local domains: {domains}")?;
+    for site in &status.sites {
+        // 照 `docker ps` 的写法只写 id 的前十二位。
+        writeln!(out, "  {}  container {:.12}", site.domain, site.container)?;
+    }
     let EngineSettings { cpus, memory, disk, idle_minutes, .. } = settings;
     let used = engine.disk_used as f64 / 1e9;
     // Windows 上核数、内存和磁盘归 WSL 统一管，设置里的不起作用。
@@ -97,7 +113,13 @@ pub(crate) fn status(env: &Env, json: bool, out: &mut dyn Write) -> Result<()> {
     for refused in &status.refused {
         let protocol = if refused.udp { "udp" } else { "tcp" };
         let reason = refused.reason.as_deref().unwrap_or("another program is using it");
-        writeln!(out, "Port {}/{protocol} is not open here: {reason}", refused.port)?;
+        let what = match (refused.domains, refused.port) {
+            (false, _) => "",
+            (true, 53) => " to look up local domains, so none of them opens; published ports still work on localhost",
+            (true, 443) => " for local domains over https, published ports still work",
+            (true, _) => " for local domains over http, published ports still work",
+        };
+        writeln!(out, "Port {}/{protocol} is not open here{what}: {reason}", refused.port)?;
     }
     for (what, problem) in [
         ("Problem", &status.problem),
@@ -154,6 +176,21 @@ pub(crate) fn stop(env: &Env) -> Result<()> {
 
 pub(crate) fn disable(env: &Env) -> Result<()> {
     command(&Connection::open(env)?, EngineCommand::Disable)
+}
+
+pub(crate) fn domains(env: &Env, out: &mut dyn Write) -> Result<()> {
+    let connection = Connection::open(env)?;
+    if !enabled(&connection)?.domains_set_up {
+        writeln!(out, "Waiting for the user to agree on the screen of this computer")?;
+        out.flush()?;
+    }
+    command(&connection, EngineCommand::SetUpDomains)?;
+    writeln!(
+        out,
+        "Ready. Open a running container at https://NAME.{DOMAIN}, or a compose service at \
+         https://SERVICE.PROJECT.{DOMAIN}, without publishing a port."
+    )?;
+    Ok(())
 }
 
 pub(crate) fn delete(env: &Env, yes: bool) -> Result<()> {

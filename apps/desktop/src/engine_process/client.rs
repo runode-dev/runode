@@ -9,7 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use runode_linux_vm::Package;
+use runode_linux_vm::{Package, setup};
 use runode_paths::Dirs;
 use runode_types::{
     container::EngineKind,
@@ -128,13 +128,15 @@ pub(crate) fn answer(seen: Option<EngineStatus>) -> io::Result<Option<OwnEngine>
     wanted.extend(tools::missing(&root, &path(), &settings));
     wanted.retain(|package| !package.is_installed(&root));
     let (cpus, memory) = runode_linux_vm::computer();
+    let enabled = platform::is_enabled(&dirs);
     Ok(Some(OwnEngine {
-        enabled: platform::is_enabled(&dirs),
+        enabled,
         settings,
         status,
         to_download: wanted.iter().map(|package| package.download_size()).sum(),
         disk_used: fs::metadata(runode_linux_vm::data_disk(&root)).map_or(0, |disk| platform::size_on_disk(&disk)),
         unshrunk: unshrunk(&root),
+        domains_set_up: enabled && setup::is_set_up(&root),
         cpus,
         memory,
     }))
@@ -170,8 +172,11 @@ pub(crate) fn command(command: &EngineCommand) -> io::Result<()> {
             let _ = ask(&dirs, &Ask::Reload);
             Ok(())
         }
+        EngineCommand::SetUpDomains => setup::set_up(&root),
         EngineCommand::Disable => disable(&dirs, &root),
         EngineCommand::Delete => {
+            // 系统可能又要用户同意，不同意时引擎和里面的东西都还没动。
+            setup::undo(&root)?;
             disable(&dirs, &root)?;
             tools::unlink_plugins(&root);
             platform::remove_machine(&root)?;

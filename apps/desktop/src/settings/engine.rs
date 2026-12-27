@@ -2,7 +2,7 @@
 //! 经宿主改，和命令行的 `runode engine` 是同一份，所以不进配置文件。
 
 use gpui::{App, Context, Div, PromptButton, PromptLevel, Window, div, prelude::*, px};
-use runode_types::engine::{EngineCommand, EnginePhase, EngineSettings, OwnEngine};
+use runode_types::engine::{DOMAIN, EngineCommand, EnginePhase, EngineSettings, OwnEngine};
 
 use super::{
     SettingsView,
@@ -14,7 +14,7 @@ use crate::{
     i18n::tr,
     own_engine,
     ui::{
-        a11y::{Disable as _, StaticText as _},
+        a11y::{Disable as _, StaticText as _, static_text},
         button::{Button, ButtonSize, ButtonVariant},
         font_size::scaled,
         icons::{MINUS_ICON, PLUS_ICON},
@@ -27,6 +27,7 @@ use crate::{
 pub(super) enum EngineRow {
     State,
     Kubernetes,
+    Domains,
     Cpus,
     Memory,
     Disk,
@@ -40,6 +41,7 @@ impl EngineRow {
         match self {
             Self::State => "state",
             Self::Kubernetes => "kubernetes",
+            Self::Domains => "domains",
             Self::Cpus => "cpus",
             Self::Memory => "memory",
             Self::Disk => "disk",
@@ -142,6 +144,7 @@ impl SettingsView {
                 let unlinked = status.kubectl_unlinked.as_ref().map(|it| own_engine::unlinked("kubectl", it));
                 row(title, hint, switch, None, status.kubernetes_problem.clone().or(unlinked), theme)
             }
+            EngineRow::Domains => self.render_engine_domains(&engine, title, theme, cx),
             EngineRow::Cpus | EngineRow::Memory | EngineRow::Disk | EngineRow::Idle => {
                 let hint = match line {
                     EngineRow::Disk => {
@@ -201,7 +204,7 @@ impl SettingsView {
             }
             (true, EnginePhase::Stopping, _) => tr("settings.engine.stopping"),
         };
-        let failure = self.engine.as_ref().and_then(|(watch, _)| watch.read(cx).failure().map(str::to_owned));
+        let failure = self.engine_failure(false, cx);
         let on = engine.enabled;
         let switch = Switch::new("engine-enabled", title.clone(), on);
         let switch = self.unless_busy(switch, cx, move |this, window, cx| {
@@ -213,6 +216,36 @@ impl SettingsView {
         });
         let unlinked = status.docker_unlinked.as_ref().map(|it| own_engine::unlinked("docker", it));
         row(title, Some(hint.into()), switch, None, failure.or_else(|| status.problem.clone()).or(unlinked), theme)
+    }
+
+    /// 上一件事没办成的原因：`domains` 时只要办本地域名的，否则只要别的。
+    fn engine_failure(&self, domains: bool, cx: &App) -> Option<String> {
+        let watch = self.engine.as_ref()?.0.read(cx);
+        let of_domains = watch.failed()? == EngineCommand::SetUpDomains;
+        watch.failure().filter(|_| of_domains == domains).map(str::to_owned)
+    }
+
+    /// 本地域名怎么用；还没办好时有请用户同意的按钮。
+    fn render_engine_domains(&self, engine: &OwnEngine, title: String, theme: &Theme, cx: &mut Context<Self>) -> Div {
+        let (hint, done) = match (engine.domains_set_up, cfg!(windows)) {
+            (true, false) => ("settings.engine.domains.hint", "settings.engine.domains.trusted"),
+            (true, true) => ("settings.engine.domains.hint", "settings.engine.domains.enabled"),
+            (false, false) => ("settings.engine.domains.hint_trust", ""),
+            (false, true) => ("settings.engine.domains.hint_enable", ""),
+        };
+        let hint = rust_i18n::t!(hint, domain = DOMAIN).into_owned();
+        let control = if engine.domains_set_up {
+            static_text("engine-domains-done", tr(done)).text_color(theme.muted_foreground).into_any_element()
+        } else {
+            let doing = self.engine.as_ref().and_then(|(watch, _)| watch.read(cx).doing());
+            let label = own_engine::set_up_domains_label(doing);
+            let button = Button::new("engine-domains", label).variant(ButtonVariant::Outline);
+            let set_up = |this: &mut Self, _: &mut Window, cx: &mut Context<Self>| {
+                this.command_engine(EngineCommand::SetUpDomains, cx);
+            };
+            self.unless_busy(button, cx, set_up).into_any_element()
+        };
+        row(title, Some(hint.into()), control, None, self.engine_failure(true, cx), theme)
     }
 
     /// 减、现在的值、加。
@@ -369,12 +402,16 @@ mod tests {
             to_download: 0,
             disk_used: 0,
             unshrunk: None,
+            domains_set_up: false,
             cpus: 10,
             memory: 18,
         };
         let reply = match request {
             ContainerRequest::OwnEngine { seen: Some(_) } => return std::future::pending().boxed(),
             ContainerRequest::OwnEngine { seen: None } => ContainerReply::OwnEngine { engine: Some(engine) },
+            ContainerRequest::Engine { command: EngineCommand::SetUpDomains } => {
+                return std::future::ready(Err("the user said no".to_owned())).boxed();
+            }
             ContainerRequest::Engine { command } => {
                 COMMANDS.lock().unwrap().push(command);
                 ContainerReply::Done
@@ -384,9 +421,7 @@ mod tests {
         std::future::ready(Ok(reply)).boxed()
     }
 
-    #[test]
-    fn turning_it_off_asks_while_containers_run() {
-        let cx = &mut TestAppContext::single();
+    fn open(cx: &mut TestAppContext) -> (gpui::Entity<SettingsView>, &mut gpui::VisualTestContext) {
         cx.update(|cx| {
             cx.set_global(AppConfig(Arc::new(runode_config::Config::default())));
             let (black, white) = (runode_types::color::Rgb(0, 0, 0), runode_types::color::Rgb(255, 255, 255));
@@ -401,6 +436,24 @@ mod tests {
             view
         });
         cx.run_until_parked();
+        (view, cx)
+    }
+
+    /// 没办成的原因写在它自己那一行。
+    #[test]
+    fn a_refusal_shows_beside_the_local_domains() {
+        let cx = &mut TestAppContext::single();
+        let (view, cx) = open(cx);
+        view.update(cx, |view, cx| view.command_engine(EngineCommand::SetUpDomains, cx));
+        cx.run_until_parked();
+        let shown = |domains| view.read_with(cx, |view, cx| view.engine_failure(domains, cx));
+        assert_eq!((shown(true).as_deref(), shown(false)), (Some("the user said no"), None));
+    }
+
+    #[test]
+    fn turning_it_off_asks_while_containers_run() {
+        let cx = &mut TestAppContext::single();
+        let (view, cx) = open(cx);
         for (answer, commands) in
             [("settings.engine.cancel", vec![]), ("settings.engine.disable_button", vec![EngineCommand::Disable])]
         {
@@ -424,6 +477,7 @@ mod tests {
             to_download: 0,
             disk_used: 60 << 30,
             unshrunk: None,
+            domains_set_up: false,
             cpus: 10,
             memory: 18,
         };

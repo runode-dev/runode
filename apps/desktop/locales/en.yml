@@ -1025,6 +1025,13 @@ settings:
     kubernetes:
       title: Kubernetes
       hint: Runs k3s in the engine, which can use the images you build here. The engine takes about 0.8 GB more memory while it is on, and still stops when idle if nothing is deployed.
+    domains:
+      title: Local domains
+      hint: "Open running containers at https://NAME.%{domain} without publishing a port, and Compose services also at https://SERVICE.PROJECT.%{domain}."
+      hint_trust: "Open running containers at http://NAME.%{domain} without publishing a port, and Compose services also at http://SERVICE.PROJECT.%{domain}. To use https, trust the certificate Runode made on this computer. macOS asks for your permission."
+      hint_enable: "Once turned on, open running containers at https://NAME.%{domain} without publishing a port, and Compose services also at https://SERVICE.PROJECT.%{domain}. Windows asks for your permission."
+      trusted: Certificate trusted
+      enabled: "On"
     cpus:
       title: CPUs
       hint: The most cores it may use. Applies the next time the engine starts.
@@ -1969,6 +1976,7 @@ containers:
     cluster_ip: Cluster IP
     cpu: CPU
     memory: Memory
+    domains: Domains
     ports: Ports
     mounts: Mounts
     env: Environment
@@ -1983,6 +1991,13 @@ containers:
   hide_values: Hide Environment Values
   fewer: Remove One Replica
   more: Add One Replica
+  domains:
+    open: "Open %{address} in the browser"
+    trust: Trust HTTPS Certificate
+    trust_hint: Lets this computer open these addresses over https without a warning. macOS asks for your permission.
+    enable: Turn On Local Domains
+    enable_hint: Lets this computer open these addresses. Windows asks for your permission.
+    waiting: Waiting for permission…
   open_port: "Open port %{port} in the browser"
   port_failed: "Could not open port %{port}: %{reason}"
   why:
@@ -2051,6 +2066,10 @@ containers:
     kubernetes_failed: Kubernetes could not start
     port_refused: "Port %{port} could not be opened: %{reason}"
     port_taken: "Port %{port} is in use by another program, so the container cannot be reached on it. It opens by itself once that program quits."
+    domains_refused: "Port %{port} could not be opened, so local domains cannot be opened over %{scheme}. Published ports still work: %{reason}"
+    domains_taken: "Port %{port} is in use by another program, so local domains cannot be opened over %{scheme}. Published ports still work. It recovers by itself once that program quits."
+    lookup_refused: "Port 53 could not be opened, so this computer cannot look up local domains. Published ports still work on localhost: %{reason}"
+    lookup_taken: "Port 53 is in use by another program, so this computer cannot look up local domains. Published ports still work on localhost. It recovers by itself once that program quits."
     unlinked: "The %{tool} command cannot find this engine. Fix this, then restart the engine: %{reason}"
   paired_title: Containers on paired computers cannot be shown yet
   paired_detail: Connect to that computer over SSH instead.

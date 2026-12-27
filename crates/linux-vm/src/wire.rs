@@ -8,13 +8,13 @@
 
 use std::{
     io::{self, BufRead, Read, Write},
-    net::IpAddr,
+    net::{IpAddr, Ipv4Addr},
 };
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 /// 这套写法的版本。
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 /// macOS 上写在内核的启动参数里，后面跟着数据盘上的文件系统该有多大，GB：挂上它之前就要知道。
 pub const DISK: &str = "runode.disk=";
@@ -41,6 +41,8 @@ pub enum Open {
     Tcp(u16),
     /// 接到里面的一个 UDP 端口上，之后两边各写一串 `write_datagram`。
     Udp(u16),
+    /// 接到这个地址的容器在听的 HTTP 端口上，哪个端口由里面挑，之后两边的字节原样转。
+    Container(Ipv4Addr),
 }
 
 /// 外面吩咐里面的事。
@@ -123,6 +125,18 @@ pub struct Running {
     pub containers: u32,
     /// 要让外面也连得上的端口，按端口号排好。
     pub ports: Vec<Published>,
+    /// 容器的本地域名，按名字排好。
+    pub sites: Vec<Site>,
+}
+
+/// 一个容器的一个本地域名。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Site {
+    /// 域名里 `DOMAIN` 前面的部分，小写，比如 `web`、`web.shop`。
+    pub name: String,
+    /// 容器的完整 id。
+    pub container: String,
+    pub address: Ipv4Addr,
 }
 
 /// 外面要替里面开的一个端口。

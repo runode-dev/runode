@@ -137,6 +137,7 @@ $S rn engine delete --yes
 ```
 
 - 按需开机：`$S rn engine stop` 后直接 `docker ps`，约一秒有结果。空闲关机：`$D/.runode/engine-dev/settings.json` 的 `idle_minutes` 改成 1、不留容器，一分钟出头后 `engine status` 是 `Stopped`，再过二十秒 `runode --engine` 的进程也没了。
+- 本地域名：`curl -s http://web1.runode.local`，https 加 `-k`。沙盒里没有登录钥匙串，验信任证书前先 `ln -s ~/Library/Keychains $D/Library/Keychains`，再 `$S rn engine domains`；系统弹窗要用户本人同意，先问好时间。验完 `$S rn engine delete --yes` 撤掉证书（再弹一次），删掉这个链接后才 `$S stop`。
 - `vm-guest` 的单测只能在 Linux 上跑：编 `aarch64-unknown-linux-musl` 的测试程序（`--no-run`，链接器用 `rust-lld`），挂进自带引擎的 alpine 容器里跑。
 - 引擎的日志是 `.runode/cache/engine-dev.log`，虚拟机的控制台是旁边的 `engine-dev-console.log`；dockerd、containerd、k3s 的日志在虚拟机的 `/data/log`。
 - 界面：`$S app` 后从「显示」菜单打开容器页，看介绍、下载进度、停着和在跑四种样子，以及设置页的「容器」。

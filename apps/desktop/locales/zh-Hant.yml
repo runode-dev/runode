@@ -1025,6 +1025,13 @@ settings:
     kubernetes:
       title: Kubernetes
       hint: 在引擎裡執行 k3s，能直接用本機建置的映像檔。開著時引擎會多占約 0.8 GB 記憶體；沒有部署東西時照樣閒置就停。
+    domains:
+      title: 本機網域
+      hint: "執行中的容器能用 https://容器名稱.%{domain} 開啟，不用發布連接埠。Compose 的服務也能用 https://服務.專案.%{domain}。"
+      hint_trust: "執行中的容器能用 http://容器名稱.%{domain} 開啟，不用發布連接埠。Compose 的服務也能用 http://服務.專案.%{domain}。要用 https，先信任 Runode 在這台電腦上產生的憑證，macOS 會請你同意。"
+      hint_enable: "啟用後，執行中的容器能用 https://容器名稱.%{domain} 開啟，不用發布連接埠。Compose 的服務也能用 https://服務.專案.%{domain}。Windows 會請你同意。"
+      trusted: 憑證已信任
+      enabled: 已啟用
     cpus:
       title: CPU
       hint: 最多用幾個核心。下次啟動引擎時生效。
@@ -2046,6 +2053,7 @@ containers:
     cluster_ip: 叢集 IP
     cpu: CPU
     memory: 記憶體
+    domains: 網域
     ports: 連接埠
     mounts: 掛載
     env: 環境變數
@@ -2060,6 +2068,13 @@ containers:
   hide_values: 遮住環境變數的值
   fewer: 減少一個副本
   more: 增加一個副本
+  domains:
+    open: "在瀏覽器裡開啟 %{address}"
+    trust: 信任 HTTPS 憑證
+    trust_hint: 信任後用 https 開啟這些網域不再有憑證警告，macOS 會請你同意。
+    enable: 啟用本機網域
+    enable_hint: 啟用後這台電腦才能開啟這些網域，Windows 會請你同意。
+    waiting: 等你同意…
   open_port: "在瀏覽器裡開啟連接埠 %{port}"
   port_failed: "無法開啟連接埠 %{port}：%{reason}"
   why:
@@ -2128,6 +2143,10 @@ containers:
     kubernetes_failed: Kubernetes 無法啟動
     port_refused: "連接埠 %{port} 無法開啟：%{reason}"
     port_taken: "連接埠 %{port} 正被其他程式佔用，暫時無法連到容器的這個連接埠。那個程式結束後會自動開啟。"
+    domains_refused: "連接埠 %{port} 無法開啟，不能用 %{scheme} 開啟本機網域，已發布的連接埠不受影響：%{reason}"
+    domains_taken: "連接埠 %{port} 正被其他程式佔用，暫時不能用 %{scheme} 開啟本機網域。已發布的連接埠不受影響，那個程式結束後會自動恢復。"
+    lookup_refused: "連接埠 53 無法開啟，這台電腦解析不到本機網域，已發布的連接埠仍能用 localhost 連線：%{reason}"
+    lookup_taken: "連接埠 53 正被其他程式佔用，這台電腦暫時解析不到本機網域。已發布的連接埠仍能用 localhost 連線，那個程式結束後會自動恢復。"
     unlinked: "%{tool} 命令找不到內建引擎，處理好以後重新啟動引擎：%{reason}"
   paired_title: 還無法查看配對電腦上的容器
   paired_detail: 可以改用 SSH 連那台電腦。

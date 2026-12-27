@@ -7,7 +7,10 @@ use runode_cli::exit;
 use runode_protocol::{ClientMsg, HostMsg};
 use runode_types::{
     container::{ContainerReply, ContainerRequest, Engine, EngineId, EngineKind, Engines},
-    engine::{CONTEXT, Download, EngineCommand, EnginePhase, EngineSettings, EngineStatus, OwnEngine, RefusedPort},
+    engine::{
+        CONTEXT, DOMAIN, Download, EngineCommand, EnginePhase, EngineSettings, EngineStatus, OwnEngine, RefusedPort,
+        Site,
+    },
 };
 
 const SETTINGS: EngineSettings = EngineSettings { cpus: 8, memory: 8, disk: 128, idle_minutes: 5, kubernetes: false };
@@ -24,6 +27,7 @@ fn engine(enabled: bool, status: EngineStatus) -> OwnEngine {
         to_download: 0,
         disk_used: 1_500_000_000,
         unshrunk: None,
+        domains_set_up: false,
         cpus: 10,
         memory: 16,
     }
@@ -64,8 +68,10 @@ fn commands(fake: &FakeHost) -> Vec<EngineCommand> {
 
 #[test]
 fn status_tells_the_limits_and_what_went_wrong() {
-    let refused = vec![RefusedPort { port: 80, udp: false, reason: None }];
-    let running = EngineStatus { containers: 2, refused, ..status(EnginePhase::On) };
+    let refused = |port, domains| RefusedPort { port, udp: false, reason: None, domains };
+    let refused = vec![refused(8080, false), refused(80, true)];
+    let sites = vec![Site { domain: format!("web.{DOMAIN}"), container: "0123456789ab".repeat(5) }];
+    let running = EngineStatus { containers: 2, refused, sites, ..status(EnginePhase::On) };
     let fake = host("engine-status", vec![OwnEngine { unshrunk: Some(32), ..engine(true, running) }]);
     let (code, out, err) = run("engine status", &fake.env);
     assert_eq!((code, err.as_str()), (exit::OK, ""));
@@ -73,7 +79,10 @@ fn status_tells_the_limits_and_what_went_wrong() {
         "Running",
         "Containers: 2",
         if cfg!(windows) { "Disk: 1.5 GB used" } else { "128 GB of disk (1.5 GB used)" },
-        "Port 80/tcp is not open here: another program is using it",
+        "Port 8080/tcp is not open here: another program is using it",
+        "Port 80/tcp is not open here for local domains over http, published ports still work: another program",
+        "`runode engine domains`",
+        &format!("  web.{DOMAIN}  container 0123456789ab\n"),
         "The disk could not be shrunk to 32 GB",
     ] {
         assert!(out.contains(line), "{line}: {out}");
@@ -147,6 +156,28 @@ fn k3s_changes_only_that_setting_and_needs_the_engine_on() {
 
     let fake = host("engine-k3s-off", vec![engine(false, status(EnginePhase::Off))]);
     let (code, _, err) = run("engine k3s on", &fake.env);
+    assert_ne!(code, exit::OK);
+    assert!(err.contains("runode engine enable"), "{err}");
+    assert_eq!(commands(&fake), []);
+}
+
+#[test]
+fn domains_waits_for_the_user_and_tells_how_to_use_them() {
+    let on = engine(true, status(EnginePhase::On));
+    let fake = host("engine-domains", vec![on.clone(), OwnEngine { domains_set_up: true, ..on }]);
+    let (code, out, err) = run("engine domains", &fake.env);
+    assert_eq!((code, err.as_str()), (exit::OK, ""));
+    assert!(out.contains("agree on the screen"), "{out}");
+    assert!(out.contains(&format!("https://NAME.{DOMAIN}")), "{out}");
+    assert_eq!(commands(&fake), [EngineCommand::SetUpDomains]);
+    // 同意过的不再说要等用户。
+    let (code, out, _) = run("engine domains", &fake.env);
+    assert_eq!((code, out.contains("agree on the screen")), (exit::OK, false), "{out}");
+    let (_, out, _) = run("engine status", &fake.env);
+    assert!(out.contains("Local domains: on, HTTPS certificate trusted\n"), "{out}");
+
+    let fake = host("engine-domains-off", vec![engine(false, status(EnginePhase::Off))]);
+    let (code, _, err) = run("engine domains", &fake.env);
     assert_ne!(code, exit::OK);
     assert!(err.contains("runode engine enable"), "{err}");
     assert_eq!(commands(&fake), []);

@@ -255,8 +255,12 @@ runode engine enable                      # downloads it the first time
 docker --context runode compose up -d
 ```
 
-Ask the user before you enable it. Kubernetes, ports, mounts and what to check
-before you touch an engine that was already there:
+A running container named `web` then opens at `http://web.runode.local` on this
+computer, without publishing a port; on Windows only after the user agreed to
+`runode engine domains`.
+
+Ask the user before you enable it. Kubernetes, ports, local domains and https,
+mounts and what to check before you touch an engine that was already there:
 [references/containers.md](references/containers.md).
 
 ## Be careful

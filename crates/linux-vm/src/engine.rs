@@ -14,12 +14,13 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-use runode_types::engine::{EnginePhase, EngineSettings, EngineStatus, RefusedPort};
+use runode_types::engine::{EnginePhase, EngineSettings, EngineStatus};
 
 use crate::{
     packages::{self, Package},
     platform::{Forwards, Machine, Stream, boot, is_shrinking_disk, settle_disk},
-    wire::{self, Open, Order, Report, Service, Start, Transport, read_line, write_line},
+    sites::{Connect, Sites},
+    wire::{self, Open, Order, Report, Service, Start, read_line, write_line},
 };
 
 /// 开机到 dockerd 能连最多等多久。头一次要建文件系统，盘上东西多时 dockerd 也起得慢。
@@ -480,7 +481,7 @@ impl Engine {
             Report::Running(running) => {
                 state.status.containers = running.containers;
                 if let Some(forwards) = &state.forwards {
-                    forwards.set(running.ports);
+                    state.status.sites = forwards.set(running.ports, &running.sites);
                 }
             }
             Report::Failed { what, log } => {
@@ -505,15 +506,11 @@ impl Engine {
     fn forwards(self: &Arc<Self>) -> io::Result<Forwards> {
         let (inside, outside) = (Arc::downgrade(self), Arc::downgrade(self));
         let gone = || io::Error::from(io::ErrorKind::NotConnected);
-        Forwards::new(Arc::new(move |open| inside.upgrade().ok_or_else(gone)?.open(&open)), move |refused| {
+        let connect: Connect = Arc::new(move |open| inside.upgrade().ok_or_else(gone)?.open(&open));
+        let sites = Sites::new(&self.options.root, Arc::clone(&connect));
+        Forwards::new(connect, sites, move |refused| {
             if let Some(engine) = outside.upgrade() {
-                engine.lock().status.refused = (refused.into_iter())
-                    .map(|(port, reason)| RefusedPort {
-                        port: port.port,
-                        udp: port.transport == Transport::Udp,
-                        reason,
-                    })
-                    .collect();
+                engine.lock().status.refused = refused;
                 engine.changed.notify_all();
             }
         })

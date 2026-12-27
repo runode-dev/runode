@@ -8,6 +8,9 @@ pub const CONTEXT: &str = if cfg!(debug_assertions) { "runode-dev" } else { "run
 /// k3s 的接口在这台电脑上的端口。不用平常的 6443：别的工具起的集群多半占着。
 pub const KUBERNETES_PORT: u16 = if cfg!(debug_assertions) { 26444 } else { 26443 };
 
+/// 容器的本地域名都在这个域名下，只在这台电脑上解析得到。
+pub const DOMAIN: &str = "runode.local";
+
 /// 自带引擎的设置。`idle_minutes` 和 `kubernetes` 改了马上起作用，别的等引擎下次启动。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EngineSettings {
@@ -56,6 +59,9 @@ pub struct EngineStatus {
     /// 容器和服务要开、这台电脑上却开不了的端口。
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub refused: Vec<RefusedPort>,
+    /// 在跑的容器的本地域名，按域名排好；一个容器可以有几个。
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub sites: Vec<Site>,
     /// 没启动起来、自己停了，或者里面的 docker 退出了的原因。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub problem: Option<String>,
@@ -77,6 +83,15 @@ pub struct Download {
     pub total: u64,
 }
 
+/// 一个本地域名指着哪个容器。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Site {
+    /// 整个域名，比如 `web.runode.local`。
+    pub domain: String,
+    /// 容器的完整 id。
+    pub container: String,
+}
+
 /// 开不了的端口。
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RefusedPort {
@@ -86,6 +101,9 @@ pub struct RefusedPort {
     /// 系统报的原因；别的程序占着它时为空。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    /// 没有容器开它，是本地域名要用：网页的 80 和 443，Windows 上还有解析域名的 53。
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub domains: bool,
 }
 
 /// 一台电脑上自带引擎的情况。
@@ -101,6 +119,9 @@ pub struct OwnEngine {
     /// 磁盘上限没能缩小到这么多 GB，还是原来的大小：里面的东西装不下，这台电脑的磁盘快满了，或者缩到一半断了。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unshrunk: Option<u32>,
+    /// 用户同意过 `EngineCommand::SetUpDomains`，它办的事都还在。
+    #[serde(default)]
+    pub domains_set_up: bool,
     /// 这台电脑有几个核、多少内存（GB），设置不能比它们大。
     pub cpus: u32,
     pub memory: u32,
@@ -124,6 +145,8 @@ pub enum EngineCommand {
     Set {
         settings: EngineSettings,
     },
+    /// 让系统信任本地域名的证书，Windows 上另外让系统解析得到这些域名；系统会弹窗请用户同意，办完才回话。
+    SetUpDomains,
     /// 停用，并删掉它下载的文件和里面所有的镜像、容器和卷。
     Delete,
 }

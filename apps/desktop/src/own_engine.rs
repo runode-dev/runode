@@ -11,7 +11,7 @@ use runode_types::{
     engine::{EngineCommand, EngineSettings, EngineStatus, OwnEngine},
 };
 
-use crate::host_client::hosts::HostId;
+use crate::{host_client::hosts::HostId, i18n::tr};
 
 /// 问不到时过这么久再问。
 const RETRY: Duration = Duration::from_secs(5);
@@ -27,8 +27,8 @@ pub struct EngineWatch {
     asked: bool,
     /// 正在吩咐的那件事，回话了就清掉。
     doing: Option<EngineCommand>,
-    /// 上一件事没办成的原因。
-    failure: Option<String>,
+    /// 没办成的上一件事和原因。
+    failure: Option<(EngineCommand, String)>,
     _following: Task<()>,
 }
 
@@ -53,7 +53,12 @@ impl EngineWatch {
     }
 
     pub fn failure(&self) -> Option<&str> {
-        self.failure.as_deref()
+        self.failure.as_ref().map(|(_, reason)| reason.as_str())
+    }
+
+    /// 没办成的上一件事是什么。
+    pub fn failed(&self) -> Option<EngineCommand> {
+        self.failure.as_ref().map(|(command, _)| *command)
     }
 
     pub fn dismiss(&mut self, cx: &mut Context<Self>) {
@@ -69,7 +74,7 @@ impl EngineWatch {
         (self.doing, self.failure) = (Some(command), None);
         let asked = (self.ask)(self.host.clone(), ContainerRequest::Engine { command });
         cx.spawn(async move |this, cx| {
-            let failure = asked.await.err();
+            let failure = asked.await.err().map(|reason| (command, reason));
             // 启用没启用、设置和占的磁盘不算变化，等不来，办完重问一遍。
             let engine = Self::look(&this, None, cx).await;
             this.update(cx, |this, cx| {
@@ -149,6 +154,15 @@ impl EngineWatch {
 /// 用户的 `tool`（docker 或 kubectl）找不到引擎，写给用户看。
 pub fn unlinked(tool: &str, reason: &str) -> String {
     rust_i18n::t!("containers.own.unlinked", tool = tool, reason = reason).into_owned()
+}
+
+/// 办 `EngineCommand::SetUpDomains` 的按钮上写什么，`doing` 是正在吩咐的那件事。
+pub fn set_up_domains_label(doing: Option<EngineCommand>) -> String {
+    tr(match doing {
+        Some(EngineCommand::SetUpDomains) => "containers.domains.waiting",
+        _ if cfg!(windows) => "containers.domains.enable",
+        _ => "containers.domains.trust",
+    })
 }
 
 /// 建一份看着主机 `host` 的。

@@ -13,7 +13,7 @@ use std::{
 use runode_linux_vm::{
     Duplex, splice,
     wire::{
-        self, DATAGRAM_LIMIT, Door, Open, Order, Published, Report, Running, read_datagram, read_line, read_open,
+        self, DATAGRAM_LIMIT, Door, Open, Order, Published, Report, Running, Site, read_datagram, read_line, read_open,
         write_datagram, write_line,
     },
 };
@@ -41,6 +41,8 @@ pub struct RunningNow {
     pub pods: BTreeMap<String, u32>,
     pub docker_ports: BTreeSet<Published>,
     pub kubernetes_ports: BTreeSet<Published>,
+    /// 容器的本地域名，按名字排好。
+    pub sites: Vec<Site>,
 }
 
 impl Guest {
@@ -73,6 +75,11 @@ impl Guest {
         lock(&self.running).0.pods.keys().cloned().collect()
     }
 
+    /// 本地域名指着的容器里，地址是 `address` 的那个的 id。
+    fn container_at(&self, address: Ipv4Addr) -> Option<String> {
+        lock(&self.running).0.sites.iter().find(|site| site.address == address).map(|site| site.container.clone())
+    }
+
     /// 改在跑什么，和上次说的不一样才告诉外面。
     pub fn update(&self, change: impl FnOnce(&mut RunningNow)) {
         let mut running = lock(&self.running);
@@ -82,7 +89,8 @@ impl Guest {
             localhost.open(&now.kubernetes_ports);
         }
         let ports = now.docker_ports.union(&now.kubernetes_ports).copied().collect();
-        let fresh = Running { containers: now.containers + now.pods.values().sum::<u32>(), ports };
+        let containers = now.containers + now.pods.values().sum::<u32>();
+        let fresh = Running { containers, ports, sites: now.sites.clone() };
         if *told != fresh {
             told.clone_from(&fresh);
             // 拿着锁说：两处同时改时，后改的要后说。
@@ -124,16 +132,23 @@ fn serve(guest: &Arc<Guest>, stream: UnixStream) -> io::Result<()> {
             machine::power_off()
         }
         Open::Udp(port) => datagrams(&stream, port),
-        open => relay(open, stream),
+        open => relay(guest, open, stream),
     }
 }
 
-/// 把一条连接接到 dockerd 或者一个 TCP 端口上，两边都完了才返回。
-pub fn relay(open: Open, stream: impl Duplex) -> io::Result<()> {
+/// 把一条连接接到 dockerd、一个 TCP 端口或者一个容器的网页上，两边都完了才返回。
+pub fn relay(guest: &Guest, open: Open, stream: impl Duplex) -> io::Result<()> {
     match open {
         Open::Docker => splice(stream, UnixStream::connect(docker::SOCKET)?),
         Open::Tcp(port) => {
             let target = connect(port)?;
+            target.set_nodelay(true)?;
+            splice(stream, target);
+        }
+        Open::Container(address) => {
+            let container = guest.container_at(address).ok_or(io::ErrorKind::AddrNotAvailable)?;
+            let port = docker::web_port(&container, address)?.ok_or(io::ErrorKind::ConnectionRefused)?;
+            let target = TcpStream::connect_timeout(&(address, port).into(), Duration::from_secs(5))?;
             target.set_nodelay(true)?;
             splice(stream, target);
         }

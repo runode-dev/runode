@@ -4,7 +4,7 @@
 use gpui::{Action, AnyElement, App, Context, FontWeight, Role, Toggled, Window, div, prelude::*, px, relative};
 use runode_types::{
     container::{Engine, EngineId, EngineKind},
-    engine::{CONTEXT, Download, EngineCommand, EnginePhase, EngineSettings, EngineStatus, OwnEngine},
+    engine::{CONTEXT, Download, EngineCommand, EnginePhase, EngineSettings, EngineStatus, OwnEngine, RefusedPort},
 };
 
 use super::{ContainersEvent, ContainersPage, sections, view::icon_button};
@@ -14,11 +14,12 @@ use crate::{
     own_engine,
     ui::{
         a11y::{Press as _, StaticText as _},
-        button::{Button, ButtonVariant},
+        button::{Button, ButtonSize, ButtonVariant},
         checkbox::Checkbox,
         font_size::{FontSize, scaled},
         icons::{SETTINGS_ICON, STOP_ICON},
         theme::ActiveTheme as _,
+        tooltip::tooltip,
     },
 };
 
@@ -324,17 +325,37 @@ impl ContainersPage {
         let unlinked = [("docker", &status.docker_unlinked), ("kubectl", &status.kubectl_unlinked)];
         let unlinked =
             unlinked.into_iter().filter_map(|(tool, reason)| Some(own_engine::unlinked(tool, reason.as_ref()?)));
-        let refused = status.refused.iter().map(|refused| {
-            let port = refused.port;
-            match &refused.reason {
-                Some(reason) => rust_i18n::t!("containers.own.port_refused", port = port, reason = reason),
-                None => rust_i18n::t!("containers.own.port_taken", port = port),
-            }
-            .into_owned()
-        });
+        let refused = status.refused.iter().map(refusal);
         let failure = self.own.read(cx).failure().map(str::to_owned);
         let text = failure.into_iter().chain(unlinked).chain(refused).collect::<Vec<_>>().join("\n");
         (!text.is_empty() && self.dismissed.as_ref() != Some(&text)).then_some(text)
+    }
+
+    /// 完整 id 是 `id`、或者以它开头的容器的本地域名，各带点开时的网址（`domain_url`）。只在引擎所在的那台电脑上解析
+    /// 得到，看的不是这台电脑自带的引擎时为空。
+    pub(super) fn domains(&self, id: &str, cx: &App) -> Vec<(String, Option<String>)> {
+        let own = self.own_engine(cx).filter(|_| self.computer.host.is_local() && self.shows_own());
+        let sites = own.into_iter().flat_map(|own| own.status.sites.iter().map(|site| (site, own.domains_set_up)));
+        sites
+            .filter(|(site, _)| site.container.starts_with(id))
+            .map(|(site, set_up)| (site.domain.clone(), domain_url(&site.domain, set_up)))
+            .collect()
+    }
+
+    /// 请用户同意用本地域名的按钮，办好了的为空。
+    pub(super) fn render_set_up_domains(&self, cx: &mut Context<Self>) -> Option<Button> {
+        self.own_engine(cx).filter(|own| !own.domains_set_up)?;
+        let doing = self.own.read(cx).doing();
+        let label = own_engine::set_up_domains_label(doing);
+        let hint = tr(if cfg!(windows) { "containers.domains.enable_hint" } else { "containers.domains.trust_hint" });
+        let button = Button::new("container-domains-set-up", label)
+            .variant(ButtonVariant::Outline)
+            .with_size(ButtonSize::Sm)
+            .disabled(doing.is_some())
+            .tooltip(tooltip(hint, None));
+        Some(button.when(doing.is_none(), |button| {
+            button.cursor_pointer().on_press(cx, |this, _, cx| this.command_own(EngineCommand::SetUpDomains, cx))
+        }))
     }
 
     pub(super) fn dismiss_own_trouble(&mut self, cx: &mut Context<Self>) {
@@ -348,6 +369,33 @@ impl ContainersPage {
             let EngineSettings { kubernetes, .. } = own.settings;
             own.enabled && !kubernetes
         })
+    }
+}
+
+/// 端口开不了，写给用户看。
+fn refusal(refused: &RefusedPort) -> String {
+    let RefusedPort { port, reason, domains, .. } = refused;
+    let scheme = if *port == 443 { "https" } else { "http" };
+    match (reason, domains) {
+        // 解析域名的。
+        (Some(reason), true) if *port == 53 => rust_i18n::t!("containers.own.lookup_refused", reason = reason),
+        (None, true) if *port == 53 => rust_i18n::t!("containers.own.lookup_taken"),
+        (Some(reason), false) => rust_i18n::t!("containers.own.port_refused", port = port, reason = reason),
+        (None, false) => rust_i18n::t!("containers.own.port_taken", port = port),
+        (Some(reason), true) => {
+            rust_i18n::t!("containers.own.domains_refused", port = port, scheme = scheme, reason = reason)
+        }
+        (None, true) => rust_i18n::t!("containers.own.domains_taken", port = port, scheme = scheme),
+    }
+    .into_owned()
+}
+
+/// 点开本地域名 `domain` 的网址；这台电脑还解析不到它时为空。
+fn domain_url(domain: &str, set_up: bool) -> Option<String> {
+    match (set_up, cfg!(windows)) {
+        (true, _) => Some(format!("https://{domain}")),
+        (false, false) => Some(format!("http://{domain}")),
+        (false, true) => None,
     }
 }
 
@@ -375,5 +423,14 @@ mod tests {
         assert_eq!(ids(&engines), [theirs.id.clone(), docker]);
         fit(&mut engines, false, true);
         assert_eq!(ids(&engines), [theirs.id]);
+    }
+
+    #[test]
+    fn a_port_only_domains_need_does_not_sound_like_a_broken_container() {
+        let refused = |port, domains| refusal(&RefusedPort { port, udp: false, reason: None, domains });
+        assert_eq!(refused(80, false), rust_i18n::t!("containers.own.port_taken", port = 80));
+        assert_eq!(refused(80, true), rust_i18n::t!("containers.own.domains_taken", port = 80, scheme = "http"));
+        assert_eq!(refused(443, true), rust_i18n::t!("containers.own.domains_taken", port = 443, scheme = "https"));
+        assert_eq!(refused(53, true), rust_i18n::t!("containers.own.lookup_taken"));
     }
 }

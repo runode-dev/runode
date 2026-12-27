@@ -7,6 +7,7 @@ use std::{
     os::unix::fs::symlink,
     path::Path,
     process::exit,
+    sync::Arc,
     thread,
     time::Duration,
 };
@@ -64,19 +65,21 @@ fn serve() -> io::Result<()> {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
     let key = fs::read_to_string("/proc/sys/kernel/random/uuid")?.trim().to_owned();
     let door = Door { port: listener.local_addr()?.port(), key: key.clone() };
+    let guest = Guest::new(Some(Localhost::default()));
+    let entered = Arc::clone(&guest);
     thread::spawn(move || {
         loop {
             match listener.accept() {
                 Ok((stream, _)) => {
-                    let key = key.clone();
-                    thread::spawn(move || enter(stream, &key));
+                    let (guest, key) = (Arc::clone(&entered), key.clone());
+                    thread::spawn(move || enter(&guest, stream, &key));
                 }
                 // 一时开不了更多文件时等别的连接结束。
                 Err(_) => thread::sleep(Duration::from_millis(100)),
             }
         }
     });
-    control(&Guest::new(Some(Localhost::default())), stdin(), stdout(), Some(door));
+    control(&guest, stdin(), stdout(), Some(door));
     Ok(())
 }
 
@@ -86,12 +89,12 @@ fn raise(setting: &Path, least: u64) -> io::Result<()> {
 }
 
 /// 说对了口令才接进去。
-fn enter(stream: TcpStream, key: &str) -> io::Result<()> {
+fn enter(guest: &Guest, stream: TcpStream, key: &str) -> io::Result<()> {
     stream.set_nodelay(true)?;
     stream.set_read_timeout(Some(KNOCK_LIMIT))?;
     let open = let_in(&stream, key)?;
     stream.set_read_timeout(None)?;
-    relay(open, Framed::new(stream))
+    relay(guest, open, Framed::new(stream))
 }
 
 /// 照外面说的准备好：找得到外面下载的程序，也能跑别的架构的程序。

@@ -12,6 +12,7 @@ use gpui::{
 use runode_protocol::{ClientMsg, HostMsg};
 use runode_types::{
     container::{ContainerReply, ContainerRequest, WATCH_WAIT_SECS},
+    engine::EngineCommand,
     shell::Quoting,
 };
 
@@ -31,6 +32,8 @@ use crate::{
 const ASK_TIMEOUT: Duration = Duration::from_secs(40);
 /// 启停、删除这些最多等这么久。
 const ACT_TIMEOUT: Duration = Duration::from_secs(150);
+/// 系统会弹窗请用户同意的事最多等这么久。
+const CONSENT_TIMEOUT: Duration = Duration::from_secs(600);
 
 /// 装了 docker 或 kubectl 的主机，和上面有没有容器在跑，整个 app 一份。
 #[derive(Default)]
@@ -105,6 +108,7 @@ pub(super) fn set_running<'a>(running: impl IntoIterator<Item = (&'a HostId, boo
 /// 线程池里的。
 pub(crate) fn ask(host: HostId, request: ContainerRequest) -> BoxFuture<'static, Result<ContainerReply, String>> {
     let timeout = match &request {
+        ContainerRequest::Engine { command: EngineCommand::SetUpDomains | EngineCommand::Delete } => CONSENT_TIMEOUT,
         ContainerRequest::Act { .. } | ContainerRequest::Engine { .. } => ACT_TIMEOUT,
         ContainerRequest::Watch { .. } | ContainerRequest::OwnEngine { .. } => {
             ASK_TIMEOUT + Duration::from_secs(WATCH_WAIT_SECS)

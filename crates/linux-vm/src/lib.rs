@@ -9,6 +9,8 @@ pub mod ext4;
 mod macos;
 #[cfg(any(target_os = "macos", windows))]
 mod packages;
+#[cfg(any(target_os = "macos", windows))]
+mod sites;
 mod splice;
 #[cfg(windows)]
 mod windows;
@@ -27,6 +29,8 @@ pub use macos::activated;
 pub use packages::Package;
 #[cfg(any(target_os = "macos", windows))]
 pub use platform::{computer, data_disk, supported};
+#[cfg(any(target_os = "macos", windows))]
+pub use sites::setup;
 pub use splice::{Duplex, Framed, splice};
 #[cfg(windows)]
 pub use windows::{Pipe, PipeListener, relay_docker, require_wsl, unregister};

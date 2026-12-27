@@ -2,13 +2,13 @@
 
 use std::{
     io::{BufReader, Cursor, Read, Write},
-    net::{TcpListener, TcpStream},
+    net::{Ipv4Addr, TcpListener, TcpStream},
     thread,
 };
 
 use runode_linux_vm::wire::{
-    DATAGRAM_LIMIT, Door, Open, Order, Published, Report, Running, Service, Share, Start, Transport, knock, let_in,
-    read_datagram, read_line, read_open, write_datagram, write_line,
+    DATAGRAM_LIMIT, Door, Open, Order, Published, Report, Running, Service, Share, Site, Start, Transport, knock,
+    let_in, read_datagram, read_line, read_open, write_datagram, write_line,
 };
 
 #[test]
@@ -39,12 +39,13 @@ fn every_order_and_report_reads_back() {
     assert_eq!(read_line::<Order>(&mut input).unwrap(), None);
 
     let published = Published { port: 8080, transport: Transport::Tcp, address: Some("127.0.0.1".parse().unwrap()) };
+    let site = Site { name: "web.shop".into(), container: "c0ffee".into(), address: Ipv4Addr::new(172, 17, 0, 2) };
     let reports = [
         Report::Hello { version: 1, door: None },
         Report::Hello { version: 1, door: Some(Door { port: 40_000, key: "secret".into() }) },
         Report::Docker,
         Report::Kubernetes { config: "apiVersion: v1\n".into() },
-        Report::Running(Running { containers: 2, ports: vec![published] }),
+        Report::Running(Running { containers: 2, ports: vec![published], sites: vec![site] }),
         Report::Failed { what: Service::Docker, log: "no space left on device".into() },
     ];
     for report in &reports {

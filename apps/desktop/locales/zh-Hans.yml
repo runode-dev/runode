@@ -1025,6 +1025,13 @@ settings:
     kubernetes:
       title: Kubernetes
       hint: 在引擎里运行 k3s，能直接用本机构建的镜像。开着时引擎会多占约 0.8 GB 内存；没有部署东西时照样闲置就停。
+    domains:
+      title: 本地域名
+      hint: "运行中的容器能用 https://容器名.%{domain} 打开，不用发布端口。Compose 的服务也能用 https://服务.项目.%{domain}。"
+      hint_trust: "运行中的容器能用 http://容器名.%{domain} 打开，不用发布端口。Compose 的服务也能用 http://服务.项目.%{domain}。要用 https，先信任 Runode 在这台电脑上生成的证书，macOS 会请你同意。"
+      hint_enable: "启用后，运行中的容器能用 https://容器名.%{domain} 打开，不用发布端口。Compose 的服务也能用 https://服务.项目.%{domain}。Windows 会请你同意。"
+      trusted: 证书已信任
+      enabled: 已启用
     cpus:
       title: CPU
       hint: 最多用几个核。下次启动引擎时生效。
@@ -2046,6 +2053,7 @@ containers:
     cluster_ip: 集群 IP
     cpu: CPU
     memory: 内存
+    domains: 域名
     ports: 端口
     mounts: 挂载
     env: 环境变量
@@ -2060,6 +2068,13 @@ containers:
   hide_values: 遮住环境变量的值
   fewer: 减少一个副本
   more: 增加一个副本
+  domains:
+    open: "在浏览器里打开 %{address}"
+    trust: 信任 HTTPS 证书
+    trust_hint: 信任后用 https 打开这些域名不再有证书警告，macOS 会请你同意。
+    enable: 启用本地域名
+    enable_hint: 启用后这台电脑才打得开这些域名，Windows 会请你同意。
+    waiting: 等你同意…
   open_port: "在浏览器里打开端口 %{port}"
   port_failed: "打不开端口 %{port}：%{reason}"
   why:
@@ -2128,6 +2143,10 @@ containers:
     kubernetes_failed: Kubernetes 没能启动
     port_refused: "端口 %{port} 打不开：%{reason}"
     port_taken: "端口 %{port} 正被别的程序占用，容器的这个端口暂时连不上。那个程序退出后会自动打开。"
+    domains_refused: "端口 %{port} 打不开，不能用 %{scheme} 打开本地域名，已发布的端口不受影响：%{reason}"
+    domains_taken: "端口 %{port} 正被别的程序占用，暂时不能用 %{scheme} 打开本地域名。已发布的端口不受影响，那个程序退出后会自动恢复。"
+    lookup_refused: "端口 53 打不开，这台电脑解析不到本地域名，已发布的端口仍能用 localhost 连：%{reason}"
+    lookup_taken: "端口 53 正被别的程序占用，这台电脑暂时解析不到本地域名。已发布的端口仍能用 localhost 连，那个程序退出后会自动恢复。"
     unlinked: "%{tool} 命令找不到内置引擎，处理好以后重新启动引擎：%{reason}"
   paired_title: 还看不了配对电脑上的容器
   paired_detail: 可以改用 SSH 连那台电脑。

@@ -485,10 +485,12 @@ Usage: runode engine status [--json]
        runode engine start
        runode engine stop
        runode engine k3s on|off
+       runode engine domains
        runode engine delete --yes
 
 Commands:
-  status   Show whether the engine runs, its limits and what went wrong
+  status   Show whether the engine runs, its limits, the local domains of the
+           running containers and what went wrong
   enable   Turn the engine on and wait until it is ready. Downloads what it
            needs the first time: the small Linux, and docker, its compose and
            buildx plugins and kubectl if you have none
@@ -499,6 +501,10 @@ Commands:
            something connects
   k3s      Turn Kubernetes on, and wait until it is ready, or off. It is k3s,
            and runs the images you build with docker without pushing them
+  domains  Make this computer trust the certificate of the local domains, so
+           https opens without a warning. The system asks the user to agree on
+           the screen, and this waits for the answer. On Windows the domains
+           work only after this
   delete   Turn the engine off and delete everything in it: images, containers,
            volumes, the cluster and the downloads
 
@@ -512,6 +518,12 @@ Options:
 docker and kubectl reach the engine through a context called runode, like in
 `docker --context runode ps` and `kubectl --context runode get pods`. Ports that
 containers publish, and NodePort and LoadBalancer services, open on localhost.
+
+A running container that serves web pages also opens at http://NAME.runode.local
+and a compose service at http://SERVICE.PROJECT.runode.local, both also over
+https, on this computer only and without publishing a port. Published ports
+answer at these names too, like db.runode.local:5432. Dev servers that turn
+unknown hosts away, such as Vite, Rails and Django, have to allow .runode.local.
 
 On macOS, paths under /Users, /Volumes and /tmp can be mounted into containers.
 On Windows, paths on any drive can, like in `-v C:\\src:/src`. There the engine

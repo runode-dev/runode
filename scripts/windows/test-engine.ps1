@@ -14,6 +14,7 @@ $env:WSL_UTF8 = '1'
 
 $Bin = (Resolve-Path $Bin).Path
 $context = 'runode-dev'
+$domain = 'runode.local'
 $data = Join-Path $HOME '.runode'
 $engine = Join-Path $data 'engine-dev'
 $plugins = Join-Path $HOME '.docker\cli-plugins'
@@ -60,6 +61,12 @@ function Docker { Run $docker --context $context @args }
 function Kubectl { Run $kubectl --context $context @args }
 function Web([int]$Port) { (Invoke-WebRequest "http://localhost:$Port" -TimeoutSec 5).Content.Trim() }
 function Answers([int]$Port) { try { Web $Port | Out-Null; $true } catch { $false } }
+function Page([string]$Url) { (Invoke-WebRequest $Url -TimeoutSec 5).Content.Trim() }
+# What the setup of the local domains leaves on the machine: the certificate, and the rule that looks the names up.
+function Trusted {
+    Get-ChildItem Cert:\CurrentUser\Root, Cert:\LocalMachine\Root | Where-Object Subject -Like "*($domain)*"
+}
+function NameRules { Get-DnsClientNrptRule | Where-Object Namespace -Contains ".$domain" }
 # The settings of docker and kubectl that name the engine.
 function Links {
     Get-ChildItem "$HOME\.docker", "$HOME\.kube" -Recurse -File -Include config, *.json -ErrorAction Ignore |
@@ -145,6 +152,53 @@ services:
     Same (Invoke-RestMethod 'http://localhost:8081/outside.txt') 'from Windows'
     Docker compose -f (Join-Path $work 'compose.yaml') down | Out-Null
 }
+Check 'local domains are set up' {
+    Same (Status).domains_set_up $false
+    # Trusting a certificate for one account asks on the screen, and nobody is there to answer. For the whole machine an
+    # administrator can do it without a question, and then the engine finds it trusted. It made the certificate when it
+    # was asked for its status.
+    $certificate = [Security.Cryptography.X509Certificates.X509Certificate2]::new((Join-Path $engine 'domains\root.der'))
+    $store = [Security.Cryptography.X509Certificates.X509Store]::new('Root', 'LocalMachine')
+    $store.Open('ReadWrite')
+    try { $store.Add($certificate) } finally { $store.Close() }
+    Run $rn engine domains | Write-Host
+    Same (Status).domains_set_up $true
+    Same @(NameRules).Count 1
+}
+Check 'a container opens by name over http and https without a published port' {
+    Docker run -d --name plain nginx:alpine | Out-Null
+    Until 20 'page' { (Page "http://plain.$domain") -match 'nginx' }
+    Until 20 'page over https' { (Page "https://plain.$domain") -match 'nginx' }
+}
+Check 'the name goes with the container' {
+    Docker stop plain | Out-Null
+    Until 20 'end of the name' { (Status).status.sites.domain -notcontains "plain.$domain" }
+    Until 20 'end of the page' { try { Page "http://plain.$domain" | Out-Null; $false } catch { $true } }
+    Docker rm plain | Out-Null
+}
+Check 'compose services open by name, also on a published port' {
+    Set-Content (Join-Path $work 'names.yaml') @'
+name: names
+services:
+  web:
+    image: local/web:1
+  db:
+    image: redis:alpine
+    ports: ["6379:6379"]
+'@
+    Docker compose -f (Join-Path $work 'names.yaml') up -d | Out-Null
+    Until 20 'page' { (Page "http://web.names.$domain") -eq 'built' }
+    Until 20 'answer of the database' {
+        $client = [Net.Sockets.TcpClient]::new("db.names.$domain", 6379)
+        try {
+            $stream = $client.GetStream()
+            $stream.ReadTimeout = 5000
+            $stream.Write([Text.Encoding]::ASCII.GetBytes("PING`r`n"))
+            [IO.StreamReader]::new($stream).ReadLine() -eq '+PONG'
+        } finally { $client.Dispose() }
+    }
+    Docker compose -f (Join-Path $work 'names.yaml') down | Out-Null
+}
 Check 'a terminal of Runode finds docker' {
     $session = Run $rn open
     Run $rn wait $session --for quiet 2 --timeout 30 | Out-Null
@@ -193,11 +247,15 @@ Check 'disable leaves the data and nothing else' {
     Same (Docker run --rm -v kept:/data alpine cat /data/file) 'kept'
 }
 Check 'delete leaves nothing' {
+    # This script put it there for the whole machine, so the engine is not the one to take it away.
+    Get-ChildItem Cert:\LocalMachine\Root | Where-Object Subject -Like "*($domain)*" | Remove-Item
     Run $rn engine delete --yes | Out-Null
     if ((Distros '--all') -contains $context) { throw 'the distribution is still there' }
     if (Test-Path $engine) { throw "left behind: $(Get-ChildItem -Recurse -Name $engine)" }
     if (Get-ChildItem $plugins -ErrorAction Ignore) { throw "left behind: $(Get-ChildItem -Name $plugins)" }
     if (Links) { throw "still named in $(Links)" }
+    if (Trusted) { throw 'the certificate is still trusted' }
+    if (NameRules) { throw 'the rule for looking up local domains is still there' }
 }
 
 Write-Host '--- With the docker of another engine'

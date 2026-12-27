@@ -271,6 +271,7 @@ pub(crate) fn run(command: Command, env: &Env, out: &mut dyn Write, err: &mut dy
         Command::EngineDisable => crate::engine::disable(env)?,
         Command::EngineStart => crate::engine::start(env, out)?,
         Command::EngineStop => crate::engine::stop(env)?,
+        Command::EngineDomains => crate::engine::domains(env, out)?,
         Command::EngineDelete { yes } => crate::engine::delete(env, yes)?,
         Command::EngineKubernetes { on } => crate::engine::kubernetes(env, on, out)?,
         Command::SimulatorList { json } => crate::simulator::list(env, json, out)?,

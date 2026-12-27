@@ -89,6 +89,8 @@ pub(crate) enum Command {
     EngineDisable,
     EngineStart,
     EngineStop,
+    /// 请用户同意信任本地域名的证书。
+    EngineDomains,
     EngineDelete {
         yes: bool,
     },
@@ -549,6 +551,7 @@ pub(crate) fn parse(args: &[String]) -> Result<Command, String> {
                 "disable" => Command::EngineDisable,
                 "start" => Command::EngineStart,
                 "stop" => Command::EngineStop,
+                "domains" => Command::EngineDomains,
                 "delete" => Command::EngineDelete { yes: std::mem::take(&mut flags.yes) },
                 "k3s" => match only(words, &name, "on or off")?.as_str() {
                     "on" => Command::EngineKubernetes { on: true },
