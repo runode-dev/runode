@@ -7189,7 +7189,7 @@ dependencies = [
 
 [[package]]
 name = "runode"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "block2 0.6.2",
@@ -7253,7 +7253,7 @@ dependencies = [
 
 [[package]]
 name = "runode-agent"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "libc",
  "memchr",
@@ -7267,7 +7267,7 @@ dependencies = [
 
 [[package]]
 name = "runode-agent-skill"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "runode-paths",
  "serde_json",
@@ -7275,7 +7275,7 @@ dependencies = [
 
 [[package]]
 name = "runode-android-tunnel"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "iroh",
  "jni 0.22.5",
@@ -7284,7 +7284,7 @@ dependencies = [
 
 [[package]]
 name = "runode-autostart"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
@@ -7295,7 +7295,7 @@ dependencies = [
 
 [[package]]
 name = "runode-cli"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "libc",
@@ -7318,7 +7318,7 @@ dependencies = [
 
 [[package]]
 name = "runode-config"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
@@ -7329,7 +7329,7 @@ dependencies = [
 
 [[package]]
 name = "runode-containers"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "runode-subprocess",
  "runode-types",
@@ -7340,7 +7340,7 @@ dependencies = [
 
 [[package]]
 name = "runode-files"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "libc",
  "notify",
@@ -7354,7 +7354,7 @@ dependencies = [
 
 [[package]]
 name = "runode-git"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "libc",
  "runode-subprocess",
@@ -7363,7 +7363,7 @@ dependencies = [
 
 [[package]]
 name = "runode-host"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "libc",
@@ -7384,7 +7384,7 @@ dependencies = [
 
 [[package]]
 name = "runode-linux-vm"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "block2 0.6.2",
  "dispatch2",
@@ -7405,7 +7405,7 @@ dependencies = [
 
 [[package]]
 name = "runode-lsp"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "lsp-types",
  "serde",
@@ -7415,14 +7415,14 @@ dependencies = [
 
 [[package]]
 name = "runode-paths"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "windows-sys 0.61.2",
 ]
 
 [[package]]
 name = "runode-preview"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "pulldown-cmark",
  "regex",
@@ -7432,7 +7432,7 @@ dependencies = [
 
 [[package]]
 name = "runode-protocol"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "runode-types",
  "serde",
@@ -7441,7 +7441,7 @@ dependencies = [
 
 [[package]]
 name = "runode-remote"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "iroh",
  "libc",
@@ -7464,7 +7464,7 @@ dependencies = [
 
 [[package]]
 name = "runode-screen"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "ashpd 0.14.3",
  "block2 0.6.2",
@@ -7493,7 +7493,7 @@ dependencies = [
 
 [[package]]
 name = "runode-simulator"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "block2 0.6.2",
  "dispatch2",
@@ -7511,7 +7511,7 @@ dependencies = [
 
 [[package]]
 name = "runode-speech"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "block2 0.6.2",
@@ -7530,7 +7530,7 @@ dependencies = [
 
 [[package]]
 name = "runode-ssh"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "runode-subprocess",
  "runode-types",
@@ -7540,14 +7540,14 @@ dependencies = [
 
 [[package]]
 name = "runode-subprocess"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "libc",
 ]
 
 [[package]]
 name = "runode-tasks"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "runode-paths",
  "runode-types",
@@ -7556,7 +7556,7 @@ dependencies = [
 
 [[package]]
 name = "runode-terminal"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "libc",
@@ -7573,7 +7573,7 @@ dependencies = [
 
 [[package]]
 name = "runode-todo"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "libc",
  "runode-types",
@@ -7582,7 +7582,7 @@ dependencies = [
 
 [[package]]
 name = "runode-types"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -7590,7 +7590,7 @@ dependencies = [
 
 [[package]]
 name = "runode-ui"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "gpui",
  "raw-window-handle",
@@ -7602,7 +7602,7 @@ dependencies = [
 
 [[package]]
 name = "runode-update"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "block2 0.6.2",
  "libc",
@@ -7617,7 +7617,7 @@ dependencies = [
 
 [[package]]
 name = "runode-vm-guest"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "libc",
  "runode-linux-vm",
