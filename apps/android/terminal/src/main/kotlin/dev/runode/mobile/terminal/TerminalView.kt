@@ -106,6 +106,20 @@ class TerminalView(context: Context) : View(context), TerminalDisplay {
     private val aboveNode = RenderNode("terminal-above")
     private var aboveDirty = true
 
+    /** 程序滚动后正在滑向新位置的那一块；没在滑时为空。 */
+    private var glide: ScrollGlide? = null
+        set(value) {
+            if (value === field) return
+            field = value
+            trailNodes = null
+        }
+
+    /** [ScrollGlide.trail] 里每行录好的显示列表，按行号存；还没录时为空。 */
+    private var trailNodes: Map<Int, RenderNode>? = null
+
+    /** 最近一次给程序发滚轮的时刻：之后一会儿里画面整块挪动才滑过去，程序自己的输出不滑。 */
+    private var lastWheel = SystemClock.uptimeMillis() - 10_000
+
     private val mainHandler = Handler(Looper.getMainLooper())
     private var refreshScheduled = false
 
@@ -354,10 +368,16 @@ class TerminalView(context: Context) : View(context), TerminalDisplay {
         }
         val oldColumns = screen.columns
         val oldRows = screen.rows
+        val oldCells = if (canGlide(terminal)) Array(oldRows) { screen.cells[it].clone() } else null
         val change = terminal.refresh(screen)
         if (oldColumns != screen.columns || oldRows != screen.rows) {
             ensureRowNodes()
             if (!updateFont()) positionGrid()
+        }
+        glide = if (oldCells != null && canGlide(terminal)) {
+            ScrollGlide.next(glide, oldCells, screen.cells, SystemClock.uptimeMillis())
+        } else {
+            null
         }
         if (change.imagesChanged) renderer.pruneImages(screen.images)
         scheduleImageFrame(screen.nextImageFrame?.inWholeMilliseconds)
@@ -377,6 +397,11 @@ class TerminalView(context: Context) : View(context), TerminalDisplay {
         followCursor()
         syncSelection(terminal)
     }
+
+    /** 画面整块挪动时要不要滑过去：刚给程序发过滚轮，屏幕上没有选区和图片，也没按像素错开。 */
+    private fun canGlide(terminal: VTerminal): Boolean =
+        SystemClock.uptimeMillis() - lastWheel <= GLIDE_AFTER_WHEEL_MS && terminal.programScrolls && !selecting &&
+            screen.images.isEmpty() && screen.scrollOffset == 0.0
 
     /** 有在播的图片动画时到点再刷新一次；动画停了就不再刷。 */
     private fun scheduleImageFrame(dueMs: Long?) {
@@ -402,11 +427,13 @@ class TerminalView(context: Context) : View(context), TerminalDisplay {
     private fun markAllDirty() {
         dirtyRows.fill(true)
         aboveDirty = true
+        glide = null
         invalidate()
     }
 
     override fun onDraw(canvas: Canvas) {
         val started = System.nanoTime()
+        if (glide?.isOver(drawingTime) == true) glide = null
         val background = if (screen.rows > 0) screen.background else renderer.settings.background
         // 宿主视图（Compose 的 AndroidView）不一定把子视图裁在边界里，自己裁，背景不盖到别的界面上。
         canvas.clipRect(0, 0, width, height)
@@ -433,22 +460,45 @@ class TerminalView(context: Context) : View(context), TerminalDisplay {
                 }
             }
         }
-        for (row in 0 until screen.rows) {
-            if (nodes) {
-                canvas.drawRenderNode(rowNodes[row])
-            } else {
-                canvas.save()
-                canvas.translate(0f, row * cellHeight)
-                renderer.drawRow(canvas, screen, screen.cells[row], row)
-                canvas.restore()
-            }
-        }
-        if (cursorShown()) renderer.drawCursor(canvas, screen, isFocused)
+        val sliding = glide?.rows ?: IntRange.EMPTY
+        for (row in 0 until screen.rows) if (row !in sliding) drawScreenRow(canvas, row)
+        glide?.let { drawGlide(canvas, it) }
+        if (cursorShown() && screen.cursor?.row !in sliding) renderer.drawCursor(canvas, screen, isFocused)
         val marked = markedText
         if (marked.isNotEmpty()) renderer.drawMarkedText(canvas, screen, marked)
         canvas.restore()
         if (selecting) drawSelectionHandles(canvas)
+        if (glide != null) postInvalidateOnAnimation()
         drawNanos += System.nanoTime() - started
+    }
+
+    /** 把屏幕上的第 [row] 行画在它的位置上，坐标是整个网格的。 */
+    private fun drawScreenRow(canvas: Canvas, row: Int) {
+        if (canvas.isHardwareAccelerated) canvas.drawRenderNode(rowNodes[row]) else drawRowAt(canvas, row, screen.cells[row], row)
+    }
+
+    /** 不经显示列表直接画一行，画在第 [y] 行的位置上；[row] 是它在视口里的行号，不在屏幕上的行传 -1。 */
+    private fun drawRowAt(canvas: Canvas, y: Int, cells: Array<ScreenCell>, row: Int) {
+        canvas.save()
+        canvas.translate(0f, y * font.cellHeight)
+        renderer.drawRow(canvas, screen, cells, row)
+        canvas.restore()
+    }
+
+    /** 画正在滑的那一块：连同滑出去的旧行和落在里面的光标一起错开，超出那一块的裁掉。 */
+    private fun drawGlide(canvas: Canvas, glide: ScrollGlide) {
+        val cellHeight = font.cellHeight
+        canvas.save()
+        canvas.clipRect(0f, glide.rows.first * cellHeight, gridWidth(), (glide.rows.last + 1) * cellHeight)
+        // 取整到像素，各行之间不漏缝。
+        canvas.translate(0f, (glide.offset(drawingTime) * cellHeight).roundToInt().toFloat())
+        for (row in glide.rows) drawScreenRow(canvas, row)
+        for ((y, cells) in glide.trail) {
+            val node = trailNodes?.get(y)
+            if (canvas.isHardwareAccelerated && node != null) canvas.drawRenderNode(node) else drawRowAt(canvas, y, cells, -1)
+        }
+        if (cursorShown() && screen.cursor?.row in glide.rows) renderer.drawCursor(canvas, screen, isFocused)
+        canvas.restore()
     }
 
     /** 重录脏了的行。 */
@@ -477,6 +527,19 @@ class TerminalView(context: Context) : View(context), TerminalDisplay {
                 aboveNode.endRecording()
             }
             aboveDirty = false
+        }
+        val trail = glide?.trail ?: return
+        if (trailNodes != null) return
+        trailNodes = trail.mapValues { (row, cells) ->
+            RenderNode("terminal-trail").apply {
+                setPosition(0, row * height, width, (row + 1) * height)
+                val canvas = beginRecording(width, height)
+                try {
+                    renderer.drawRow(canvas, screen, cells, -1)
+                } finally {
+                    endRecording()
+                }
+            }
         }
     }
 
@@ -889,6 +952,7 @@ class TerminalView(context: Context) : View(context), TerminalDisplay {
         }
         val rows = wheel.rows(distance, rowHeight)
         if (rows != 0) {
+            lastWheel = SystemClock.uptimeMillis()
             delegate?.didInput(this, TerminalInput.Wheel(lines = -rows, column = scrollAnchorColumn, row = scrollAnchorRow))
         }
         return true
@@ -1529,6 +1593,9 @@ class TerminalView(context: Context) : View(context), TerminalDisplay {
         private const val MIN_IMAGE_FRAME_MS = 8L
         private const val KEYBOARD_SETTLE_MS = 1_000L
         private const val FOLLOW_PAUSE_MS = 2_000L
+
+        /** 发完滚轮后这么久以内画面挪动算是它引起的，要够滚轮送到电脑、画面再传回来。 */
+        private const val GLIDE_AFTER_WHEEL_MS = 1_000L
         private const val ACCESSIBLE_LINES = 5
 
         /** 网格比视图宽时，拖柄拖到视图左右边上这么宽（dp）以内就开始平移网格：手指拖不出屏幕边。 */

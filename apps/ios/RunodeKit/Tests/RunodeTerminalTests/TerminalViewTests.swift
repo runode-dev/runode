@@ -264,5 +264,47 @@
             #expect(!view.selecting)
             #expect(!terminal.hasSelection)
         }
+
+        /// 程序自己管滚动时，拖动后内容整块挪了一行：刚换屏时还画在原来的位置，滑完才是新的一屏；底下没挪的
+        /// 那行一直不动。没拖过时，内容挪了马上就是新的一屏。
+        @Test func scrollingTheProgramSlidesFromTheOldPosition() async throws {
+            /// 前七行从第 `first` 种颜色起一行一种，最后一行总是同一种。
+            func screen(_ first: Int) -> String {
+                (0..<8).map { row in
+                    "\u{1b}[\(row + 1);1H\u{1b}[48;2;\(row == 7 ? 255 : (first + row) * 20);0;0m    \u{1b}[0m"
+                }.joined()
+            }
+            let (view, terminal, _) = try selectionView("\u{1b}[?1049h\u{1b}[?1000h\u{1b}[?25l" + screen(1))
+            func shown() throws -> [Int] {
+                let size = view.bounds.size
+                let context = try #require(
+                    CGContext(
+                        data: nil, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8,
+                        bytesPerRow: Int(size.width) * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+                context.translateBy(x: 0, y: size.height)
+                context.scaleBy(x: 1, y: -1)
+                view.layer.render(in: context)
+                let pixels = try #require(context.data).assumingMemoryBound(to: UInt8.self)
+                return (0..<8).map { row in
+                    let point = view.grid.convert(self.point(1, row), to: view)
+                    return Int(pixels[Int(point.y) * context.bytesPerRow + Int(point.x) * 4])
+                }
+            }
+            func show(_ first: Int) {
+                terminal.feed(Array(screen(first).utf8))
+                view.scrollToBottom()
+            }
+            show(2)
+            #expect(try shown() == [40, 60, 80, 100, 120, 140, 160, 255])
+
+            view.scrollContent(by: -TerminalFont(size: 13).cellHeight * 1.5)
+            show(3)
+            #expect(try shown() == [40, 60, 80, 100, 120, 140, 160, 255])
+            // 不再刷新，靠每帧的计时自己滑完停下。
+            for _ in 0..<200 where !view.glideClip.isHidden { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(view.glideClip.isHidden)
+            #expect(try shown() == [60, 80, 100, 120, 140, 160, 180, 255])
+        }
     }
 #endif

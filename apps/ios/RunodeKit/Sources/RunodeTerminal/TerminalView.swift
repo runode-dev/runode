@@ -39,11 +39,19 @@
         /// 正在画的那份 VT，由视图模型给；视图只读它和滚它的视口。
         private var terminal: VTerminal?
         private let scrollView = UIScrollView()
-        private let grid = TerminalGridView()
+        let grid = TerminalGridView()
         /// 缩放的对象：装着网格和视口上面那一行，平滑滚动错开时裁掉露出网格的部分。
         private let gridContainer = UIView()
         /// 视口上面那一行（`ScreenFrame.above`），平滑滚动错开时从顶上露出来。
         private let aboveGrid = TerminalGridView()
+        /// 程序滚动后正在滑向新位置的那一块；没在滑时为空。
+        private var glide: ScrollGlide?
+        /// 滑的时候盖在网格上正好那一块，里面的 `glideGrid` 画着那一块和滑出去的旧行，每帧只挪位置、不重画。
+        let glideClip = UIView()
+        private let glideGrid = TerminalGridView()
+        private var glideLink: CADisplayLink?
+        /// 最近一次给程序发滚轮的时刻：之后一会儿里画面整块挪动才滑过去，程序自己的输出不滑。
+        private var lastWheel = ContinuousClock.now - .seconds(10)
         private let markedLabel = UILabel()
         private lazy var accessoryBar: KeyboardAccessoryBar = {
             let bar = KeyboardAccessoryBar(owner: self)
@@ -214,6 +222,11 @@
             gridContainer.addSubview(aboveGrid)
             gridContainer.addSubview(grid)
             aboveGrid.isHidden = true
+            glideClip.isHidden = true
+            glideClip.clipsToBounds = true
+            glideClip.isUserInteractionEnabled = false
+            glideClip.addSubview(glideGrid)
+            grid.addSubview(glideClip)
 
             markedLabel.isHidden = true
             markedLabel.textColor = .white
@@ -301,8 +314,10 @@
         }
 
         private func setFont(_ font: TerminalFont) {
+            stopGlide()
             grid.font = font
             aboveGrid.font = font
+            glideGrid.font = font
             grid.setNeedsDisplay()
             aboveGrid.setNeedsDisplay()
         }
@@ -323,6 +338,7 @@
         /// 换一份 VT（重新 `Attach` 后新建的），整屏重画。
         public func terminalDidReset(_ terminal: VTerminal?, settings: TermSettings) {
             stopMomentum()
+            stopGlide()
             // 按住的键、组字中的文字是给原来那份 VT 的：视图换了会话或者重新连上时不接着连发、不上屏。
             stopRepeating()
             discardMarkedText()
@@ -332,6 +348,7 @@
             aboveGrid.imageSource = grid.imageSource
             grid.settings = settings
             aboveGrid.settings = settings
+            glideGrid.settings = settings
             grid.screen = ScreenFrame()
             grid.pruneImages()
             backgroundColor = UIColor(settings.background)
@@ -339,8 +356,10 @@
         }
 
         public func terminalSettingsDidChange(_ settings: TermSettings) {
+            stopGlide()
             grid.settings = settings
             aboveGrid.settings = settings
+            glideGrid.settings = settings
             backgroundColor = UIColor(settings.background)
             grid.setNeedsDisplay()
             aboveGrid.setNeedsDisplay()
@@ -361,8 +380,9 @@
                 let started = ContinuousClock.now
                 refreshNow()
                 let now = ContinuousClock.now
-                let cost = now - started + grid.drawTime
+                let cost = now - started + grid.drawTime + glideGrid.drawTime
                 grid.drawTime = .zero
+                glideGrid.drawTime = .zero
                 nextRefresh = now + min(max(.milliseconds(16), cost * 2), .milliseconds(250))
             }
         }
@@ -395,9 +415,16 @@
             }
             let oldCursor = grid.screen.cursor
             let oldSize = CGSize(width: grid.screen.columns, height: grid.screen.rows)
+            let oldCells = canGlide(terminal) ? grid.screen.cells : nil
             let change = terminal.refresh(&grid.screen)
             if oldSize != CGSize(width: grid.screen.columns, height: grid.screen.rows) {
                 layoutGrid()
+            }
+            if let oldCells, canGlide(terminal) {
+                glide = ScrollGlide.next(after: glide, from: oldCells, to: grid.screen.cells, at: CACurrentMediaTime())
+                updateGlide()
+            } else {
+                stopGlide()
             }
             if change.imagesChanged {
                 grid.pruneImages()
@@ -433,6 +460,73 @@
                 scheduleRefresh()
             }
             layoutSelectionHandles()
+        }
+
+        /// 发完滚轮后这么久以内画面挪动算是它引起的，要够滚轮送到电脑、画面再传回来。
+        private static let glideAfterWheel = Duration.seconds(1)
+
+        /// 画面整块挪动时要不要滑过去：刚给程序发过滚轮，屏幕上没有选区和图片，也没按像素错开。
+        private func canGlide(_ terminal: VTerminal) -> Bool {
+            ContinuousClock.now - lastWheel <= Self.glideAfterWheel && terminal.programScrolls && !selecting
+                && grid.screen.images.isEmpty && grid.screen.scrollOffset == 0
+        }
+
+        /// 屏幕刷新后按 `glide` 重新排、重画盖在网格上的那一块。
+        private func updateGlide() {
+            guard let glide else {
+                stopGlide()
+                return
+            }
+            let top = min(glide.rows.lowerBound, glide.trail.keys.min() ?? .max)
+            let bottom = max(glide.rows.upperBound, glide.trail.keys.max() ?? .min)
+            var strip = ScreenFrame()
+            strip.columns = grid.screen.columns
+            strip.rows = bottom - top + 1
+            strip.cells = (top...bottom).map { row in
+                glide.rows.contains(row) ? grid.screen.cells[row] : glide.trail[row] ?? []
+            }
+            strip.background = grid.screen.background
+            strip.foreground = grid.screen.foreground
+            strip.cursorColor = grid.screen.cursorColor
+            if var cursor = grid.screen.cursor, glide.rows.contains(cursor.row) {
+                cursor.row -= top
+                strip.cursor = cursor
+            }
+            glideGrid.screen = strip
+            glideGrid.hasKeyboardFocus = grid.hasKeyboardFocus
+            glideGrid.contentScaleFactor = rasterScale(for: glideGrid.gridSize)
+            glideGrid.setNeedsDisplay()
+            glideClip.frame = grid.rect(forRow: glide.rows.lowerBound).union(grid.rect(forRow: glide.rows.upperBound))
+            glideClip.isHidden = false
+            positionGlide(at: CACurrentMediaTime())
+            if glideLink == nil { glideLink = displayLink(#selector(stepGlide(_:))) }
+        }
+
+        private func positionGlide(at now: Double) {
+            guard let glide, let top = glide.trail.keys.min() else { return }
+            let rowHeight = grid.font.cellHeight
+            let above = CGFloat(max(0, glide.rows.lowerBound - top))
+            // 取整到屏幕像素，滑的时候字不发虚。
+            let pixels = traitCollection.displayScale * scrollView.zoomScale
+            let shift = (CGFloat(glide.offset(at: now)) * rowHeight * pixels).rounded() / pixels
+            glideGrid.frame = CGRect(origin: CGPoint(x: 0, y: shift - above * rowHeight), size: glideGrid.gridSize)
+        }
+
+        @objc private func stepGlide(_ link: CADisplayLink) {
+            if glide?.isOver(at: link.targetTimestamp) == false {
+                positionGlide(at: link.targetTimestamp)
+            } else {
+                stopGlide()
+            }
+        }
+
+        private func stopGlide() {
+            glideLink?.invalidate()
+            glideLink = nil
+            glide = nil
+            glideClip.isHidden = true
+            // 藏起来的图层还留着位图，不滑的时候不占这份内存。
+            glideGrid.layer.contents = nil
         }
 
         /// 有在播的图片动画时到点再刷新一次；动画停了就不再刷。
@@ -535,15 +629,18 @@
             updateRasterScale()
         }
 
-        /// 按当前缩放比例重画，放大后字不发虚。位图的边长和总像素有上限，免得超大的网格吃光内存。
-        private func updateRasterScale() {
+        /// 按当前缩放比例画 `size` 大小的位图该用的比例。位图的边长和总像素有上限，免得超大的网格吃光内存。
+        private func rasterScale(for size: CGSize) -> CGFloat {
             let screenScale = window?.screen.scale ?? traitCollection.displayScale
             // 平常不低于 1，缩小着看也不糊；网格大到连 1 都超过上限时照上限再往下压，宁可糊一些。
-            var scale = max(max(scrollView.zoomScale, 0.1) * screenScale, 1)
-            let size = grid.bounds.size
-            if size.width > 0, size.height > 0 {
-                scale = min(scale, 8192 / size.width, 8192 / size.height, sqrt(24_000_000 / (size.width * size.height)))
-            }
+            let scale = max(max(scrollView.zoomScale, 0.1) * screenScale, 1)
+            guard size.width > 0, size.height > 0 else { return scale }
+            return min(scale, 8192 / size.width, 8192 / size.height, sqrt(24_000_000 / (size.width * size.height)))
+        }
+
+        /// 按当前缩放比例重画，放大后字不发虚。
+        private func updateRasterScale() {
+            let scale = rasterScale(for: grid.bounds.size)
             if abs(grid.contentScaleFactor - scale) > 0.01 {
                 grid.contentScaleFactor = scale
                 aboveGrid.contentScaleFactor = scale
@@ -748,7 +845,7 @@
         /// 管滚动时（全屏的 agent 界面、开着备用滚动的分页器）只能按整行，攒够一行给它发一个滚轮。返回假
         /// 表示回滚历史已经到头、挪不动了。
         @discardableResult
-        private func scrollContent(by distance: CGFloat) -> Bool {
+        func scrollContent(by distance: CGFloat) -> Bool {
             guard let terminal else { return false }
             let rowHeight = grid.font.cellHeight * scrollView.zoomScale
             guard rowHeight > 0 else { return false }
@@ -761,6 +858,7 @@
             let rows = Int(scrollbackRemainder / rowHeight)
             guard rows != 0 else { return true }
             scrollbackRemainder -= CGFloat(rows) * rowHeight
+            lastWheel = .now
             delegate?.terminalView(
                 self, didInput: .wheel(lines: -rows, column: scrollAnchor.column, row: scrollAnchor.row))
             return true

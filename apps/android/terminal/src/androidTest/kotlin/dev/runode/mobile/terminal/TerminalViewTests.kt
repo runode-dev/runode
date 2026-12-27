@@ -355,6 +355,43 @@ class TerminalViewTests {
         }
     }
 
+    /**
+     * 程序自己管滚动时，拖动后内容整块挪了一行：刚换屏时还画在原来的位置，滑完才是新的一屏；底下没挪的那行一直不动。
+     * 没拖过时，内容挪了马上就是新的一屏。
+     */
+    @Test
+    fun scrollingTheProgramSlidesFromTheOldPosition() = onMain {
+        /** 前四行从第 [first] 种颜色起一行一种，最后一行总是同一种。 */
+        fun screen(first: Int): String = (0 until 5).joinToString("", "\u001b[?1049h\u001b[?1000h\u001b[?25l") { row ->
+            "\u001b[${row + 1};1H\u001b[48;2;${if (row == 4) 255 else (first + row) * 20};0;0m    \u001b[0m"
+        }
+        selectingView(screen(1)) { vt, view, grid ->
+            fun shown(): List<Int> {
+                val bitmap = Bitmap.createBitmap(600, 400, Bitmap.Config.ARGB_8888)
+                view.draw(Canvas(bitmap))
+                return (0 until 5).map { (bitmap.getPixel(grid.x(1).toInt(), grid.y(it).toInt()) shr 16) and 0xFF }
+            }
+            fun show(first: Int) {
+                vt.feed(screen(first).encodeToByteArray())
+                view.scrollToBottom()
+            }
+            show(2)
+            assertEquals(listOf(40, 60, 80, 100, 255), shown())
+
+            val down = SystemClock.uptimeMillis()
+            view.dispatchTouchEvent(touch(down, down, MotionEvent.ACTION_DOWN, 300f, 300f))
+            for (step in 1..10) {
+                view.dispatchTouchEvent(touch(down, down + step * 100L, MotionEvent.ACTION_MOVE, 300f, 300f - step * grid.cellHeight / 4))
+            }
+            view.dispatchTouchEvent(touch(down, down + 1_500, MotionEvent.ACTION_CANCEL, 300f, 300f))
+            show(3)
+            assertEquals(listOf(40, 60, 80, 100, 255), shown())
+            SystemClock.sleep(ScrollGlide.DURATION_MS + 10)
+            show(3)
+            assertEquals(listOf(60, 80, 100, 120, 255), shown())
+        }
+    }
+
     private fun touch(down: Long, time: Long, action: Int, x: Float, y: Float): MotionEvent =
         MotionEvent.obtain(down, time, action, x, y, 0).also { it.source = InputDevice.SOURCE_TOUCHSCREEN }
 
