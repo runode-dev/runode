@@ -212,7 +212,10 @@ fn keep_open(
         open.retain(|port, listening| wanted.get(port) == Some(&listening.published));
         let mut now = Vec::new();
         let mut refuse = |port, udp, domains, err: &io::Error| {
-            let reason = (err.kind() != io::ErrorKind::AddrInUse).then(|| err.to_string());
+            // IIS 这类独占着端口的程序在时报的是没有权限。别的端口报这个也可能是系统留着的，照原话说。
+            let taken =
+                err.kind() == io::ErrorKind::AddrInUse || domains && err.kind() == io::ErrorKind::PermissionDenied;
+            let reason = (!taken).then(|| err.to_string());
             now.push(RefusedPort { port, udp, reason, domains });
         };
         if domains.is_empty() {

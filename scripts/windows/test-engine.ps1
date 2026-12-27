@@ -165,8 +165,15 @@ Check 'local domains are set up' {
     Same (Status).domains_set_up $true
     Same @(NameRules).Count 1
 }
-Check 'a container opens by name over http and https without a published port' {
+# The machine comes with IIS, which holds port 80.
+Check 'a taken port 80 is reported and opens once it is free' {
+    Start-Service W3SVC
     Docker run -d --name plain nginx:alpine | Out-Null
+    Until 20 'report of port 80' { (Status).status.refused | Where-Object { $_.port -eq 80 -and $_.domains -and -not $_.reason } }
+    Stop-Service W3SVC -Force
+    Until 20 'end of the report' { -not (Status).status.refused }
+}
+Check 'a container opens by name over http and https without a published port' {
     Until 20 'page' { (Page "http://plain.$domain") -match 'nginx' }
     Until 20 'page over https' { (Page "https://plain.$domain") -match 'nginx' }
 }
