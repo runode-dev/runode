@@ -17,12 +17,12 @@ import Testing
         try keys.save(StoredDeviceKey(kind: .software, data: P256.Signing.PrivateKey().rawRepresentation), for: machine.id)
     }
 
-    /// `record` 不给时连 `machine`，`open` 不给时用 `supply` 里准备好的连接。
+    /// `record` 不给时连 `machine`，`open` 不给时用 `supply` 里准备好的连接，`networkChange` 不给时当网络一直没变。
     func connection(
         record: MachineRecord? = nil, discovery: any HostDiscovery = NoDiscovery(),
         policy: ReconnectPolicy = ReconnectPolicy(base: .milliseconds(10), maximum: .milliseconds(20)),
         open: TransportOpener? = nil, tunnel: @escaping TunnelOpener = IrohDialer.open(node:fingerprint:secret:),
-        networkChange: @escaping @Sendable () async -> Void = awaitNetworkChange
+        networkChange: @escaping @Sendable () async -> Void = { try? await Task.sleep(for: .seconds(3600)) }
     ) -> HostConnection {
         HostConnection(
             machine: record ?? machine, keyStore: keys, machines: store, discovery: discovery,
