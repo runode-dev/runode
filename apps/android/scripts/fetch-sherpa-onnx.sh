@@ -10,9 +10,9 @@
 # 用法：apps/android/scripts/fetch-sherpa-onnx.sh
 set -euo pipefail
 
-version="2.0.0"
+version="2.0.4"
 aar="sherpa-onnx-static-link-onnxruntime-$version.aar"
-sha256="59366e37cf2760b419e895d2872aa1664027fd721f6e4c827cdb0e805088fcbe"
+sha256="0a8a733aeec4da28f0a22375606ee1c7d8b9c7125babd707a9a0d4e3a3975087"
 url="https://github.com/k2-fsa/sherpa-onnx/releases/download/v$version/$aar"
 abis=(arm64-v8a x86_64)
 

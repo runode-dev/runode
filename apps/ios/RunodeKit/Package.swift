@@ -21,8 +21,8 @@ let package = Package(
         .library(name: "RunodeFeatures", targets: ["RunodeFeatures"]),
     ],
     dependencies: [
-        // iroh 的 Swift 绑定，带预编译的 xcframework。和电脑那边的 iroh 同属 1.x，线上格式稳定。
-        .package(url: "https://github.com/n0-computer/iroh-ffi", exact: "1.1.0")
+        // iroh 的 Swift 绑定，带预编译的 xcframework。它里面的 iroh 和电脑那边的同属 1.x，线上格式稳定。
+        .package(url: "https://github.com/n0-computer/iroh-ffi", exact: "2.0.0")
     ],
     targets: [
         // libghostty-vt：GhosttyVtLib 是只装库的 xcframework，GhosttyVt 只交出头文件和 module map，都由 iOS 端
@@ -34,8 +34,8 @@ let package = Package(
         // 里配的一致。
         .binaryTarget(
             name: "SherpaOnnxC",
-            url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/xcframework/sherpa-onnx-v2.0.0-ios-static.xcframework.zip",
-            checksum: "95550cc9e2d9699eccbc41d6d7462fb83cdfc12dd070d937533f8d0383a38286"),
+            url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/xcframework/sherpa-onnx-v2.0.4-ios-static.xcframework.zip",
+            checksum: "4a4e58ea56acfb240003cb2fcf15c88117b3afbc75e779ab7fa12c7a005c8979"),
         .binaryTarget(
             name: "OnnxRuntime",
             url: "https://github.com/csukuangfj/onnxruntime-libs/releases/download/v1.28.2/onnxruntime-ios-static-xcframework-1.28.2.xcframework.zip",
