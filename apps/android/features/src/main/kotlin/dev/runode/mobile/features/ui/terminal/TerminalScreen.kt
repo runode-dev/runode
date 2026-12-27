@@ -271,8 +271,8 @@ fun TerminalScreen(
                         onMake = { view ->
                             terminalView = view
                             model.attachDisplay(view)
-                            // 换分屏前键盘开着，新的视图接着用。
-                            if (model.keyboardVisible) view.showKeyboard()
+                            // 换分屏前终端有输入焦点，新的视图接过来。
+                            if (model.focused) view.takeFocus()
                         },
                         onRelease = { view ->
                             model.detachDisplay(view)
@@ -368,8 +368,8 @@ private class Delegate(
         model.scrolledBack = scrolledBack
     }
 
-    override fun keyboardVisible(view: TerminalView, visible: Boolean) {
-        model.keyboardVisible = visible
+    override fun focusDidChange(view: TerminalView, focused: Boolean) {
+        model.focused = focused
     }
 
     override fun dictation(view: TerminalView, press: DictationPress) = onDictation(press)

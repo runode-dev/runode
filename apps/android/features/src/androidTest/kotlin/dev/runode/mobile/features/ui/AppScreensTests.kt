@@ -174,8 +174,8 @@ class AppScreensTests {
         compose.onNodeWithContentDescription(context.getString(R.string.terminal_options)).assertIsDisplayed()
     }
 
-    /** 键盘开着时切到旁边的分屏，它还开着；离开终端页就收起来，不盖住别的页面。 */
-    @Test fun theKeyboardStaysAcrossPanesAndClosesWithTheTerminalPage() {
+    /** 终端页，它的标签里有两个分屏，显示的是 [sessionA]。 */
+    private fun appOnSplitTerminal(): AppModel {
         val app = app()
         connect(app)
         onMain {
@@ -184,6 +184,12 @@ class AppScreensTests {
             assertNotNull(app.sessionList(machine.id)).handle(HostEvent.Message(HostMsg.Layout(0u, listOf(window))))
             app.path = listOf(Route.Machine(machine.id), Route.Terminal(machine.id, sessionA))
         }
+        return app
+    }
+
+    /** 键盘开着时切到旁边的分屏，它还开着；离开终端页就收起来，不盖住别的页面。 */
+    @Test fun theKeyboardStaysAcrossPanesAndClosesWithTheTerminalPage() {
+        val app = appOnSplitTerminal()
         var page: View? = null
         compose.setContent {
             page = LocalView.current
@@ -197,10 +203,29 @@ class AppScreensTests {
 
         compose.onNodeWithText("zsh").performClick()
         compose.waitUntil(TIMEOUT_MS) { focused().let { it != null && it !== first } }
-        assertTrue(keyboardOpen())
+        // 输入法换接到新的视图时，系统会把键盘短暂报成没开。
+        compose.waitUntil(KEYBOARD_TIMEOUT_MS) { keyboardOpen() }
 
         compose.onNodeWithContentDescription(context.getString(R.string.action_back)).performClick()
         compose.waitUntil(KEYBOARD_TIMEOUT_MS) { !keyboardOpen() }
+    }
+
+    /** 键盘没开、终端有输入焦点时切到旁边的分屏，焦点跟过去。 */
+    @Test fun theFocusFollowsToTheNextPaneWithoutTheKeyboard() {
+        val app = appOnSplitTerminal()
+        var page: View? = null
+        compose.setContent {
+            page = LocalView.current
+            RunodeApp(app)
+        }
+        val first = onMain {
+            assertNotNull(page).getFocusables(View.FOCUS_DOWN).filterIsInstance<TerminalView>().single().also { it.requestFocus() }
+        }
+
+        compose.onNodeWithText("zsh").performClick()
+        compose.waitUntil(TIMEOUT_MS) {
+            onMain { (assertNotNull(page).rootView.findFocus() as? TerminalView).let { it != null && it !== first } }
+        }
     }
 
     /** 设备名的输入框在设置页最下面：键盘弹出来不盖住它，下面的留白也露着。 */

@@ -411,12 +411,12 @@ class AppModelTests {
         val page = Route.Terminal(machine.id, sessionA)
         app.path = listOf(Route.Machine(machine.id), page)
         val first = assertNotNull(app.terminal(machine.id, sessionA))
-        first.keyboardVisible = true
+        first.focused = true
         app.switchTerminal(machine.id, sessionB)
         assertEquals(listOf(Route.Machine(machine.id), page), app.path)
         assertEquals(sessionB, app.shownSession(machine.id, sessionA))
         assertNotSame(first, app.terminal(machine.id, sessionA))
-        assertEquals(true, app.terminal(machine.id, sessionB)?.keyboardVisible)
+        assertEquals(true, app.terminal(machine.id, sessionB)?.focused)
         app.switchTerminal(machine.id, sessionA)
         assertEquals(sessionA, app.shownSession(machine.id, sessionA))
         // 不在终端页上时不动。

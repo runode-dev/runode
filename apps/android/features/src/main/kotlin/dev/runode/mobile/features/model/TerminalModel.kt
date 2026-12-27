@@ -167,8 +167,8 @@ class TerminalModel(
     /** 视口在看回滚历史，没跟着最新的输出；视图滚动时设。 */
     var scrolledBack by mutableStateOf(false)
 
-    /** 软键盘（或硬件键盘的输入焦点）在终端上；视图设。 */
-    var keyboardVisible by mutableStateOf(false)
+    /** 输入焦点在终端上，和软键盘开没开无关。视图还没建时，表示建好后要接过焦点。 */
+    var focused = false
 
     /** 终端的背景色和前景色。 */
     var background by mutableStateOf(TermSettings.default.background)

@@ -63,8 +63,8 @@ interface TerminalViewDelegate {
     /** 视口离开了最底下（在看回滚历史），或者回到了最底下。 */
     fun didScrollBack(view: TerminalView, scrolledBack: Boolean)
 
-    /** 软键盘弹出或收起。 */
-    fun keyboardVisible(view: TerminalView, visible: Boolean)
+    /** 视图拿到或失去输入焦点。软键盘收起时焦点还在。 */
+    fun focusDidChange(view: TerminalView, focused: Boolean)
 
     /** 按键栏上的麦克风键按下、松开或者滑出去放开。 */
     fun dictation(view: TerminalView, press: DictationPress)
@@ -755,10 +755,12 @@ class TerminalView(context: Context) : View(context), TerminalDisplay {
     private fun imeShown(): Boolean = rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true
 
     private fun syncKeyboardVisible() {
-        val visible = isFocused && imeShown()
-        if (visible == keyboardVisible) return
-        keyboardVisible = visible
-        delegate?.keyboardVisible(this, visible)
+        keyboardVisible = isFocused && imeShown()
+    }
+
+    /** 从换下的视图接过输入焦点：软键盘开着就接着用，没开着时不弹出来。 */
+    fun takeFocus() {
+        if (imeShown()) showKeyboard() else requestFocus()
     }
 
     /** 唤起软键盘，把光标露出来。 */
@@ -788,6 +790,7 @@ class TerminalView(context: Context) : View(context), TerminalDisplay {
         super.onFocusChanged(gainFocus, direction, previouslyFocusedRect)
         resetBlink()
         syncKeyboardVisible()
+        delegate?.focusDidChange(this, gainFocus)
         invalidate()
     }
 

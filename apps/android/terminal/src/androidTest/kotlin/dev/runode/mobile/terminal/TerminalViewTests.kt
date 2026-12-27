@@ -40,7 +40,7 @@ class TerminalViewTests {
 
         override fun didScrollBack(view: TerminalView, scrolledBack: Boolean) = Unit
 
-        override fun keyboardVisible(view: TerminalView, visible: Boolean) = Unit
+        override fun focusDidChange(view: TerminalView, focused: Boolean) = Unit
 
         override fun dictation(view: TerminalView, press: DictationPress) = Unit
 
@@ -96,6 +96,18 @@ class TerminalViewTests {
         view.keyboardDidMove()
         assertEquals(2, recorder.fitSizes.size)
         assertEquals(view.fitSize, recorder.fitSizes.last())
+    }
+
+    /** 键盘没开时接过焦点，不去弹键盘：弹键盘会把尺寸推迟到键盘停稳再报，这里大小一变就报。 */
+    @Test
+    fun takingTheFocusDoesNotAskForTheKeyboard() = onMain {
+        val recorder = Recorder()
+        val view = view(recorder)
+        view.layoutAt(1080, 1800)
+        view.takeFocus()
+        assertTrue(view.isFocused)
+        view.layoutAt(1080, 1200)
+        assertEquals(2, recorder.fitSizes.size)
     }
 
     /**

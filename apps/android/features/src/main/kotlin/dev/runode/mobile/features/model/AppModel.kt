@@ -231,18 +231,17 @@ class AppModel(private val dependencies: AppDependencies) {
 
     /**
      * 终端页上切到电脑上同一个标签里的另一个分屏：栈顶的终端页原地改显示这个会话，导航栈不动，返回时照旧回到列表。旧
-     * 终端关掉；终端视图接着用，键盘开着就还开着。
+     * 终端关掉；它有输入焦点时带给新的终端，键盘开着就还开着。
      */
     fun switchTerminal(machine: UUID, session: SessionId) {
         val last = path.lastOrNull() as? Route.Terminal ?: return
         if (last.machine != machine) return
         val current = shown(last)
         if (current == Route.Terminal(machine, session)) return
-        val keyboard = terminals[current]?.keyboardVisible ?: false
+        val focused = terminals[current]?.focused ?: false
         panes = if (session == last.session) panes - last else panes + (last to session)
         pathChanged()
-        // 先记上，底部的按键栏这一帧就不出来。
-        terminal(machine, session)?.keyboardVisible = keyboard
+        terminal(machine, session)?.focused = focused
     }
 
     /**

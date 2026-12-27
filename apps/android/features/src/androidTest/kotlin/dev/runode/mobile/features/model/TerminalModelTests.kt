@@ -507,8 +507,6 @@ class TerminalModelTests {
         val model = followingModel()
         model.showKeyboard()
         assertEquals(1, display.keyboardRequests)
-        model.keyboardVisible = true
-        assertTrue(model.keyboardVisible)
     }
 
     @Test fun exitBellAndGone() = onMain {
