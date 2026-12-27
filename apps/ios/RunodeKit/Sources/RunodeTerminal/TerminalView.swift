@@ -164,7 +164,7 @@
         /// 程序响铃时震一下。
         public var bellHaptics = true
 
-        /// 能打字：会话结束了时为假，点终端不弹键盘，开着的键盘收起来。
+        /// 能打字；为假时点终端不弹键盘，开着的键盘收起来。
         public var acceptsInput = true {
             didSet { if !acceptsInput, isFirstResponder { resignFirstResponder() } }
         }

@@ -83,7 +83,7 @@
                         onPaneEnded: { mates in
                             var transaction = Transaction()
                             transaction.disablesAnimations = true
-                            withTransaction(transaction) {
+                            return withTransaction(transaction) {
                                 app.leaveEndedPane(machine: machine, session: session, tabMates: mates)
                             }
                         },

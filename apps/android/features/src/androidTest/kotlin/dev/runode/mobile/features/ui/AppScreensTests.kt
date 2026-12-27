@@ -210,6 +210,49 @@ class AppScreensTests {
         compose.waitUntil(KEYBOARD_TIMEOUT_MS) { !keyboardOpen() }
     }
 
+    /** 切到旁边的分屏、开着键盘，它结束了：换回原来的分屏，那边接过输入焦点，键盘还开着。 */
+    @Test fun theKeyboardStaysWhenThePaneEnds() {
+        val app = appOnSplitTerminal()
+        var page: View? = null
+        compose.setContent {
+            page = LocalView.current
+            RunodeApp(app)
+        }
+        fun keyboardOpen() = onMain { assertNotNull(page).rootWindowInsets.isVisible(WindowInsets.Type.ime()) }
+        fun focused() = onMain { assertNotNull(page).rootView.findFocus() as? TerminalView }
+        compose.onNodeWithText("zsh").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription(context.getString(TerminalR.string.terminal_key_show_keyboard)).performClick()
+        compose.waitUntil(KEYBOARD_TIMEOUT_MS) { keyboardOpen() }
+        val ended = assertNotNull(focused())
+
+        onMain { assertNotNull(app.terminal(machine.id, sessionB)).handle(HostEvent.Message(HostMsg.Exited(sessionB, 0))) }
+        compose.waitUntil(TIMEOUT_MS) { focused().let { it != null && it !== ended } }
+        assertEquals(sessionA, onMain { app.shownSession(machine.id, sessionA) })
+        // 输入法换接到新的视图时，系统会把键盘短暂报成没开。
+        compose.waitUntil(KEYBOARD_TIMEOUT_MS) { keyboardOpen() }
+    }
+
+    /** 旁边的分屏也都结束了：留在这页，键盘收起来。 */
+    @Test fun theKeyboardClosesWhenTheLastPaneEnds() {
+        val app = appOnSplitTerminal()
+        var page: View? = null
+        compose.setContent {
+            page = LocalView.current
+            RunodeApp(app)
+        }
+        fun keyboardOpen() = onMain { assertNotNull(page).rootWindowInsets.isVisible(WindowInsets.Type.ime()) }
+        compose.onNodeWithContentDescription(context.getString(TerminalR.string.terminal_key_show_keyboard)).performClick()
+        compose.waitUntil(KEYBOARD_TIMEOUT_MS) { keyboardOpen() }
+
+        onMain {
+            assertNotNull(app.sessionList(machine.id)).handle(HostEvent.Message(HostMsg.Exited(sessionB, 0)))
+            assertNotNull(app.terminal(machine.id, sessionA)).handle(HostEvent.Message(HostMsg.Exited(sessionA, 0)))
+        }
+        compose.waitUntil(KEYBOARD_TIMEOUT_MS) { !keyboardOpen() }
+        assertEquals(sessionA, onMain { app.shownSession(machine.id, sessionA) })
+    }
+
     /** 键盘没开、终端有输入焦点时切到旁边的分屏，焦点跟过去。 */
     @Test fun theFocusFollowsToTheNextPaneWithoutTheKeyboard() {
         val app = appOnSplitTerminal()

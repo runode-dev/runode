@@ -975,14 +975,18 @@ actor UnwritableMachineStore: MachineStore {
         app.path = [.machine(machine.id), .terminal(machine: machine.id, session: sessionA)]
         // 在 A 上跑命令，开出来的 C 换掉了这一页。
         app.openTerminal(machine: machine.id, session: sessionC)
-        app.leaveEndedPane(machine: machine.id, session: sessionC, tabMates: [sessionB, sessionA, sessionC])
+        #expect(app.leaveEndedPane(machine: machine.id, session: sessionC, tabMates: [sessionB, sessionA, sessionC]))
         #expect(app.shownSession(machine: machine.id, session: sessionC) == sessionA)
 
         list.handle(.message(.sessionList([info(sessionA, exited: true), info(sessionB), info(sessionC)])))
-        app.leaveEndedPane(machine: machine.id, session: sessionA, tabMates: [sessionB, sessionA, sessionC])
+        #expect(app.leaveEndedPane(machine: machine.id, session: sessionA, tabMates: [sessionB, sessionA, sessionC]))
         #expect(app.shownSession(machine: machine.id, session: sessionC) == sessionC)
         // 标签里只剩它自己时不动。
-        app.leaveEndedPane(machine: machine.id, session: sessionC, tabMates: [sessionC])
+        #expect(!app.leaveEndedPane(machine: machine.id, session: sessionC, tabMates: [sessionC]))
+        #expect(app.shownSession(machine: machine.id, session: sessionC) == sessionC)
+        // 终端页被 Git 页盖着时不动。
+        app.openGit(machine: machine.id, session: sessionC)
+        #expect(!app.leaveEndedPane(machine: machine.id, session: sessionC, tabMates: [sessionB, sessionC]))
         #expect(app.shownSession(machine: machine.id, session: sessionC) == sessionC)
     }
 

@@ -198,11 +198,13 @@ public final class AppModel {
 
     /// 终端页上显示的分屏 `session` 结束了：切回 `tabMates`（它所在标签里的分屏，结束前最后一次知道的）
     /// 里上次看过、还没结束的那个，都没看过时切到第一个还没结束的；一个都没有时留在这页，盖着印章。
-    public func leaveEndedPane(machine: UUID, session: SessionId, tabMates: [SessionId]) {
-        guard let list = sessionList(for: machine) else { return }
+    /// 返回切走了没有；终端页被别的页面盖着时不切。
+    public func leaveEndedPane(machine: UUID, session: SessionId, tabMates: [SessionId]) -> Bool {
+        guard let list = sessionList(for: machine) else { return false }
         let alive = tabMates.filter { $0 != session && list.session($0).map { !$0.exited } == true }
-        guard let target = shownHistory.last(where: alive.contains) ?? alive.first else { return }
+        guard let target = shownHistory.last(where: alive.contains) ?? alive.first else { return false }
         switchTerminal(machine: machine, to: target)
+        return path.last.map(shown) == .terminal(machine: machine, session: target)
     }
 
     /// 栈里这个终端页现在显示的会话：切过分屏的是切到的那个。

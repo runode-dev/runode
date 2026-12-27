@@ -151,7 +151,7 @@ import kotlinx.coroutines.withContext
  * @param dictation 语音输入；为空时麦克风键不起作用
  * @param media 把图片和视频发给电脑；为空或发不了（[MediaSendModel.available]）时图片键不起作用
  * @param machine 这个终端所在的电脑，交给电脑识别、发图片和视频时连它
- * @param onPaneEnded 显示的分屏结束了，带着它所在标签里的分屏
+ * @param onPaneEnded 显示的分屏结束了，带着它所在标签里的分屏；换成了旁边的分屏时返回真
  * @param onOpenSettings 打开 app 的设置页：语音输入缺模型时从弹框过去下载
  */
 @Composable
@@ -166,7 +166,7 @@ fun TerminalScreen(
     onOpenGit: () -> Unit,
     onOpenFiles: (() -> Unit)?,
     onSelectPane: (SessionId) -> Unit,
-    onPaneEnded: (List<SessionId>) -> Unit,
+    onPaneEnded: (List<SessionId>) -> Boolean,
     onOpenSettings: () -> Unit,
 ) {
     val colors = themeColors
@@ -191,9 +191,12 @@ fun TerminalScreen(
     LaunchedEffect(sessions) { sessions?.refreshLayout() }
     val cwd = sessions?.session(model.sessionId)?.meta?.cwd
     LaunchedEffect(sessions, cwd) { if (cwd != null) sessions.loadTasks(cwd) }
-    LaunchedEffect(paneIds) { if (paneIds.isNotEmpty()) tabMates = paneIds }
+    LaunchedEffect(model, paneIds) { if (paneIds.isNotEmpty()) tabMates = paneIds }
+    // 会话结束后要换成旁边的分屏时，换走之前照样算能打字，输入焦点和键盘才跟得过去。
+    var acceptsInput by remember(model) { mutableStateOf(true) }
     LaunchedEffect(model, model.isEnded) {
-        if (model.isEnded && model.sessionId in tabMates) onPaneEnded(tabMates)
+        val left = model.isEnded && model.sessionId in tabMates && onPaneEnded(tabMates)
+        acceptsInput = !model.isEnded || left
     }
     DisposableEffect(dictation) { onDispose { dictation?.cancel() } }
     // 终端视图没了系统也不收键盘，离开这一页时自己收，不然它盖着别的页面。
@@ -266,7 +269,7 @@ fun TerminalScreen(
                         topObstruction = if (banner == null) 0.dp else bannerHeight,
                         fontSizeOverride = preferences.fontSize?.toFloat(),
                         bellHaptics = preferences.bellHaptics,
-                        acceptsInput = !model.isEnded,
+                        acceptsInput = acceptsInput,
                         dictating = recording,
                         onMake = { view ->
                             terminalView = view

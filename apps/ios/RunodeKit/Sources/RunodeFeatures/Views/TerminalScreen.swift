@@ -20,8 +20,8 @@
         var onOpenFiles: (() -> Void)? = nil
         /// 切到同一个标签里的另一个分屏。
         var onSelectPane: (SessionId) -> Void = { _ in }
-        /// 显示的分屏结束了，带着它所在标签里的分屏：切回别的分屏。
-        var onPaneEnded: ([SessionId]) -> Void = { _ in }
+        /// 显示的分屏结束了，带着它所在标签里的分屏：切回别的分屏，切走了时返回真。
+        var onPaneEnded: ([SessionId]) -> Bool = { _ in false }
         /// 这台电脑的会话列表，「⋯」菜单里的命令从它取、经它跑。
         var sessions: SessionListModel?
         /// 语音输入；为空时麦克风键不起作用。
@@ -44,6 +44,8 @@
         /// 最后一次知道的、这个会话所在标签里的分屏。会话结束后电脑关掉它的分屏，布局里就找不到它了，
         /// 所以先记着；换到别的标签的会话后，不含它的旧值不算数。
         @State private var tabMates: [SessionId] = []
+        /// 终端能打字。会话结束后要换成旁边的分屏时，换走之前照样算能打字，输入焦点和键盘才跟得过去。
+        @State private var acceptsInput = true
         /// 挑图片、视频的界面开着。
         @State private var pickingMedia = false
         @State private var pickedMedia: [PhotosPickerItem] = []
@@ -61,7 +63,7 @@
         var body: some View {
             TerminalViewRepresentable(
                 model: model, preferences: preferences, topObstruction: bannerMessage == nil ? 0 : bannerHeight,
-                dictating: dictation?.phase == .recording, keyBarTheme: chromeTheme,
+                acceptsInput: acceptsInput, dictating: dictation?.phase == .recording, keyBarTheme: chromeTheme,
                 onMake: { view in terminalView = view },
                 onDictation: { press in
                     dictation?.press(press, machine: machine, source: preferences.dictationSource) { [model] text in
@@ -144,8 +146,9 @@
                 .onChange(of: paneIds, initial: true) { _, ids in
                     if !ids.isEmpty { tabMates = ids }
                 }
-                .onChange(of: model.isEnded) { _, ended in
-                    if ended, tabMates.contains(model.sessionId) { onPaneEnded(tabMates) }
+                .onChange(of: model.isEnded, initial: true) { wasEnded, ended in
+                    let left = ended && !wasEnded && tabMates.contains(model.sessionId) && onPaneEnded(tabMates)
+                    acceptsInput = !ended || left
                 }
                 .sensoryFeedback(.start, trigger: dictation?.phase == .recording) { _, recording in recording }
                 .onDisappear { dictation?.cancel() }
@@ -686,6 +689,8 @@
         let preferences: AppPreferences
         /// 叠在终端顶上的横幅的高度。
         var topObstruction: CGFloat = 0
+        /// 能打字；为假时收起键盘。
+        var acceptsInput = true
         /// 正在录音，麦克风键显示成按下去的样子。
         var dictating = false
         /// 按键栏和软键盘照它配色、定深浅。
@@ -725,7 +730,7 @@
             view.topObstruction = topObstruction
             view.fontSizeOverride = preferences.fontSize.map { CGFloat($0) }
             view.bellHaptics = preferences.bellHaptics
-            view.acceptsInput = !model.isEnded
+            view.acceptsInput = acceptsInput
             view.dictating = dictating
             view.keyBarPalette = KeyBarPalette(theme: keyBarTheme)
             view.keyboardIsDark = keyBarTheme.isDark

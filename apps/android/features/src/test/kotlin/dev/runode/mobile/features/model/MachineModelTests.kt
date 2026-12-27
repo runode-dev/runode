@@ -390,7 +390,7 @@ class AppModelTests {
         app.path = listOf(Route.Machine(machine.id), Route.Terminal(machine.id, sessionA))
         // 在 A 上跑命令，开出来的 C 换掉了这一页。
         app.openTerminal(machine.id, sessionC)
-        app.leaveEndedPane(machine.id, sessionC, listOf(sessionB, sessionA, sessionC))
+        assertTrue(app.leaveEndedPane(machine.id, sessionC, listOf(sessionB, sessionA, sessionC)))
         assertEquals(sessionA, app.shownSession(machine.id, sessionC))
 
         list.handle(
@@ -399,7 +399,11 @@ class AppModelTests {
         app.leaveEndedPane(machine.id, sessionA, listOf(sessionB, sessionA, sessionC))
         assertEquals(sessionC, app.shownSession(machine.id, sessionC))
         // 标签里只剩它自己时不动。
-        app.leaveEndedPane(machine.id, sessionC, listOf(sessionC))
+        assertFalse(app.leaveEndedPane(machine.id, sessionC, listOf(sessionC)))
+        assertEquals(sessionC, app.shownSession(machine.id, sessionC))
+        // 终端页被 Git 页盖着时不动。
+        app.openGit(machine.id, sessionC)
+        assertFalse(app.leaveEndedPane(machine.id, sessionC, listOf(sessionB, sessionC)))
         assertEquals(sessionC, app.shownSession(machine.id, sessionC))
         app.path = emptyList()
     }

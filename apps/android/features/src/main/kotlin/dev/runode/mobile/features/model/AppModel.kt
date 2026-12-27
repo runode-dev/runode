@@ -247,12 +247,15 @@ class AppModel(private val dependencies: AppDependencies) {
     /**
      * 终端页上显示的分屏 [session] 结束了：切回 [tabMates]（它所在标签里的分屏，结束前最后一次知道的）里上次看过、还
      * 没结束的那个，都没看过时切到第一个还没结束的；一个都没有时留在这页，盖着印章。
+     *
+     * @return 切走了没有；终端页被别的页面盖着时不切
      */
-    fun leaveEndedPane(machine: UUID, session: SessionId, tabMates: List<SessionId>) {
-        val list = sessionList(machine) ?: return
+    fun leaveEndedPane(machine: UUID, session: SessionId, tabMates: List<SessionId>): Boolean {
+        val list = sessionList(machine) ?: return false
         val alive = tabMates.filter { it != session && list.session(it)?.exited == false }
-        val target = shownHistory.lastOrNull { it in alive } ?: alive.firstOrNull() ?: return
+        val target = shownHistory.lastOrNull { it in alive } ?: alive.firstOrNull() ?: return false
         switchTerminal(machine, target)
+        return path.lastOrNull()?.let(::shown) == Route.Terminal(machine, target)
     }
 
     /** 栈里这个终端页现在显示的会话：切过分屏的是切到的那个。 */

@@ -13,7 +13,7 @@ import androidx.compose.ui.viewinterop.AndroidView
  *
  * @param topObstruction 叠在终端顶上的东西（断线横幅）的高度
  * @param fontSizeOverride 用户在设置里定的字号（dp）；为空时跟随系统字体大小
- * @param acceptsInput 能打字；会话结束了时为假
+ * @param acceptsInput 能打字；为假时收起键盘
  * @param dictating 正在录音，按键栏上的麦克风键显示成按下去的样子
  */
 @Composable

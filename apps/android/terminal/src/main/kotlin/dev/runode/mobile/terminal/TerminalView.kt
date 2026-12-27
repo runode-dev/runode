@@ -269,7 +269,7 @@ class TerminalView(context: Context) : View(context), TerminalDisplay {
     /** 程序响铃时震一下。 */
     var bellHaptics = true
 
-    /** 能打字：会话结束了时为假，点终端不弹键盘，开着的键盘收起来。 */
+    /** 能打字；为假时点终端不弹键盘，开着的键盘收起来。 */
     var acceptsInput = true
         set(value) {
             if (value == field) return
@@ -295,6 +295,8 @@ class TerminalView(context: Context) : View(context), TerminalDisplay {
     init {
         isFocusable = true
         isFocusableInTouchMode = true
+        // 用实体键盘时，系统的焦点高亮会给整个终端盖上一层灰，改了程序自己的颜色。
+        defaultFocusHighlightEnabled = false
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
         contentDescription = context.getString(R.string.terminal_label)
         setWindowInsetsAnimationCallback(KeyboardAnimation())

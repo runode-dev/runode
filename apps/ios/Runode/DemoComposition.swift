@@ -27,7 +27,10 @@
         }
 
         static func dependenciesIfRequested() -> AppDependencies? {
-            guard requested else { return nil }
+            requested ? dependencies() : nil
+        }
+
+        static func dependencies() -> AppDependencies {
             let store = MemoryMachineStore([machine, offlineMachine])
             return AppDependencies(
                 store: store, keyStore: MemoryDeviceKeyStore(), pairing: DemoPairing(),
