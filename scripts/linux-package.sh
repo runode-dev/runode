@@ -18,20 +18,20 @@ id=dev.runode.app
 
 appimagetool_version=1.9.1
 runtime_version=20251108
-nfpm_version=2.48.0
+nfpm_version=2.49.2
 case $arch in
     x86_64)
         appimagetool_sum=ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
         runtime_sum=2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
         nfpm_arch=x86_64
-        nfpm_sum=6d7f9a28b2f397934403950fcbba83f598b08d02edbe79a0815b3b4897341750
+        nfpm_sum=494554fc9105c0bcea5c5e8e6cb9b4ac155ff5b22f27501c9e9e8d8803ca1c15
         package_arch=amd64
         ;;
     aarch64)
         appimagetool_sum=f0837e7448a0c1e4e650a93bb3e85802546e60654ef287576f46c71c126a9158
         runtime_sum=00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444
         nfpm_arch=arm64
-        nfpm_sum=a9a75213763783b7669719e505474c748c5ad7dc66591a195619deb50f85c2f4
+        nfpm_sum=c8fbda66464c76d0dff238ac6edbca5d818c14b333a10611f7dd9a492b7cefde
         package_arch=arm64
         ;;
     *) echo "不认识的架构：$arch" >&2; exit 2 ;;

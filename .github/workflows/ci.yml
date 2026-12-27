@@ -71,9 +71,9 @@ jobs:
       - name: 确认有 Metal 编译器
         # 新版 Xcode 把 Metal 工具链拆成了单独下载的组件。
         run: xcrun -f metal || xcodebuild -downloadComponent MetalToolchain
-      - uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+      - uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10
         with:
-          tool: cargo-deny@0.20.2
+          tool: cargo-deny@0.22.3
       - name: 检查格式
         run: make fmt-check
       # 后面的 cargo 命令会悄悄补上过期的 Cargo.lock，CI 照样绿，发版的 `--locked` 才失败；在这里先拦下。
@@ -104,9 +104,9 @@ jobs:
       - name: 确认有 Metal 编译器
         # 新版 Xcode 把 Metal 工具链拆成了单独下载的组件。
         run: xcrun -f metal || xcodebuild -downloadComponent MetalToolchain
-      - uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+      - uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10
         with:
-          tool: cargo-nextest@0.9.146
+          tool: cargo-nextest@0.9.154
       # 终端的集成测试要起这几个 shell，runner 上默认没有；RUNODE_REQUIRE_SHELLS 让缺了的直接失败，不悄悄跳过。
       # 系统自带的 bash 是 3.2，要新版 bash 的测试会跳过，所以另装一个，它在 PATH 里排在 /bin 前面。
       - name: 装测试用的 shell
@@ -143,9 +143,9 @@ jobs:
       - uses: ./.github/actions/setup-rust
         with:
           components: clippy
-      - uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+      - uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10
         with:
-          tool: cargo-nextest@0.9.146
+          tool: cargo-nextest@0.9.154
       - name: 装 GPUI 编译要的库
         run: |
           sudo apt-get update
@@ -192,9 +192,9 @@ jobs:
       - uses: ./.github/actions/setup-rust
         with:
           components: clippy
-      - uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+      - uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10
         with:
-          tool: cargo-nextest@0.9.146
+          tool: cargo-nextest@0.9.154
       # CARGO_BUILD_WARNINGS 让 cargo 自己的警告也算失败；只有测试用到的依赖在 --all-targets 下算用上了，再不带测试查一遍。
       - name: clippy
         run: |
